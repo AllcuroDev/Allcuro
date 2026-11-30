@@ -8,7 +8,9 @@ import '../../../core/ui/wizard_scaffold.dart';
 import '../data/identity_service.dart';
 import 'identity_verification_view_model.dart';
 
-/// Step 1: NUID for nurses (checked against INC NRTS); name + registration
+/// Step 1: nurses pick NUID (checked against INC NRTS) or State Nursing
+/// Council registration (council, type, number + certificate photo, checked
+/// by ALLCURO); doctors enter name + registration
 /// number (+ optional State Medical Council and year) for doctors (checked
 /// against the NMC Indian Medical Register). Shows what the register holds.
 class RegistrationStep extends ConsumerStatefulWidget {
@@ -21,6 +23,8 @@ class RegistrationStep extends ConsumerStatefulWidget {
 class _RegistrationStepState extends ConsumerState<RegistrationStep> {
   late final TextEditingController _name;
   late final TextEditingController _number;
+  late final TextEditingController _otherCouncil;
+  late final TextEditingController _otherType;
 
   @override
   void initState() {
@@ -28,13 +32,49 @@ class _RegistrationStepState extends ConsumerState<RegistrationStep> {
     final data = ref.read(identityVerificationViewModelProvider).data;
     _name = TextEditingController(text: data.registeredName);
     _number = TextEditingController(text: data.registrationNumber);
+    _otherCouncil = TextEditingController(text: data.otherCouncilName);
+    _otherType = TextEditingController(text: data.otherRegistrationType);
   }
 
   @override
   void dispose() {
     _name.dispose();
     _number.dispose();
+    _otherCouncil.dispose();
+    _otherType.dispose();
     super.dispose();
+  }
+
+  void _chooseMethod(IdentityVerificationViewModel vm, NurseVerifyMethod method) {
+    if (ref.read(identityVerificationViewModelProvider).data.nurseMethod == method) return;
+    _number.clear();
+    vm.setNurseMethod(method);
+  }
+
+  Future<void> _pickNursingCouncil(IdentityVerificationViewModel vm) async {
+    final picked = await _showOptions<NursingCouncil>(
+      context,
+      title: 'State Nursing Council',
+      options: [for (final c in stateNursingCouncils) (c, c.name)],
+      searchable: true,
+    );
+    if (picked == null) return;
+    vm.editRegistration((d) => d.nursingCouncil = picked.$1);
+  }
+
+  Future<void> _pickRegistrationType(IdentityVerificationViewModel vm) async {
+    final picked = await _showOptions<NurseRegistrationType>(
+      context,
+      title: 'Type of registration',
+      options: [for (final t in nurseRegistrationTypes) (t, t.display)],
+    );
+    if (picked == null) return;
+    vm.editRegistration((d) => d.registrationType = picked.$1);
+  }
+
+  Future<void> _pickCertificate(IdentityVerificationViewModel vm) async {
+    final photo = await pickPhoto(context, title: 'Registration certificate');
+    if (photo != null) vm.setCertificate(photo);
   }
 
   Future<void> _pickCouncil(IdentityVerificationState state, IdentityVerificationViewModel vm) async {
@@ -58,32 +98,205 @@ class _RegistrationStepState extends ConsumerState<RegistrationStep> {
     vm.editRegistration((d) => d.year = picked.$1);
   }
 
+  /// Nurse, NUID path: the NUID (plus name if NRTS is down) and the result card.
+  List<Widget> _nuidFields(IdentityVerificationState state, IdentityVerificationViewModel vm) {
+    final data = state.data;
+    final registry = data.registry;
+    return [
+      if (data.portalDown) ...[
+        WizardTextField(
+          key: const ValueKey('registered-name'),
+          controller: _name,
+          label: 'Full name (as registered)',
+          hint: 'As on your nursing council registration',
+          locked: registry != null,
+          onChanged: (v) => vm.editRegistration((d) => d.registeredName = v),
+        ),
+        const SizedBox(height: 14),
+      ],
+      WizardTextField(
+        key: const ValueKey('nuid'),
+        controller: _number,
+        label: 'NUID (Nurse Unique ID)',
+        hint: 'e.g. ABC123456',
+        locked: registry != null,
+        inputFormatters: [
+          FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+          LengthLimitingTextInputFormatter(12),
+        ],
+        onChanged: (v) => vm.editRegistration((d) => d.registrationNumber = v),
+      ),
+      if (state.error != null) ...[const SizedBox(height: 14), _ErrorBanner(state.error!)],
+      if (data.portalDown && registry == null) ...[
+        const SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: state.isBusy ? null : vm.continueWithoutCheck,
+            icon: const Icon(Icons.arrow_forward_rounded, size: 18, color: AppColors.primarySoft),
+            label: const Text(
+              'Continue — ALLCURO will verify manually',
+              style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.primarySoft),
+            ),
+          ),
+        ),
+      ],
+      if (registry != null) ...[
+        const SizedBox(height: 20),
+        WizardVerifiedCard(
+          title: registry.autoVerified ? 'NUID verified with INC' : 'Saved — ALLCURO will verify',
+          rows: registry.fields,
+        ),
+        const SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: state.isBusy ? null : () => vm.editRegistration((_) {}),
+            child: const Text(
+              'Not you? Edit details',
+              style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.primarySoft),
+            ),
+          ),
+        ),
+      ],
+    ];
+  }
+
+  /// Nurse, State Nursing Council path: name, council, registration type,
+  /// number, then the certificate photo. Nothing is looked up online.
+  List<Widget> _stateCouncilFields(IdentityVerificationState state, IdentityVerificationViewModel vm) {
+    final data = state.data;
+    final council = data.nursingCouncil;
+    final type = data.registrationType;
+    return [
+      WizardTextField(
+        key: const ValueKey('snc-name'),
+        controller: _name,
+        label: 'Full name (as on certificate)',
+        hint: 'Exactly as printed on your registration certificate',
+        onChanged: (v) => vm.editRegistration((d) => d.registeredName = v),
+      ),
+      const SizedBox(height: 14),
+      _SelectField(
+        label: 'State Nursing Council',
+        value: council?.name,
+        placeholder: 'Choose your council',
+        onTap: state.isBusy ? null : () => _pickNursingCouncil(vm),
+      ),
+      if (council?.isOther ?? false) ...[
+        const SizedBox(height: 14),
+        WizardTextField(
+          key: const ValueKey('snc-other'),
+          controller: _otherCouncil,
+          label: 'Council name',
+          hint: 'As printed on your certificate',
+          onChanged: (v) => vm.editRegistration((d) => d.otherCouncilName = v),
+        ),
+      ],
+      const SizedBox(height: 14),
+      _SelectField(
+        label: 'Type of registration',
+        value: type?.display,
+        placeholder: 'GNM, ANM, B.Sc Nursing…',
+        onTap: state.isBusy ? null : () => _pickRegistrationType(vm),
+      ),
+      if (type?.isOther ?? false) ...[
+        const SizedBox(height: 14),
+        WizardTextField(
+          key: const ValueKey('snc-other-type'),
+          controller: _otherType,
+          label: 'Your registration type / qualification',
+          hint: 'As printed on your certificate',
+          onChanged: (v) => vm.editRegistration((d) => d.otherRegistrationType = v),
+        ),
+      ],
+      const SizedBox(height: 14),
+      WizardTextField(
+        key: const ValueKey('snc-number'),
+        controller: _number,
+        label: 'Registration number',
+        hint: 'As printed on your certificate',
+        inputFormatters: [
+          FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9/\-. ]')),
+          LengthLimitingTextInputFormatter(30),
+        ],
+        onChanged: (v) => vm.editRegistration((d) => d.registrationNumber = v),
+      ),
+      const SizedBox(height: 18),
+      const WizardSectionLabel('Registration certificate'),
+      _PhotoSlot(
+        label: 'Certificate photo (required)',
+        photo: data.certificate,
+        uploading: false,
+        onTap: state.isBusy ? null : () => _pickCertificate(vm),
+      ),
+      const SizedBox(height: 8),
+      Text(
+        'A clear photo of the full certificate, with your name, registration number and the '
+        "council's seal readable. ALLCURO verifies it before your profile goes live.",
+        style: TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.primaryForeground.withValues(alpha: 0.75)),
+      ),
+      if (state.error != null) ...[const SizedBox(height: 14), _ErrorBanner(state.error!)],
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(identityVerificationViewModelProvider);
     final vm = ref.read(identityVerificationViewModelProvider.notifier);
     final data = state.data;
     final registry = data.registry;
-    final isDoctor = vm.isDoctor;
-    final showName = isDoctor || data.portalDown;
+
+    if (!vm.isDoctor) {
+      final method = data.nurseMethod;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const WizardStepHeader(
+            title: 'Verify your nursing registration',
+            subtitle:
+                'Choose how you want to verify. Most nurses have a State Nursing Council '
+                'registration; an NUID is only issued once you are on the INC NRTS register.',
+          ),
+          _MethodCard(
+            icon: Icons.badge_outlined,
+            title: 'I have an NUID',
+            subtitle: 'Nurse Unique ID from INC NRTS — verified instantly.',
+            selected: method == NurseVerifyMethod.nuid,
+            onTap: state.isBusy ? null : () => _chooseMethod(vm, NurseVerifyMethod.nuid),
+          ),
+          const SizedBox(height: 10),
+          _MethodCard(
+            icon: Icons.account_balance_outlined,
+            title: 'State Nursing Council registration',
+            subtitle: 'Registration number + certificate — checked by ALLCURO.',
+            selected: method == NurseVerifyMethod.stateCouncil,
+            onTap: state.isBusy ? null : () => _chooseMethod(vm, NurseVerifyMethod.stateCouncil),
+          ),
+          const SizedBox(height: 22),
+          if (method == NurseVerifyMethod.nuid) ..._nuidFields(state, vm),
+          if (method == NurseVerifyMethod.stateCouncil) ..._stateCouncilFields(state, vm),
+          if (method == null && state.error != null) _ErrorBanner(state.error!),
+          const SizedBox(height: 24),
+        ],
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         WizardStepHeader(
-          title: isDoctor ? 'Verify your NMC registration' : 'Verify your NUID',
-          subtitle: isDoctor
-              ? 'We check your name and registration number against the National Medical Commission\'s '
-                    'Indian Medical Register.'
-              : 'Enter your Nurse Unique ID (NUID). We fetch your registration from the Indian Nursing '
-                    'Council\'s NRTS register.',
+          title: 'Verify your NMC registration',
+          subtitle:
+              'We check your name and registration number against the National Medical Commission\'s '
+              'Indian Medical Register.',
         ),
-        if (showName) ...[
+        ...[
           WizardTextField(
             key: const ValueKey('registered-name'),
             controller: _name,
             label: 'Full name (as registered)',
-            hint: isDoctor ? 'As on your NMC / council registration' : 'As on your nursing council registration',
+            hint: 'As on your NMC / council registration',
             locked: registry != null,
             onChanged: (v) => vm.editRegistration((d) => d.registeredName = v),
           ),
@@ -92,16 +305,16 @@ class _RegistrationStepState extends ConsumerState<RegistrationStep> {
         WizardTextField(
           key: const ValueKey('registration-number'),
           controller: _number,
-          label: isDoctor ? 'Medical registration number' : 'NUID (Nurse Unique ID)',
-          hint: isDoctor ? 'Exactly as on your registration certificate' : 'e.g. ABC123456',
+          label: 'Medical registration number',
+          hint: 'Exactly as on your registration certificate',
           locked: registry != null,
           inputFormatters: [
-            FilteringTextInputFormatter.allow(RegExp(isDoctor ? r'[A-Za-z0-9/\-]' : r'[A-Za-z0-9]')),
-            LengthLimitingTextInputFormatter(isDoctor ? 20 : 12),
+            FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9/\-]')),
+            LengthLimitingTextInputFormatter(20),
           ],
           onChanged: (v) => vm.editRegistration((d) => d.registrationNumber = v),
         ),
-        if (isDoctor) ...[
+        ...[
           const SizedBox(height: 14),
           _SelectField(
             label: 'State Medical Council (optional)',
@@ -135,9 +348,7 @@ class _RegistrationStepState extends ConsumerState<RegistrationStep> {
         if (registry != null) ...[
           const SizedBox(height: 20),
           WizardVerifiedCard(
-            title: registry.autoVerified
-                ? (isDoctor ? 'Found in the Indian Medical Register' : 'NUID verified with INC')
-                : 'Saved — ALLCURO will verify',
+            title: registry.autoVerified ? 'Found in the Indian Medical Register' : 'Saved — ALLCURO will verify',
             rows: registry.fields,
           ),
           const SizedBox(height: 10),
@@ -258,6 +469,72 @@ class _AadhaarStepState extends ConsumerState<AadhaarStep> {
   }
 }
 
+/// One of the two nurse verification options (NUID / State Council).
+class _MethodCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  const _MethodCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = AppColors.primaryForeground;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: fg.withValues(alpha: selected ? 0.18 : 0.08),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          side: BorderSide(
+            color: selected ? AppColors.primarySoft : fg.withValues(alpha: 0.25),
+            width: selected ? 1.6 : 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Icon(icon, color: selected ? AppColors.primarySoft : fg.withValues(alpha: 0.7)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: fg),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(subtitle, style: TextStyle(fontSize: 12.5, color: fg.withValues(alpha: 0.75))),
+                    ],
+                  ),
+                ),
+                Icon(
+                  selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                  color: selected ? AppColors.primarySoft : fg.withValues(alpha: 0.5),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A picked Aadhaar photo with a thumbnail, or an upload row before one is picked.
 class _PhotoSlot extends StatelessWidget {
   final String label;
@@ -290,7 +567,10 @@ class _PhotoSlot extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(label, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primaryForeground)),
+                    Text(
+                      label,
+                      style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primaryForeground),
+                    ),
                     Text(
                       picked.fileName,
                       maxLines: 1,
@@ -336,7 +616,12 @@ class _SelectField extends StatelessWidget {
       children: [
         Text(
           label,
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.3, color: fg.withValues(alpha: 0.7)),
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.3,
+            color: fg.withValues(alpha: 0.7),
+          ),
         ),
         const SizedBox(height: 8),
         Material(
@@ -396,36 +681,39 @@ Future<(T,)?> _showOptions<T>(
           return Padding(
             padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
             child: SafeArea(
-            child: SizedBox(
-              height: MediaQuery.of(ctx).size.height * 0.7,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-                    child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.ink)),
-                  ),
-                  if (searchable)
+              child: SizedBox(
+                height: MediaQuery.of(ctx).size.height * 0.7,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                      child: TextField(
-                        decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'Search'),
-                        onChanged: (v) => setSheet(() => query = v),
+                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+                      child: Text(
+                        title,
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.ink),
                       ),
                     ),
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: shown.length,
-                      itemBuilder: (_, i) => ListTile(
-                        title: Text(shown[i].$2, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        onTap: () => Navigator.pop(ctx, (shown[i].$1,)),
+                    if (searchable)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: TextField(
+                          decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'Search'),
+                          onChanged: (v) => setSheet(() => query = v),
+                        ),
+                      ),
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: shown.length,
+                        itemBuilder: (_, i) => ListTile(
+                          title: Text(shown[i].$2, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          onTap: () => Navigator.pop(ctx, (shown[i].$1,)),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
           );
         },
       );

@@ -23,7 +23,7 @@ class ClinicianSignupScreen extends ConsumerWidget {
             d.gender != null &&
             d.city.trim().isNotEmpty;
       case 1:
-        return d.qualification != null &&
+        return (d.qualification?.trim().isNotEmpty ?? false) &&
             d.registrationNumber.trim().isNotEmpty &&
             d.experienceYears.trim().isNotEmpty;
       case 2:

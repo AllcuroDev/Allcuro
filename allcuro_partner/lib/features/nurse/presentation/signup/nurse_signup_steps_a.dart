@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/ui/qualification_picker.dart';
 import '../../../../core/ui/wizard_scaffold.dart';
+import '../../../identity/data/nursing_registration.dart';
 import '../../../identity/presentation/personal_details_fields.dart';
 import 'nurse_signup_view_model.dart';
 
@@ -218,7 +220,7 @@ class _EmploymentCard extends StatelessWidget {
   }
 }
 
-/// Step 3: qualification and NUID (locked — from the council register),
+/// Step 3: qualification and NUID / State Council reg. no. (locked — from the council register),
 /// years of experience, previous employer.
 class QualificationStep extends ConsumerStatefulWidget {
   const QualificationStep({super.key});
@@ -256,11 +258,27 @@ class _QualificationStepState extends ConsumerState<QualificationStep> {
           title: 'Qualification & experience',
           subtitle: data.council.isEmpty
               ? "This decides which specialised requests you're eligible for."
-              : 'Qualification and NUID are as registered with the ${data.council}.',
+              : data.qualificationVerified
+              ? 'Qualification and ${data.registrationLabel} are as registered with the ${data.council}.'
+              : 'Your ${data.registrationLabel} is as registered with the ${data.council}. ALLCURO verifies your qualification.',
         ),
-        WizardTextField(controller: _qualification, label: 'Qualification', locked: true),
+        if (data.qualificationVerified)
+          WizardTextField(controller: _qualification, label: 'Qualification', locked: true)
+        else
+          QualificationPicker(
+            options: [
+              for (final t in nurseRegistrationTypes)
+                if (!t.isOther) t.label,
+            ],
+            otherHint: 'e.g. Diploma in Critical Care Nursing',
+            value: data.qualification ?? '',
+            onChanged: (v) {
+              data.qualification = v;
+              notifier.touch();
+            },
+          ),
         const SizedBox(height: 16),
-        WizardTextField(controller: _nuid, label: 'NUID', locked: true),
+        WizardTextField(controller: _nuid, label: data.registrationLabel, locked: true),
         const SizedBox(height: 16),
         WizardTextField(
           controller: _years,

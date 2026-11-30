@@ -2134,14 +2134,7 @@ a.place-card:hover {
   .header-nav {
     gap: 4px;
   }
-  .header-actions .header-cta {
-    width: 40px;
-    min-height: 40px;
-    padding: 0;
-  }
-  .header-actions .header-cta span {
-    display: none;
-  }
+  /* Call button sizing lives in home.css (one place for every breakpoint). */
 }
 
 /* Six header links (with Medicines) still fit on one line down to the 880px menu breakpoint. */

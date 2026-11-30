@@ -1041,7 +1041,7 @@ class _NurseSetupHub extends StatelessWidget {
             title: 'Identity & Basic Profile',
             subtitle: identity == null
                 ? 'Aadhaar & registration verification pending'
-                : 'Aadhaar & ${identity!.registrationLabel} ${identity!.registrationNumber} verified at sign-up',
+                : 'Aadhaar & ${identity!.registrationLabel} ${identity!.registrationNumber} added at sign-up',
             isComplete: onboarding.nurseProfileDone && identity != null,
             statusLabel: identity == null ? 'Pending' : 'Verified',
             onTap: () {},

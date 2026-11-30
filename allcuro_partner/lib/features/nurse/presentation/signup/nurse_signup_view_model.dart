@@ -35,7 +35,14 @@ class NurseSignupData {
   String? employmentType = 'Full-time';
 
   String? qualification;
+
+  /// True when [qualification] came from the council register (shown locked);
+  /// otherwise the nurse picks or types it and ALLCURO checks it in review.
+  bool qualificationVerified = false;
   String registrationNumber = '';
+
+  /// "NUID" or "State Council Reg. No." — how [registrationNumber] is labelled.
+  String registrationLabel = 'NUID';
   String council = '';
   String experienceYears = '';
   String previousEmployer = '';
@@ -63,7 +70,7 @@ class NurseSignupData {
 
   String? interviewSlot;
 
-  /// Overwrites the fields that came from Aadhaar / NUID — the wizard shows
+  /// Overwrites the fields that came from Aadhaar / the nursing registration — the wizard shows
   /// these locked.
   void applyIdentity(VerifiedIdentity identity) {
     fullName = identity.fullName;
@@ -74,7 +81,9 @@ class NurseSignupData {
     genderVerified = identity.gender != null;
     addressVerified = identity.address.trim().isNotEmpty;
     qualification = identity.qualification;
+    qualificationVerified = identity.qualification.trim().isNotEmpty;
     registrationNumber = identity.registrationNumber;
+    registrationLabel = identity.registrationLabel;
     council = identity.council;
   }
 }

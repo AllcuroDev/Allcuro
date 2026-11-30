@@ -14,14 +14,33 @@ final identityServiceProvider = Provider<IdentityService>((ref) => IdentityServi
 const aadhaarFrontDocId = 'aadhaar_front';
 const aadhaarBackDocId = 'aadhaar_back';
 
+/// Document id for a nurse's State Nursing Council registration certificate.
+const nursingCertificateDocId = 'nursing_registration_certificate';
+
 /// Everything the two verification steps collect, mutated in place by the
 /// step widgets (same pattern as the sign-up wizards' data classes).
 class IdentityFormData {
+  /// Nurses: NUID (live NRTS lookup) or State Nursing Council registration
+  /// (certificate, checked by hand). Null until the nurse picks one.
+  NurseVerifyMethod? nurseMethod;
+
+  /// Nurses on the State Nursing Council path.
+  NursingCouncil? nursingCouncil;
+
+  /// Typed in when [nursingCouncil] is "Other council".
+  String otherCouncilName = '';
+  NurseRegistrationType? registrationType;
+
+  /// Typed in when [registrationType] is "Other".
+  String otherRegistrationType = '';
+  PickedPhoto? certificate;
+
   /// Doctors: full name as on the NMC register. Nurses only type it when the
   /// register is down (NRTS returns the name otherwise).
   String registeredName = '';
 
-  /// NUID for nurses, NMC / state council registration number for doctors.
+  /// NUID or State Nursing Council reg. no. for nurses, NMC / state council
+  /// registration number for doctors.
   String registrationNumber = '';
 
   /// Doctors, optional filters for the NMC search.
@@ -102,6 +121,9 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
 
   bool get isDoctor => _role == ProviderRole.clinician;
 
+  /// Nurse who chose the State Nursing Council path (no NUID).
+  bool get usesStateCouncil => !isDoctor && state.data.nurseMethod == NurseVerifyMethod.stateCouncil;
+
   bool _disposed = false;
 
   @override
@@ -147,6 +169,32 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
     touch();
   }
 
+  /// Switching between NUID and State Council starts the registration step over.
+  void setNurseMethod(NurseVerifyMethod method) {
+    final d = state.data;
+    if (d.nurseMethod == method) return;
+    d
+      ..nurseMethod = method
+      ..registrationNumber = ''
+      ..registry = null
+      ..portalDown = false;
+    touch();
+  }
+
+  void setCertificate(PickedPhoto photo) {
+    state.data.certificate = photo;
+    state.data.registry = null;
+    touch();
+  }
+
+  /// The council name as it will be stored — the typed name for "Other".
+  String get _stateCouncilName {
+    final d = state.data;
+    final c = d.nursingCouncil;
+    if (c == null) return '';
+    return c.isOther ? d.otherCouncilName.trim() : c.name;
+  }
+
   void setAadhaarPhoto({required bool front, required PickedPhoto photo}) {
     if (front) {
       state.data.aadhaarFront = photo;
@@ -161,6 +209,15 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
     final d = state.data;
     final number = d.registrationNumber.trim();
     if (isDoctor) return d.registeredName.trim().length >= 2 && number.isNotEmpty;
+    if (d.nurseMethod == null) return false;
+    if (usesStateCouncil) {
+      return d.registeredName.trim().length >= 2 &&
+          _stateCouncilName.length >= 3 &&
+          d.registrationType != null &&
+          (!d.registrationType!.isOther || d.otherRegistrationType.trim().length >= 2) &&
+          number.length >= 2 &&
+          d.certificate != null;
+    }
     return number.length >= 3;
   }
 
@@ -182,6 +239,27 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
         rethrow;
       }
     });
+  }
+
+  /// State Nursing Council path: nothing to look up — record the details
+  /// (checked by hand against the certificate) and move on to Aadhaar KYC.
+  void saveStateCouncil() {
+    final d = state.data;
+    final type = d.registrationType;
+    if (type == null || d.certificate == null) return;
+    try {
+      d.registry = _service.stateCouncilRecord(
+        name: d.registeredName,
+        councilName: _stateCouncilName,
+        type: type,
+        regNo: d.registrationNumber,
+        otherType: d.otherRegistrationType,
+      );
+    } on VerificationException catch (e) {
+      state = state.copyWith(error: e.message);
+      return;
+    }
+    state = state.copyWith(stepIndex: 1, clearError: true);
   }
 
   /// Register unreachable: continue with what the partner typed; ALLCURO
@@ -222,7 +300,12 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
 
     await _run(() async {
       final docs = <String, dynamic>{};
-      for (final (id, photo) in [(aadhaarFrontDocId, d.aadhaarFront), (aadhaarBackDocId, d.aadhaarBack)]) {
+      final stateCouncil = usesStateCouncil;
+      for (final (id, photo) in [
+        (aadhaarFrontDocId, d.aadhaarFront),
+        (aadhaarBackDocId, d.aadhaarBack),
+        if (stateCouncil) (nursingCertificateDocId, d.certificate),
+      ]) {
         if (photo == null) continue;
         final doc = await PartnerRemote.uploadDocument(
           role: role,
@@ -240,7 +323,11 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
         dob: registry.dob,
         address: registry.address,
         aadhaarLast4: d.aadhaar.substring(8),
-        registrationLabel: isDoctor ? 'Medical Reg. No.' : 'NUID',
+        registrationLabel: isDoctor
+            ? 'Medical Reg. No.'
+            : stateCouncil
+            ? 'State Council Reg. No.'
+            : 'NUID',
         registrationNumber: number,
         council: registry.council,
         qualification: registry.qualification,
@@ -266,6 +353,13 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
             'aadhaarLast4': identity.aadhaarLast4,
             'consentAt': DateTime.now().toUtc().toIso8601String(),
             'registryAutoVerified': registry.autoVerified,
+            if (!isDoctor) 'nurseVerifyMethod': stateCouncil ? 'state_council' : 'nuid',
+            if (stateCouncil) ...{
+              'stateCouncilCode': d.nursingCouncil?.code,
+              'registrationType': d.registrationType?.code,
+              'registrationCategory': d.registrationType?.category,
+              if (d.registrationType?.isOther ?? false) 'registrationTypeOther': d.otherRegistrationType.trim(),
+            },
           },
         },
       );

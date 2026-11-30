@@ -12,7 +12,7 @@ class RegistryRecord {
   final DateTime? dob;
   final String address;
 
-  /// "INC NRTS" or "NMC IMR".
+  /// "INC NRTS", "NMC IMR" or "State Nursing Council" (certificate, checked by hand).
   final String source;
 
   /// False when the register was down and the partner continued anyway —

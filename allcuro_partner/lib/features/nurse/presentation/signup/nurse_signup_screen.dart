@@ -24,7 +24,7 @@ class NurseSignupScreen extends ConsumerWidget {
             d.gender != null &&
             d.city.trim().isNotEmpty;
       case 1:
-        return d.qualification != null && d.experienceYears.trim().isNotEmpty;
+        return (d.qualification?.trim().isNotEmpty ?? false) && d.experienceYears.trim().isNotEmpty;
       case 2:
         return d.policeConsent;
       default:

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/ui/qualification_picker.dart';
 import '../../../../core/ui/wizard_scaffold.dart';
 import '../../../identity/presentation/personal_details_fields.dart';
 import 'clinician_signup_view_model.dart';
@@ -24,6 +25,12 @@ const specialisationOptions = {
     'Post-surgical rehab',
     'Sports',
   ],
+};
+
+/// Picked when the NMC register gave no qualification (plus "Other").
+const qualificationOptions = {
+  ClinicianProfession.doctor: ['MBBS', 'MD', 'MS', 'DNB'],
+  ClinicianProfession.physiotherapist: ['BPT', 'MPT'],
 };
 
 const registrationLabels = {
@@ -143,9 +150,23 @@ class _ClinicianQualificationStepState extends ConsumerState<ClinicianQualificat
           title: 'Qualification & registration',
           subtitle: data.council.isEmpty
               ? "This decides which home-visit requests you're eligible for."
-              : 'Qualification and registration are as recorded with the ${data.council}.',
+              : data.qualificationVerified
+              ? 'Qualification and registration are as recorded with the ${data.council}.'
+              : 'Registration is as recorded with the ${data.council}. ALLCURO verifies your qualification.',
         ),
-        WizardTextField(controller: _qualification, label: 'Highest qualification', locked: true),
+        if (data.qualificationVerified)
+          WizardTextField(controller: _qualification, label: 'Highest qualification', locked: true)
+        else
+          QualificationPicker(
+            label: 'Highest qualification',
+            options: qualificationOptions[profession]!,
+            otherHint: 'e.g. BAMS, MD (Geriatrics)',
+            value: data.qualification ?? '',
+            onChanged: (v) {
+              data.qualification = v;
+              notifier.touch();
+            },
+          ),
         const SizedBox(height: 16),
         WizardTextField(controller: _registration, label: registrationLabels[profession]!, locked: true),
         const SizedBox(height: 16),

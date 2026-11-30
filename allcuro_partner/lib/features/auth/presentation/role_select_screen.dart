@@ -76,7 +76,7 @@ class RoleSelectScreen extends StatelessWidget {
                   icon: Icons.medical_services_outlined,
                   title: "I'm a Nurse",
                   description:
-                      'Verify your NUID, then accept shift requests and manage your schedule.',
+                      'Verify your NUID or State Nursing Council registration, then accept shift requests.',
                   onTap: () => onSelect(ProviderRole.nurse),
                 ),
                 const SizedBox(height: 16),

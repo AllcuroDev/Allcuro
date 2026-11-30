@@ -41,15 +41,23 @@ import {
 } from './AuthUi'
 import {
   ACCOUNT_TYPES,
+  NURSE_REGISTRATION_TYPES,
+  NURSING_CERTIFICATE_DOC_ID,
+  OTHER_COUNCIL,
+  OTHER_REGISTRATION_TYPE,
+  STATE_NURSING_COUNCILS,
   VerificationError,
   doctorCouncils,
   doctorYears,
   groupAadhaar,
   isValidAadhaar,
   manualRecord,
+  registrationTypeDisplay,
+  stateCouncilRecord,
   verifyDoctor,
   verifyNuid,
   type MedicalCouncil,
+  type NurseVerifyMethod,
   type RegistryRecord,
 } from './data'
 import { useCompliance, useEquipment, useRooms, useStaff } from '../centre/state'
@@ -296,7 +304,7 @@ export function PartnerPhoneAuthPage() {
 // Homecare centres, physiotherapists and caregivers sign up here later —
 // their onboarding isn't open yet.
 const ROLES: { role: ProviderRole; icon: PIconName; title: string; description: string }[] = [
-  { role: 'nurse', icon: 'heart', title: "I'm a Nurse", description: 'Verify your NUID, then accept shift requests and manage your schedule.' },
+  { role: 'nurse', icon: 'heart', title: "I'm a Nurse", description: 'Verify your NUID or State Nursing Council registration, then accept shift requests.' },
   {
     role: 'clinician',
     icon: 'clipboard',
@@ -347,9 +355,10 @@ export function RoleSelectPage() {
 // ================================================================ identity verification
 
 /**
- * features/identity — 1) registration checked with the council register
- * (nurse: NUID → INC NRTS; doctor: name + reg. no. → NMC Indian Medical
- * Register), 2) Aadhaar KYC: number + card photo, reviewed by ALLCURO.
+ * features/identity — 1) registration: nurses pick NUID (→ INC NRTS) or State
+ * Nursing Council registration (council, type, number + certificate, checked
+ * by ALLCURO); doctors: name + reg. no. → NMC Indian Medical Register.
+ * 2) Aadhaar KYC: number + card photo, reviewed by ALLCURO.
  */
 export function IdentityVerificationPage() {
   const s = usePartnerSession()
@@ -358,6 +367,13 @@ export function IdentityVerificationPage() {
   const [stepIndex, setStepIndex] = useState(0)
   const [registeredName, setRegisteredName] = useState('')
   const [regNo, setRegNo] = useState('')
+  // Nurses: NUID or State Nursing Council (null until picked).
+  const [method, setMethod] = useState<NurseVerifyMethod | null>(null)
+  const [nursingCouncilCode, setNursingCouncilCode] = useState('')
+  const [otherCouncilName, setOtherCouncilName] = useState('')
+  const [regTypeCode, setRegTypeCode] = useState('')
+  const [otherRegType, setOtherRegType] = useState('')
+  const [certificate, setCertificate] = useState<File | null>(null)
   const [council, setCouncil] = useState<MedicalCouncil | null>(null)
   const [year, setYear] = useState<number | null>(null)
   const [councils, setCouncils] = useState<MedicalCouncil[]>([])
@@ -408,6 +424,32 @@ export function IdentityVerificationPage() {
     setError(null)
   }
 
+  const usesStateCouncil = !isDoctor && method === 'state_council'
+  const regType = NURSE_REGISTRATION_TYPES.find((t) => t.code === regTypeCode) ?? null
+  const stateCouncilName = nursingCouncilCode === OTHER_COUNCIL ? otherCouncilName.trim() : (STATE_NURSING_COUNCILS.find((c) => c.code === nursingCouncilCode)?.name ?? '')
+
+  // Switching between NUID and State Council starts the step over.
+  const chooseMethod = (m: NurseVerifyMethod) => {
+    if (m === method) return
+    editRegistration(() => {
+      setMethod(m)
+      setRegNo('')
+      setPortalDown(false)
+    })
+  }
+
+  // Nothing to look up — record the details for ALLCURO to check against the certificate.
+  const saveStateCouncil = () => {
+    if (!regType || !certificate) return
+    try {
+      setRegistry(stateCouncilRecord({ name: registeredName, councilName: stateCouncilName, type: regType, regNo, otherType: otherRegType }))
+      setError(null)
+      setStepIndex(1)
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+
   const verifyRegistration = () =>
     run(async () => {
       setPortalDown(false)
@@ -434,6 +476,7 @@ export function IdentityVerificationPage() {
       const documents: Record<string, UploadedDoc> = {}
       if (front) documents.aadhaar_front = await uploadKycFile('aadhaar_front', front)
       if (back) documents.aadhaar_back = await uploadKycFile('aadhaar_back', back)
+      if (usesStateCouncil && certificate) documents[NURSING_CERTIFICATE_DOC_ID] = await uploadKycFile(NURSING_CERTIFICATE_DOC_ID, certificate)
       // The portal guard moves on to the sign-up wizard once this is saved.
       await saveIdentity(
         {
@@ -442,7 +485,7 @@ export function IdentityVerificationPage() {
           gender: '',
           address: registry.address ?? '',
           aadhaarLast4: aadhaar.slice(-4),
-          registrationLabel: isDoctor ? 'Medical Reg. No.' : 'NUID',
+          registrationLabel: isDoctor ? 'Medical Reg. No.' : usesStateCouncil ? 'State Council Reg. No.' : 'NUID',
           registrationNumber: regNo.trim().toUpperCase(),
           council: registry.council,
           qualification: registry.qualification,
@@ -450,17 +493,40 @@ export function IdentityVerificationPage() {
           registry,
         },
         documents,
+        isDoctor
+          ? {}
+          : {
+              nurseVerifyMethod: usesStateCouncil ? 'state_council' : 'nuid',
+              ...(usesStateCouncil
+                ? {
+                    stateCouncilCode: nursingCouncilCode,
+                    registrationType: regType?.code,
+                    registrationCategory: regType?.category,
+                    ...(regType?.code === OTHER_REGISTRATION_TYPE ? { registrationTypeOther: otherRegType.trim() } : {}),
+                  }
+                : {}),
+            },
       )
     })
 
-  const registrationReady = isDoctor ? registeredName.trim().length >= 2 && regNo.trim() !== '' : regNo.trim().length >= 3
+  const registrationReady = isDoctor
+    ? registeredName.trim().length >= 2 && regNo.trim() !== ''
+    : usesStateCouncil
+      ? registeredName.trim().length >= 2 &&
+        stateCouncilName.length >= 3 &&
+        regType != null &&
+        (regType.code !== OTHER_REGISTRATION_TYPE || otherRegType.trim().length >= 2) &&
+        regNo.trim().length >= 2 &&
+        certificate != null
+      : method === 'nuid' && regNo.trim().length >= 3
   const kycReady = aadhaar.length === 12 && !aadhaarInvalid && front != null && consent
 
   let primary: [string, (() => void) | null]
   if (stepIndex === 0) {
-    primary = registry
-      ? ['Continue to Aadhaar KYC', () => (setStepIndex(1), setError(null))]
-      : [isDoctor ? 'Verify with NMC' : 'Verify NUID', registrationReady ? verifyRegistration : null]
+    if (registry) primary = ['Continue to Aadhaar KYC', () => (setStepIndex(1), setError(null))]
+    else if (!isDoctor && !method) primary = ['Choose how to verify', null]
+    else if (usesStateCouncil) primary = ['Continue to Aadhaar KYC', registrationReady ? saveStateCouncil : null]
+    else primary = [isDoctor ? 'Verify with NMC' : 'Verify NUID', registrationReady ? verifyRegistration : null]
   } else primary = ['Complete KYC', kycReady ? completeKyc : null]
 
   const showName = isDoctor || portalDown || (registry != null && !registry.autoVerified)
@@ -484,111 +550,235 @@ export function IdentityVerificationPage() {
         {stepIndex === 0 ? (
           <>
             <StepHeader
-              title={isDoctor ? 'Verify your NMC registration' : 'Verify your NUID'}
+              title={isDoctor ? 'Verify your NMC registration' : 'Verify your nursing registration'}
               subtitle={
                 isDoctor
                   ? "We check your name and registration number against the National Medical Commission's Indian Medical Register."
-                  : "Enter your Nurse Unique ID (NUID). We fetch your registration from the Indian Nursing Council's NRTS register."
+                  : 'Choose how you want to verify. Most nurses have a State Nursing Council registration; an NUID is only issued once you are on the INC NRTS register.'
               }
             />
-            {showName && (
-              <PField label="Full name (as registered)" hint={isDoctor ? 'As on your NMC / council registration' : 'As on your nursing council registration'}>
-                <input
-                  value={registeredName}
-                  autoComplete="name"
-                  maxLength={80}
-                  readOnly={registry != null}
-                  onChange={(e) => {
-                    const v = e.target.value
-                    editRegistration(() => setRegisteredName(v))
-                  }}
+            {!isDoctor && (
+              <fieldset className="pa-methods">
+                <legend className="sr-only">How do you want to verify?</legend>
+                <MethodOption
+                  checked={method === 'nuid'}
+                  disabled={busy}
+                  onSelect={() => chooseMethod('nuid')}
+                  title="I have an NUID"
+                  text="Nurse Unique ID from INC NRTS — verified instantly."
                 />
-              </PField>
+                <MethodOption
+                  checked={method === 'state_council'}
+                  disabled={busy}
+                  onSelect={() => chooseMethod('state_council')}
+                  title="State Nursing Council registration"
+                  text="Registration number + certificate — checked by ALLCURO."
+                />
+              </fieldset>
             )}
-            <PField
-              label={isDoctor ? 'Medical registration number' : 'NUID (Nurse Unique ID)'}
-              hint={isDoctor ? 'Exactly as on your registration certificate' : '3–12 letters and digits'}
-            >
-              <input
-                value={regNo}
-                placeholder={isDoctor ? 'e.g. 112345' : 'e.g. ABC123456'}
-                maxLength={isDoctor ? 20 : 12}
-                autoCapitalize="characters"
-                autoComplete="off"
-                readOnly={registry != null}
-                onChange={(e) => {
-                  const v = e.target.value.replace(isDoctor ? /[^A-Za-z0-9/-]/g : /[^A-Za-z0-9]/g, '').slice(0, isDoctor ? 20 : 12)
-                  editRegistration(() => setRegNo(v))
-                }}
-              />
-            </PField>
-            {isDoctor && (
+            {usesStateCouncil && (
               <>
-                <PField label="State Medical Council (optional)">
-                  <select
-                    value={council?.code ?? ''}
-                    disabled={registry != null || councils.length === 0}
+                <PField label="Full name (as on certificate)" hint="Exactly as printed on your registration certificate">
+                  <input
+                    value={registeredName}
+                    autoComplete="name"
+                    maxLength={80}
                     onChange={(e) => {
-                      const c = councils.find((x) => x.code === e.target.value) ?? null
-                      editRegistration(() => setCouncil(c))
+                      const v = e.target.value
+                      editRegistration(() => setRegisteredName(v))
+                    }}
+                  />
+                </PField>
+                <PField label="State Nursing Council">
+                  <select
+                    value={nursingCouncilCode}
+                    onChange={(e) => {
+                      const v = e.target.value
+                      editRegistration(() => setNursingCouncilCode(v))
                     }}
                   >
-                    <option value="">{councils.length === 0 ? 'Loading councils…' : 'Any council'}</option>
-                    {councils.map((c) => (
+                    <option value="">Choose your council</option>
+                    {STATE_NURSING_COUNCILS.map((c) => (
                       <option key={c.code} value={c.code}>
                         {c.name}
                       </option>
                     ))}
                   </select>
                 </PField>
-                <PField label="Year of registration (optional)">
+                {nursingCouncilCode === OTHER_COUNCIL && (
+                  <PField label="Council name" hint="As printed on your certificate">
+                    <input
+                      value={otherCouncilName}
+                      maxLength={100}
+                      onChange={(e) => {
+                        const v = e.target.value
+                        editRegistration(() => setOtherCouncilName(v))
+                      }}
+                    />
+                  </PField>
+                )}
+                <PField label="Type of registration">
                   <select
-                    value={year ?? ''}
-                    disabled={registry != null || years.length === 0}
+                    value={regTypeCode}
                     onChange={(e) => {
-                      const y = Number(e.target.value) || null
-                      editRegistration(() => setYear(y))
+                      const v = e.target.value
+                      editRegistration(() => setRegTypeCode(v))
                     }}
                   >
-                    <option value="">{years.length === 0 ? 'Loading years…' : 'Any year'}</option>
-                    {years.map((y) => (
-                      <option key={y} value={y}>
-                        {y}
+                    <option value="">GNM, ANM, B.Sc Nursing…</option>
+                    {NURSE_REGISTRATION_TYPES.map((t) => (
+                      <option key={t.code} value={t.code}>
+                        {registrationTypeDisplay(t)}
                       </option>
                     ))}
                   </select>
                 </PField>
+                {regTypeCode === OTHER_REGISTRATION_TYPE && (
+                  <PField label="Your registration type / qualification" hint="As printed on your certificate">
+                    <input
+                      value={otherRegType}
+                      maxLength={80}
+                      onChange={(e) => {
+                        const v = e.target.value
+                        editRegistration(() => setOtherRegType(v))
+                      }}
+                    />
+                  </PField>
+                )}
+                <PField label="Registration number" hint="As printed on your certificate">
+                  <input
+                    value={regNo}
+                    maxLength={30}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    onChange={(e) => {
+                      const v = e.target.value.replace(/[^A-Za-z0-9/\-. ]/g, '').slice(0, 30)
+                      editRegistration(() => setRegNo(v))
+                    }}
+                  />
+                </PField>
+                <div>
+                  <SectionLabel id="pa-snc-certificate">Registration certificate</SectionLabel>
+                  <div className="pa-kyc-photos" aria-labelledby="pa-snc-certificate">
+                    <KycPhotoPicker
+                      label="Certificate (required)"
+                      file={certificate}
+                      disabled={busy}
+                      allowPdf
+                      onPick={(f) => editRegistration(() => setCertificate(f))}
+                    />
+                  </div>
+                  <p className="pa-cert-note">
+                    A clear photo or PDF of the full certificate, with your name, registration number and the council's seal readable. ALLCURO verifies it before
+                    your profile goes live.
+                  </p>
+                </div>
+                {error && <ErrorBanner message={error} />}
               </>
             )}
-            {error && <ErrorBanner message={error} />}
-            {portalDown && !registry && (
-              <button type="button" className="p-btn p-btn-outline" disabled={busy} onClick={continueWithoutCheck}>
-                Continue — ALLCURO will verify manually
-              </button>
-            )}
-            {registry && (
+            {(isDoctor || method === 'nuid') && (
               <>
-                <p className="pa-match">
-                  <PIcon name="check" size={16} />{' '}
-                  {registry.autoVerified
-                    ? isDoctor
-                      ? 'Found in the Indian Medical Register'
-                      : 'NUID verified with the Indian Nursing Council'
-                    : 'Saved — ALLCURO will verify your registration'}
-                </p>
-                <dl className="pa-summary">
-                  {registry.fields.map((f, i) => (
-                    <div key={i}>
-                      <dt>{f.label}</dt>
-                      <dd>{f.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <button type="button" className="pa-inline-link" onClick={() => editRegistration(() => undefined)}>
-                  Not you? Edit details
-                </button>
+                {showName && (
+                  <PField label="Full name (as registered)" hint={isDoctor ? 'As on your NMC / council registration' : 'As on your nursing council registration'}>
+                    <input
+                      value={registeredName}
+                      autoComplete="name"
+                      maxLength={80}
+                      readOnly={registry != null}
+                      onChange={(e) => {
+                        const v = e.target.value
+                        editRegistration(() => setRegisteredName(v))
+                      }}
+                    />
+                  </PField>
+                )}
+                <PField
+                  label={isDoctor ? 'Medical registration number' : 'NUID (Nurse Unique ID)'}
+                  hint={isDoctor ? 'Exactly as on your registration certificate' : '3–12 letters and digits'}
+                >
+                  <input
+                    value={regNo}
+                    placeholder={isDoctor ? 'e.g. 112345' : 'e.g. ABC123456'}
+                    maxLength={isDoctor ? 20 : 12}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    readOnly={registry != null}
+                    onChange={(e) => {
+                      const v = e.target.value.replace(isDoctor ? /[^A-Za-z0-9/-]/g : /[^A-Za-z0-9]/g, '').slice(0, isDoctor ? 20 : 12)
+                      editRegistration(() => setRegNo(v))
+                    }}
+                  />
+                </PField>
+                {isDoctor && (
+                  <>
+                    <PField label="State Medical Council (optional)">
+                      <select
+                        value={council?.code ?? ''}
+                        disabled={registry != null || councils.length === 0}
+                        onChange={(e) => {
+                          const c = councils.find((x) => x.code === e.target.value) ?? null
+                          editRegistration(() => setCouncil(c))
+                        }}
+                      >
+                        <option value="">{councils.length === 0 ? 'Loading councils…' : 'Any council'}</option>
+                        {councils.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </PField>
+                    <PField label="Year of registration (optional)">
+                      <select
+                        value={year ?? ''}
+                        disabled={registry != null || years.length === 0}
+                        onChange={(e) => {
+                          const y = Number(e.target.value) || null
+                          editRegistration(() => setYear(y))
+                        }}
+                      >
+                        <option value="">{years.length === 0 ? 'Loading years…' : 'Any year'}</option>
+                        {years.map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                      </select>
+                    </PField>
+                  </>
+                )}
+                {error && <ErrorBanner message={error} />}
+                {portalDown && !registry && (
+                  <button type="button" className="p-btn p-btn-outline" disabled={busy} onClick={continueWithoutCheck}>
+                    Continue — ALLCURO will verify manually
+                  </button>
+                )}
+                {registry && (
+                  <>
+                    <p className="pa-match">
+                      <PIcon name="check" size={16} />{' '}
+                      {registry.autoVerified
+                        ? isDoctor
+                          ? 'Found in the Indian Medical Register'
+                          : 'NUID verified with the Indian Nursing Council'
+                        : 'Saved — ALLCURO will verify your registration'}
+                    </p>
+                    <dl className="pa-summary">
+                      {registry.fields.map((f, i) => (
+                        <div key={i}>
+                          <dt>{f.label}</dt>
+                          <dd>{f.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <button type="button" className="pa-inline-link" onClick={() => editRegistration(() => undefined)}>
+                      Not you? Edit details
+                    </button>
+                  </>
+                )}
               </>
             )}
+            {!isDoctor && !method && error && <ErrorBanner message={error} />}
           </>
         ) : (
           <>
@@ -641,10 +831,37 @@ export function IdentityVerificationPage() {
   )
 }
 
-/** One Aadhaar card photo: an upload row with a thumbnail once picked. */
-function KycPhotoPicker({ label, file, disabled, onPick }: { label: string; file: File | null; disabled: boolean; onPick: (f: File) => void }) {
+/** One nurse verification option (NUID / State Nursing Council) as a radio card. */
+function MethodOption({ checked, disabled, onSelect, title, text }: { checked: boolean; disabled: boolean; onSelect: () => void; title: string; text: string }) {
+  return (
+    <label className={`pa-method ${checked ? 'is-on' : ''}`}>
+      <input type="radio" name="pa-nurse-method" checked={checked} disabled={disabled} onChange={onSelect} />
+      <span className="pa-method-text">
+        <strong>{title}</strong>
+        <span>{text}</span>
+      </span>
+      <span className="pa-method-dot" aria-hidden="true" />
+    </label>
+  )
+}
+
+/** One KYC upload (Aadhaar photo / registration certificate): an upload row with a thumbnail once picked. */
+function KycPhotoPicker({
+  label,
+  file,
+  disabled,
+  allowPdf = false,
+  onPick,
+}: {
+  label: string
+  file: File | null
+  disabled: boolean
+  /** Also accept a PDF (no thumbnail) — for certificates. */
+  allowPdf?: boolean
+  onPick: (f: File) => void
+}) {
   const ref = useRef<HTMLInputElement>(null)
-  const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file])
+  const preview = useMemo(() => (file && file.type.startsWith('image/') ? URL.createObjectURL(file) : null), [file])
   useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview])
   return (
     <div className={`p-upload ${file ? 'is-done' : ''}`}>
@@ -657,7 +874,7 @@ function KycPhotoPicker({ label, file, disabled, onPick }: { label: string; file
       )}
       <span className="p-upload-text">
         <strong>{label}</strong>
-        <span>{file ? file.name : 'JPG or PNG, up to 10MB'}</span>
+        <span>{file ? file.name : allowPdf ? 'JPG, PNG or PDF, up to 10MB' : 'JPG or PNG, up to 10MB'}</span>
       </span>
       <button type="button" className="p-btn p-btn-outline p-btn-sm" disabled={disabled} onClick={() => ref.current?.click()}>
         {file ? 'Replace' : 'Upload'}
@@ -665,7 +882,7 @@ function KycPhotoPicker({ label, file, disabled, onPick }: { label: string; file
       <input
         ref={ref}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept={allowPdf ? 'image/jpeg,image/png,image/webp,application/pdf' : 'image/jpeg,image/png,image/webp'}
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"
@@ -673,7 +890,7 @@ function KycPhotoPicker({ label, file, disabled, onPick }: { label: string; file
           const f = e.target.files?.[0]
           e.target.value = ''
           if (!f) return
-          if (f.size > 10 * 1024 * 1024) return toast('Photo is larger than 10MB.', 'danger')
+          if (f.size > 10 * 1024 * 1024) return toast('File is larger than 10MB.', 'danger')
           onPick(f)
         }}
       />

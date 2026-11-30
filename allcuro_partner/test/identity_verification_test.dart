@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:allcuro_partner/core/ui/qualification_picker.dart';
 import 'package:allcuro_partner/features/identity/data/identity_service.dart';
 import 'package:allcuro_partner/main.dart';
 
@@ -24,15 +25,22 @@ void main() {
   // never called: these check the forms and that an unconnected build fails
   // clearly instead of inventing a verified person.
 
-  testWidgets('nurse verifies with NUID only', (tester) async {
+  testWidgets('nurse picks NUID, which is checked with NRTS', (tester) async {
     await _openIdentityStep(tester, 'nurse');
 
-    expect(find.text('Verify your NUID'), findsOneWidget);
+    expect(find.text('Verify your nursing registration'), findsOneWidget);
+    expect(find.text('I have an NUID'), findsOneWidget);
+    expect(find.text('State Nursing Council registration'), findsOneWidget);
+    final choose = find.widgetWithText(ElevatedButton, 'Choose how to verify');
+    expect(tester.widget<ElevatedButton>(choose).onPressed, isNull);
+
+    await tester.tap(find.text('I have an NUID'));
+    await tester.pumpAndSettle();
     expect(_field('registered-name'), findsNothing); // NRTS returns the name
     final verify = find.widgetWithText(ElevatedButton, 'Verify NUID');
     expect(tester.widget<ElevatedButton>(verify).onPressed, isNull);
 
-    await tester.enterText(_field('registration-number'), 'abc123456');
+    await tester.enterText(_field('nuid'), 'abc123456');
     await tester.pump();
     expect(tester.widget<ElevatedButton>(verify).onPressed, isNotNull);
 
@@ -41,6 +49,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Supabase keys missing'), findsOneWidget);
     expect(find.text('NUID verified with INC'), findsNothing);
+  });
+
+  testWidgets('nurse without NUID enters State Council details and must add the certificate', (tester) async {
+    await _openIdentityStep(tester, 'nurse');
+
+    await tester.tap(find.text('State Nursing Council registration'));
+    await tester.pumpAndSettle();
+    expect(_field('nuid'), findsNothing);
+    final next = find.widgetWithText(ElevatedButton, 'Continue to Aadhaar KYC');
+    expect(tester.widget<ElevatedButton>(next).onPressed, isNull);
+
+    await tester.enterText(_field('snc-name'), 'Priya Nair');
+    await tester.tap(find.text('Choose your council'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'kerala');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kerala Nurses & Midwives Council'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('GNM, ANM, B.Sc Nursing…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('General Nursing & Midwifery'));
+    await tester.pumpAndSettle();
+    await tester.enterText(_field('snc-number'), 'KNC/12345');
+    await tester.pump();
+
+    expect(find.text('Kerala Nurses & Midwives Council'), findsOneWidget);
+    expect(find.text('Certificate photo (required)'), findsOneWidget);
+    // Everything but the certificate is filled in — still blocked.
+    expect(tester.widget<ElevatedButton>(next).onPressed, isNull);
   });
 
   testWidgets('doctor verifies name + registration number with NMC', (tester) async {
@@ -65,6 +102,73 @@ void main() {
     expect(IdentityService.isValidAadhaar('234567890123'), isFalse); // wrong check digit
     expect(IdentityService.isValidAadhaar('134567890124'), isFalse); // starts with 1
     expect(IdentityService.isValidAadhaar('23456789012'), isFalse); // 11 digits
+  });
+
+  test('State Council registrations are recorded for a manual check', () {
+    final type = nurseRegistrationTypes.firstWhere((t) => t.code == 'ANM');
+    final r = IdentityService().stateCouncilRecord(
+      name: '  priya   nair ',
+      councilName: 'Kerala Nurses & Midwives Council',
+      type: type,
+      regNo: 'knc/123',
+    );
+    expect(r.autoVerified, isFalse);
+    expect(r.source, IdentityService.stateCouncilSource);
+    expect(r.qualification, 'ANM');
+    expect(r.fields, contains(('Registration no.', 'KNC/123')));
+    expect(r.fields, contains(('Registration type', 'ANM (RANM)')));
+    expect(
+      () => IdentityService().stateCouncilRecord(name: 'P', councilName: 'X Council', type: type, regNo: '12'),
+      throwsA(isA<VerificationException>()),
+    );
+  });
+
+  test('State Council "Other" registration type uses what the nurse typed', () {
+    final other = nurseRegistrationTypes.firstWhere((t) => t.isOther);
+    final r = IdentityService().stateCouncilRecord(
+      name: 'Priya Nair',
+      councilName: 'Kerala Nurses & Midwives Council',
+      type: other,
+      regNo: '123',
+      otherType: ' Diploma in  Psychiatric Nursing ',
+    );
+    expect(r.qualification, 'Diploma in Psychiatric Nursing');
+    expect(r.fields, contains(('Registration type', 'Diploma in Psychiatric Nursing (other — entered)')));
+    expect(
+      () => IdentityService().stateCouncilRecord(name: 'Priya Nair', councilName: 'Kerala Council', type: other, regNo: '123'),
+      throwsA(isA<VerificationException>()),
+    );
+  });
+
+  testWidgets('qualification picker offers "Other" with a text box', (tester) async {
+    var value = '';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => QualificationPicker(
+              options: const ['GNM', 'ANM'],
+              value: value,
+              onChanged: (v) => setState(() => value = v),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('GNM'));
+    await tester.pump();
+    expect(value, 'GNM');
+    expect(find.byKey(const ValueKey('qualification-other')), findsNothing);
+
+    await tester.tap(find.text('Other'));
+    await tester.pump();
+    expect(value, '');
+    await tester.enterText(
+      find.descendant(of: find.byKey(const ValueKey('qualification-other')), matching: find.byType(TextField)),
+      'Diploma in Critical Care Nursing',
+    );
+    await tester.pump();
+    expect(value, 'Diploma in Critical Care Nursing');
   });
 
   test('register names are shown in natural order and case', () {

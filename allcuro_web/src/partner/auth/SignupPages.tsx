@@ -13,10 +13,12 @@ import {
   usePartnerSession,
 } from '../session'
 import { ChipGroup, PField, PIcon } from '../ui'
-import { AuthWizard, ChoiceChips, ConfirmDialog, ConsentBox, LockedField, SectionLabel, StepHeader, SummaryList } from './AuthUi'
+import { AuthWizard, ChoiceChips, ConfirmDialog, ConsentBox, LockedField, QualificationPicker, SectionLabel, StepHeader, SummaryList } from './AuthUi'
 import {
   CENTRE_TYPE_OPTIONS,
+  CLINICIAN_QUALIFICATION_OPTIONS,
   GENDER_OPTIONS,
+  NURSE_QUALIFICATION_OPTIONS,
   OWNERSHIP_TYPE_OPTIONS,
   REGISTRATION_LABELS,
   SPECIALISATION_OPTIONS,
@@ -125,8 +127,11 @@ export function NurseSignupPage() {
   // Name, registration and qualification come from the identity step — never a placeholder person.
   const fullName = identity?.fullName ?? ''
   const personal = usePersonalDetails(identity)
-  const qualification = identity?.qualification ?? ''
+  // From the register when it gave one (locked); otherwise picked / typed and checked by ALLCURO.
+  const registryQualification = identity?.qualification ?? ''
+  const [qualification, setQualification] = useState(registryQualification)
   const registrationNumber = identity?.registrationNumber ?? ''
+  const registrationLabel = identity?.registrationLabel || 'NUID'
   const council = identity?.council ?? ''
 
   const [city, setCity] = useState((s.signup.city as string | undefined) ?? '')
@@ -135,7 +140,7 @@ export function NurseSignupPage() {
   const [policeConsent, setPoliceConsent] = useState(false)
 
   const canContinue =
-    w.step === 0 ? fullName.trim() !== '' && personal.ready && city.trim() !== '' : w.step === 1 ? qualification !== '' && experienceYears.trim() !== '' : policeConsent
+    w.step === 0 ? fullName.trim() !== '' && personal.ready && city.trim() !== '' : w.step === 1 ? qualification.trim() !== '' && experienceYears.trim() !== '' : policeConsent
 
   const submit = () =>
     w.submit(() => {
@@ -185,10 +190,20 @@ export function NurseSignupPage() {
           <>
             <StepHeader
               title="Qualification & experience"
-              subtitle={council ? `Qualification and NUID are as registered with the ${council}.` : "This decides which specialised requests you're eligible for."}
+              subtitle={
+                !council
+                  ? "This decides which specialised requests you're eligible for."
+                  : registryQualification
+                    ? `Qualification and ${registrationLabel} are as registered with the ${council}.`
+                    : `Your ${registrationLabel} is as registered with the ${council}. ALLCURO verifies your qualification.`
+              }
             />
-            <LockedField label="Qualification" value={qualification} />
-            <LockedField label="NUID" value={registrationNumber} />
+            {registryQualification ? (
+              <LockedField label="Qualification" value={qualification} />
+            ) : (
+              <QualificationPicker options={NURSE_QUALIFICATION_OPTIONS} value={qualification} onChange={setQualification} otherHint="e.g. Diploma in Critical Care Nursing" />
+            )}
+            <LockedField label={registrationLabel} value={registrationNumber} />
             <PField label="Years of experience">
               <input value={experienceYears} onChange={(e) => setExperienceYears(digitsOnly(e.target.value).slice(0, 2))} placeholder="e.g. 4" inputMode="numeric" />
             </PField>
@@ -230,7 +245,8 @@ export function ClinicianSignupPage() {
   const fullName = identity?.fullName ?? ''
   const personal = usePersonalDetails(identity)
   const council = identity?.council ?? ''
-  const qualification = identity?.qualification ?? ''
+  const registryQualification = identity?.qualification ?? ''
+  const [qualification, setQualification] = useState(registryQualification)
   const registrationNumber = identity?.registrationNumber ?? ''
   const optionsFor = profession ?? 'Doctor'
 
@@ -243,7 +259,7 @@ export function ClinicianSignupPage() {
     w.step === 0
       ? profession != null && fullName.trim() !== '' && personal.ready && city.trim() !== ''
       : w.step === 1
-        ? qualification !== '' && registrationNumber.trim() !== '' && experienceYears.trim() !== ''
+        ? qualification.trim() !== '' && registrationNumber.trim() !== '' && experienceYears.trim() !== ''
         : consent
 
   const submit = () =>
@@ -296,10 +312,24 @@ export function ClinicianSignupPage() {
             <StepHeader
               title="Qualification & registration"
               subtitle={
-                council ? `Qualification and registration are as recorded with the ${council}.` : "This decides which home-visit requests you're eligible for."
+                !council
+                  ? "This decides which home-visit requests you're eligible for."
+                  : registryQualification
+                    ? `Qualification and registration are as recorded with the ${council}.`
+                    : `Registration is as recorded with the ${council}. ALLCURO verifies your qualification.`
               }
             />
-            <LockedField label="Highest qualification" value={qualification} />
+            {registryQualification ? (
+              <LockedField label="Highest qualification" value={qualification} />
+            ) : (
+              <QualificationPicker
+                label="Highest qualification"
+                options={CLINICIAN_QUALIFICATION_OPTIONS[optionsFor]}
+                value={qualification}
+                onChange={setQualification}
+                otherHint="e.g. BAMS, MD (Geriatrics)"
+              />
+            )}
             <LockedField label={REGISTRATION_LABELS[optionsFor]} value={registrationNumber} />
             <div className="pa-tall-chips" role="group" aria-label="Specialisations">
               <SectionLabel>Specialisations</SectionLabel>

@@ -37,8 +37,8 @@ export const REGISTRATION_LABELS: Record<ClinicianProfession, string> = {
   Physiotherapist: 'State Physiotherapy Council / IAP reg. no.',
 }
 
-/** Qualification choices, since the registry lookup below doesn't return one yet. */
-export const NURSE_QUALIFICATION_OPTIONS = ['GNM', 'ANM', 'B.Sc Nursing', 'Post Basic B.Sc Nursing', 'M.Sc Nursing']
+/** Qualification choices for when the register gave none (the picker adds "Other"). */
+export const NURSE_QUALIFICATION_OPTIONS = ['ANM', 'GNM', 'B.Sc Nursing', 'Post Basic B.Sc Nursing', 'M.Sc Nursing', 'LHV']
 export const CLINICIAN_QUALIFICATION_OPTIONS: Record<ClinicianProfession, string[]> = {
   Doctor: ['MBBS', 'MD', 'MS', 'DNB'],
   Physiotherapist: ['BPT', 'MPT'],
@@ -82,7 +82,8 @@ export interface RegistryRecord {
   /** Doctors: the NMC record's date of birth (ISO date) and permanent address. */
   dob?: string | null
   address?: string
-  source: 'INC NRTS' | 'NMC IMR'
+  /** 'State Nursing Council' = nurse without an NUID; checked by hand against the uploaded certificate. */
+  source: 'INC NRTS' | 'NMC IMR' | 'State Nursing Council'
   /** False when the register was down and the partner continued; ALLCURO verifies by hand. */
   autoVerified: boolean
   checkedAt: string
@@ -240,6 +241,125 @@ export function manualRecord(opts: { isDoctor: boolean; name: string; regNo: str
       ['Medical council', opts.council?.name ?? ''],
       ['Year', opts.year ? String(opts.year) : ''],
       ['Check', 'Register unavailable — to be verified by ALLCURO'],
+    ]),
+  }
+}
+
+// ---------------------------------------------------------------- State Nursing Council path
+//
+// Nurses without an NUID verify with their State Nursing Council registration.
+// Mirrors allcuro_partner/lib/features/identity/data/nursing_registration.dart —
+// keep the two lists in sync.
+
+export type NurseVerifyMethod = 'nuid' | 'state_council'
+
+export interface NursingCouncil {
+  /** State / UT code; 'OTHER' = not listed, name typed in. */
+  code: string
+  name: string
+}
+
+export const OTHER_COUNCIL = 'OTHER'
+
+/**
+ * State Nursing / Nurses & Midwives Registration Councils recognised by the
+ * Indian Nursing Council. UTs without their own council register with a
+ * neighbouring state's council (or pick "Other").
+ */
+export const STATE_NURSING_COUNCILS: NursingCouncil[] = [
+  { code: 'AP', name: 'Andhra Pradesh Nurses & Midwives Council' },
+  { code: 'AR', name: 'Arunachal Pradesh Nursing Council' },
+  { code: 'AS', name: "Assam Nurses', Midwives' & Health Visitors' Council" },
+  { code: 'BR', name: 'Bihar Nurses Registration Council' },
+  { code: 'CG', name: 'Chhattisgarh Nursing Council' },
+  { code: 'DL', name: 'Delhi Nursing Council' },
+  { code: 'GA', name: 'Goa Nursing Council' },
+  { code: 'GJ', name: 'Gujarat Nursing Council' },
+  { code: 'HR', name: 'Haryana Nurses & Nurse-Midwives Council' },
+  { code: 'HP', name: 'Himachal Pradesh Nurses Registration Council' },
+  { code: 'JK', name: 'Jammu & Kashmir Nursing Council' },
+  { code: 'JH', name: 'Jharkhand Nurses Registration Council' },
+  { code: 'KA', name: 'Karnataka State Nursing Council' },
+  { code: 'KL', name: 'Kerala Nurses & Midwives Council' },
+  { code: 'MP', name: 'Madhya Pradesh Nurses Registration Council' },
+  { code: 'MH', name: 'Maharashtra Nursing Council' },
+  { code: 'MN', name: 'Manipur Nursing Council' },
+  { code: 'ML', name: 'Meghalaya Nursing Council' },
+  { code: 'MZ', name: 'Mizoram Nursing Council' },
+  { code: 'NL', name: 'Nagaland Nursing Council' },
+  { code: 'OD', name: 'Odisha Nurses & Midwives Council' },
+  { code: 'PY', name: 'Puducherry Nursing Council' },
+  { code: 'PB', name: 'Punjab Nurses Registration Council' },
+  { code: 'RJ', name: 'Rajasthan Nursing Council' },
+  { code: 'SK', name: 'Sikkim Nursing Council' },
+  { code: 'TN', name: 'Tamil Nadu Nurses & Midwives Council' },
+  { code: 'TS', name: 'Telangana Nursing Council' },
+  { code: 'TR', name: 'Tripura Nursing Council' },
+  { code: 'UP', name: 'Uttar Pradesh Nurses & Midwives Council' },
+  { code: 'UK', name: 'Uttarakhand Nurses & Midwives Council' },
+  { code: 'WB', name: 'West Bengal Nursing Council' },
+  { code: OTHER_COUNCIL, name: 'Other council (not listed)' },
+]
+
+export interface NurseRegistrationType {
+  code: string
+  /** Short label, also stored as the nurse's qualification. */
+  label: string
+  description: string
+  /** Register category on the certificate (INC): RN & RM, RANM or RLHV. */
+  category: string
+}
+
+export const NURSE_REGISTRATION_TYPES: NurseRegistrationType[] = [
+  { code: 'ANM', label: 'ANM', description: 'Auxiliary Nurse Midwife', category: 'RANM' },
+  { code: 'GNM', label: 'GNM', description: 'General Nursing & Midwifery', category: 'RN & RM' },
+  { code: 'BSC', label: 'B.Sc Nursing', description: 'Bachelor of Science in Nursing', category: 'RN & RM' },
+  { code: 'PBBSC', label: 'Post Basic B.Sc Nursing', description: 'Post Basic B.Sc (after GNM)', category: 'RN & RM' },
+  { code: 'MSC', label: 'M.Sc Nursing', description: 'Master of Science in Nursing', category: 'RN & RM' },
+  { code: 'LHV', label: 'LHV', description: 'Lady Health Visitor', category: 'RLHV' },
+  { code: 'OTHER', label: 'Other', description: 'not listed, type it in', category: '' },
+]
+
+/** The free-text registration type. */
+export const OTHER_REGISTRATION_TYPE = 'OTHER'
+
+export const registrationTypeDisplay = (t: NurseRegistrationType) =>
+  t.code === OTHER_REGISTRATION_TYPE ? `${t.label} — ${t.description}` : `${t.label} — ${t.description} (${t.category})`
+
+/** Document id for the State Nursing Council registration certificate (partners.details.documents). */
+export const NURSING_CERTIFICATE_DOC_ID = 'nursing_registration_certificate'
+
+/** State Nursing Council path: nothing to look up — record what was entered for ALLCURO to check against the certificate. */
+export function stateCouncilRecord(opts: {
+  name: string
+  councilName: string
+  type: NurseRegistrationType
+  regNo: string
+  /** Typed registration type / qualification when `type` is Other. */
+  otherType?: string
+}): RegistryRecord {
+  const isOther = opts.type.code === OTHER_REGISTRATION_TYPE
+  const qualification = isOther ? (opts.otherType ?? '').trim().replace(/\s+/g, ' ') : opts.type.label
+  const name = opts.name.trim().replace(/\s+/g, ' ')
+  const council = opts.councilName.trim()
+  const number = opts.regNo.trim().toUpperCase()
+  if (name.length < 2) throw new VerificationError('Enter your full name exactly as on your registration certificate.')
+  if (council.length < 3) throw new VerificationError('Choose the State Nursing Council you are registered with.')
+  if (number.length < 2) throw new VerificationError('Enter your registration number as printed on your certificate.')
+  if (qualification.length < 2) throw new VerificationError('Type your registration type / qualification as on your certificate.')
+  return {
+    registeredName: name,
+    council,
+    qualification,
+    source: 'State Nursing Council',
+    autoVerified: false,
+    checkedAt: new Date().toISOString(),
+    fields: rows([
+      ['Name (entered)', name],
+      ['State Nursing Council', council],
+      ['Registration type', isOther ? `${qualification} (other — entered)` : `${opts.type.label} (${opts.type.category})`],
+      ['Registration no.', number],
+      ['Check', 'Certificate uploaded — to be verified by ALLCURO'],
     ]),
   }
 }

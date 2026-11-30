@@ -217,7 +217,7 @@ export function Footer() {
           </div>
         </div>
 
-        {/* Last row: legal note on the left, big faded brand mark in the bottom-right corner. */}
+        {/* Last row: legal note on the left, the full faded wordmark in the bottom-right corner. */}
         <div className="footer-end">
           <p className="footer-legal">
             Every nurse, caregiver and doctor on ALLCURO is identity-checked and verified before their first visit.
@@ -225,10 +225,6 @@ export function Footer() {
             medical services. In a life-threatening emergency, call 112 immediately.
           </p>
           <div className="footer-mark" aria-hidden="true">
-            <svg className="footer-mark-icon" viewBox="0 0 34 34">
-              <rect width="34" height="34" rx="9" />
-              <path d="M6 18h5l2.5-6 4 11 3-8 1.5 3H28" />
-            </svg>
             <span className="footer-mark-word">allcuro</span>
           </div>
         </div>

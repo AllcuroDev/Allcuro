@@ -8,8 +8,8 @@ import 'identity_verification_steps.dart';
 import 'identity_verification_view_model.dart';
 
 /// First thing a new nurse / doctor does after picking their role: verify
-/// their registration with the council register (NUID → INC NRTS, doctor →
-/// NMC), then complete Aadhaar KYC (number + card photo). Only once both are
+/// their registration (nurse: NUID → INC NRTS, or State Nursing Council
+/// registration + certificate checked by ALLCURO; doctor → NMC), then complete Aadhaar KYC (number + card photo). Only once both are
 /// done does the router let them into the sign-up wizard, which prefills
 /// (and locks) the verified details.
 class IdentityVerificationScreen extends ConsumerWidget {
@@ -20,6 +20,10 @@ class IdentityVerificationScreen extends ConsumerWidget {
   (String, VoidCallback?) _primaryAction(IdentityVerificationState s, IdentityVerificationViewModel vm) {
     if (s.stepIndex == 0) {
       if (s.data.registry != null) return ('Continue to Aadhaar KYC', vm.next);
+      if (!vm.isDoctor && s.data.nurseMethod == null) return ('Choose how to verify', null);
+      if (vm.usesStateCouncil) {
+        return ('Continue to Aadhaar KYC', vm.registrationReady ? vm.saveStateCouncil : null);
+      }
       final label = vm.isDoctor ? 'Verify with NMC' : 'Verify NUID';
       return (label, vm.registrationReady ? vm.verifyRegistration : null);
     }

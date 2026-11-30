@@ -365,7 +365,7 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
                   )}
                 </dl>
               </section>
-              {!isCentre && <RegistryCheck identity={identity} />}
+              {!isCentre && <RegistryCheck identity={identity} details={p.details} />}
               {!isCentre && <AadhaarKyc identity={identity} details={p.details} />}
               <section>
                 <h3>Payout account</h3>
@@ -698,6 +698,7 @@ interface UploadedDoc {
 const DOC_LABELS: Record<string, string> = {
   aadhaar_front: 'Aadhaar (front)',
   aadhaar_back: 'Aadhaar (back)',
+  nursing_registration_certificate: 'Nursing council certificate',
   'nd-hpr': 'HPR / ABHA ID',
   'nd-3': 'Degree / diploma',
   'nd-med': 'Medical fitness',
@@ -718,9 +719,35 @@ interface RegistryInfo {
   verifyUrl?: string | null;
 }
 
-/** What the INC NRTS / NMC register returned when the partner verified (partners.identity.registry). */
-const RegistryCheck: React.FC<{ identity: Record<string, unknown> }> = ({ identity }) => {
+/** Nurses without an NUID: State Nursing Council registration, checked by hand against the certificate. */
+const STATE_COUNCIL_SOURCE = 'State Nursing Council';
+const CERTIFICATE_DOC_ID = 'nursing_registration_certificate';
+
+/** Opens a kyc-documents file through a short-lived signed URL. */
+const CertificateLink: React.FC<{ path: string; fileName?: string }> = ({ path, fileName }) => {
+  const [error, setError] = useState<string | null>(null);
+  const open = async () => {
+    setError(null);
+    const { data, error: err } = await supabase.storage.from('kyc-documents').createSignedUrl(path, 300);
+    if (err || !data) return setError(err?.message ?? 'Could not open the certificate');
+    window.open(data.signedUrl, '_blank', 'noopener');
+  };
+  return (
+    <p>
+      <button type="button" className="link-like" onClick={open}>
+        Open the registration certificate{fileName ? ` (${fileName})` : ''}
+      </button>
+      {error && <span className="date-sub"> · {error}</span>}
+    </p>
+  );
+};
+
+/** What the INC NRTS / NMC register returned when the partner verified (partners.identity.registry),
+ * or — for nurses without an NUID — the State Nursing Council details they entered. */
+const RegistryCheck: React.FC<{ identity: Record<string, unknown>; details: Record<string, unknown> | null }> = ({ identity, details }) => {
   const r = (identity.registry ?? null) as RegistryInfo | null;
+  const stateCouncil = r?.source === STATE_COUNCIL_SOURCE;
+  const certificate = asDocs(details)[CERTIFICATE_DOC_ID];
   return (
     <section>
       <h3>Council register check</h3>
@@ -731,7 +758,11 @@ const RegistryCheck: React.FC<{ identity: Record<string, unknown> }> = ({ identi
       ) : (
         <>
           <p className={`registry-badge ${r.autoVerified ? 'is-ok' : 'is-warn'}`}>
-            {r.autoVerified ? `Verified with ${r.source ?? 'register'}` : `Not auto-verified — ${r.source ?? 'register'} was unavailable`}
+            {r.autoVerified
+              ? `Verified with ${r.source ?? 'register'}`
+              : stateCouncil
+                ? 'State Nursing Council registration — check the certificate by hand'
+                : `Not auto-verified — ${r.source ?? 'register'} was unavailable`}
             {r.checkedAt && <span className="date-sub"> · {fmtDate(r.checkedAt)}</span>}
           </p>
           <dl className="partner-dl">
@@ -747,6 +778,12 @@ const RegistryCheck: React.FC<{ identity: Record<string, unknown> }> = ({ identi
               Open the official NRTS record
             </a>
           )}
+          {stateCouncil &&
+            (certificate?.path ? (
+              <CertificateLink path={certificate.path} fileName={certificate.fileName} />
+            ) : (
+              <p className="date-sub">No registration certificate uploaded.</p>
+            ))}
         </>
       )}
     </section>

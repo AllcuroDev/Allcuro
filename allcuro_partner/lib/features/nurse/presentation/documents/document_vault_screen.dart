@@ -79,8 +79,9 @@ class _DocumentVaultScreenState extends ConsumerState<DocumentVaultScreen> {
                           child: Text(
                             identity == null
                                 ? 'Aadhaar & registration submitted at sign-up'
-                                : '${identity.registrationLabel} ${identity.registrationNumber} checked with the council '
-                                    'register · Aadhaar ${identity.maskedAadhaar} card photo submitted',
+                                : '${identity.registrationLabel} ${identity.registrationNumber} '
+                                    '${identity.registry?['autoVerified'] == false ? 'submitted for review' : 'checked with the council register'}'
+                                    ' · Aadhaar ${identity.maskedAadhaar} card photo submitted',
                             style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,

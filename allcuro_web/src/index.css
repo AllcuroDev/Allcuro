@@ -920,42 +920,22 @@ button {
   padding-bottom: 32px;
 }
 .footer-mark {
-  --mark: clamp(84px, 11vw, 168px);
+  --mark: clamp(64px, 11vw, 168px);
   flex: none;
-  display: flex;
-  align-items: flex-end;
-  gap: calc(var(--mark) * 0.12);
-  height: calc(var(--mark) * 0.62);
-  overflow: hidden;
+  max-width: 100%;
   color: rgb(255 255 255 / 0.08);
   user-select: none;
   pointer-events: none;
 }
-.footer-mark-icon {
-  flex: none;
-  width: calc(var(--mark) * 0.68);
-  height: calc(var(--mark) * 0.68);
-  /* Push the mark down so its bottom (not its top) runs off the page. */
-  margin-bottom: calc(var(--mark) * -0.12);
-}
-.footer-mark-icon rect {
-  fill: currentColor;
-}
-.footer-mark-icon path {
-  fill: none;
-  stroke: var(--primary-deep);
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.85;
-}
+/* The whole wordmark, uncropped. */
 .footer-mark-word {
+  display: block;
   font-weight: 700;
   font-size: var(--mark);
-  line-height: 0.74;
+  line-height: 1;
   letter-spacing: -0.05em;
   white-space: nowrap;
-  margin-bottom: calc(var(--mark) * -0.12);
+  padding-bottom: 0.08em; /* room for the descender-free baseline + soft edge */
 }
 
 /* Middle: link columns */

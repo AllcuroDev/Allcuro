@@ -29,12 +29,12 @@
 }
 .header-brand-wrap .brand-wordmark {
   display: block;
-  font-size: 1.45rem;
+  font-size: clamp(1.15rem, 0.95rem + 0.55vw, 1.45rem);
   line-height: 1;
   letter-spacing: -0.03em;
 }
 .header-tagline {
-  font-size: 0.74rem;
+  font-size: clamp(0.66rem, 0.6rem + 0.2vw, 0.76rem);
   font-weight: 500;
   line-height: 1;
   letter-spacing: 0.01em;
@@ -239,33 +239,50 @@
     flex-shrink: 0;
   }
 }
-@media (max-width: 1400px) and (min-width: 1001px) {
-  /* Room for the location: the number is in the hero and footer. */
-  .header-actions .header-cta {
-    display: none;
+/* Header text scales with the viewport so everything fits at every width. */
+@media (min-width: 1001px) {
+  .header-nav a {
+    font-size: clamp(0.8rem, 0.5rem + 0.42vw, 0.92rem);
+    padding-inline: clamp(4px, -6px + 0.9vw, 12px);
+  }
+  .header-actions {
+    gap: clamp(8px, 0.6vw, 14px);
+  }
+  .header-signin {
+    padding-inline: clamp(12px, 1vw, 16px);
+    font-size: clamp(0.8rem, 0.6rem + 0.25vw, 0.86rem);
   }
 }
 @media (max-width: 1240px) and (min-width: 1001px) {
-  .header-nav a {
-    padding-inline: 6px;
-  }
-}
-@media (max-width: 1120px) and (min-width: 1001px) {
   .header-inner {
     gap: 14px;
   }
-  .header-nav a {
-    padding-inline: 4px;
-    font-size: 0.86rem;
+}
+
+/* The call button is always there: the full number when it fits, otherwise
+   just the phone icon (desktop while the nav is showing, and small phones). */
+.header-actions .header-cta {
+  display: inline-flex;
+  flex: none;
+  white-space: nowrap;
+  font-size: clamp(0.8rem, 0.6rem + 0.25vw, 0.86rem);
+}
+@media (max-width: 1299px) and (min-width: 1001px), (max-width: 760px) {
+  .header-actions .header-cta {
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  .header-actions .header-cta span {
+    display: none;
   }
 }
+
 /* Tablet + phone: nav folds into the menu; brand + location take the free space. */
 @media (max-width: 1000px) {
   .header-brand-wrap {
     flex: 1 1 auto;
-  }
-  .header-actions .header-cta {
-    display: none;
   }
 }
 @media (max-width: 640px) {
@@ -785,5 +802,32 @@
 @media (max-width: 640px) {
   .soon {
     padding: 48px 0 64px;
+  }
+}
+
+/* Small phones: slimmer header buttons so the care location keeps its name. */
+@media (max-width: 420px) {
+  .header-inner {
+    gap: 8px;
+  }
+  .header-actions {
+    gap: 6px;
+  }
+  .header-actions .header-cta,
+  .header-signin,
+  .account-btn,
+  .menu-btn {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .header-brand-row {
+    gap: 8px;
+  }
+  .header-brand-wrap .brand-wordmark {
+    font-size: 1.1rem;
+  }
+  .loc-btn {
+    padding-left: 8px;
   }
 }

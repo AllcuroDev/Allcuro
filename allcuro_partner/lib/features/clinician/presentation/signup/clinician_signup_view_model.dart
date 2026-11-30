@@ -25,6 +25,10 @@ class ClinicianSignupData {
   bool addressVerified = false;
 
   String? qualification;
+
+  /// True when [qualification] came from the NMC register (shown locked);
+  /// otherwise picked / typed here and checked by ALLCURO in review.
+  bool qualificationVerified = false;
   final Set<String> specialisations = {};
   String registrationNumber = '';
   String council = '';
@@ -46,6 +50,7 @@ class ClinicianSignupData {
     genderVerified = identity.gender != null;
     addressVerified = identity.address.trim().isNotEmpty;
     qualification = identity.qualification;
+    qualificationVerified = identity.qualification.trim().isNotEmpty;
     registrationNumber = identity.registrationNumber;
     council = identity.council;
   }

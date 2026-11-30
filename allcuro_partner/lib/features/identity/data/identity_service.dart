@@ -1,7 +1,9 @@
 import '../../../core/network/verification_api.dart';
+import 'nursing_registration.dart';
 import 'verified_identity.dart';
 
 export '../../../core/network/verification_api.dart' show MedicalCouncil, VerificationException;
+export 'nursing_registration.dart';
 
 /// Registration checks for the identity step, through the `nuid` / `doctor`
 /// Supabase Edge Functions (INC NRTS and the NMC Indian Medical Register),
@@ -118,6 +120,52 @@ class IdentityService {
       ]),
     );
   }
+
+  /// Nurse without an NUID: State Nursing Council registration. There is no
+  /// public register to query, so this records what the nurse entered and
+  /// ALLCURO checks it against the uploaded certificate during review.
+  RegistryRecord stateCouncilRecord({
+    required String name,
+    required String councilName,
+    required NurseRegistrationType type,
+    required String regNo,
+
+    /// Typed registration type / qualification when [type] is "Other".
+    String otherType = '',
+  }) {
+    final cleanName = name.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final qualification = type.isOther ? otherType.trim().replaceAll(RegExp(r'\s+'), ' ') : type.label;
+    final number = regNo.trim().toUpperCase();
+    if (cleanName.length < 2) {
+      throw const VerificationException('Enter your full name exactly as on your registration certificate.');
+    }
+    if (councilName.trim().length < 3) {
+      throw const VerificationException('Choose the State Nursing Council you are registered with.');
+    }
+    if (number.length < 2) {
+      throw const VerificationException('Enter your registration number as printed on your certificate.');
+    }
+    if (qualification.length < 2) {
+      throw const VerificationException('Type your registration type / qualification as on your certificate.');
+    }
+    return RegistryRecord(
+      registeredName: cleanName,
+      council: councilName.trim(),
+      qualification: qualification,
+      source: stateCouncilSource,
+      autoVerified: false,
+      fields: _rows([
+        ('Name (entered)', cleanName),
+        ('State Nursing Council', councilName.trim()),
+        ('Registration type', type.isOther ? '$qualification (other — entered)' : '${type.label} (${type.category})'),
+        ('Registration no.', number),
+        ('Check', 'Certificate uploaded — to be verified by ALLCURO'),
+      ]),
+    );
+  }
+
+  /// [RegistryRecord.source] for State Nursing Council registrations.
+  static const stateCouncilSource = 'State Nursing Council';
 
   Future<List<MedicalCouncil>> doctorCouncils() => VerificationApi.doctorStates();
 

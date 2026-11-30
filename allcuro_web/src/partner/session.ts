@@ -227,8 +227,8 @@ function rowFor(s: PartnerSession, role: ProviderRole) {
     }
   return {
     ...base,
-    qualification: identity?.qualification ?? str(g.qualification),
-    headline: identity?.qualification ?? str(g.qualification),
+    qualification: identity?.qualification || str(g.qualification),
+    headline: identity?.qualification || str(g.qualification),
     registration_number: identity?.registrationNumber ?? str(g.registrationNumber),
     council: identity?.council ?? str(g.council),
     experience_years: Number(g.experienceYears) || 0,
@@ -382,13 +382,13 @@ export const clearRole = () => partnerSession.set((s) => ({ ...s, role: null }))
  * partner row. Rejects if it couldn't be saved; the cache is rolled back so
  * the portal stays on the verification page.
  */
-export async function saveIdentity(identity: VerifiedIdentity, documents: Record<string, UploadedDoc> = {}) {
+export async function saveIdentity(identity: VerifiedIdentity, documents: Record<string, UploadedDoc> = {}, kycExtra: Record<string, unknown> = {}) {
   const prev = partnerSession.get()
   partnerSession.set((s) => {
     const signup = {
       ...s.signup,
       documents: { ...uploadedDocs(s), ...documents },
-      kyc: { aadhaarLast4: identity.aadhaarLast4, consentAt: new Date().toISOString(), registryAutoVerified: identity.registry?.autoVerified ?? false },
+      kyc: { aadhaarLast4: identity.aadhaarLast4, consentAt: new Date().toISOString(), registryAutoVerified: identity.registry?.autoVerified ?? false, ...kycExtra },
       ...(identity.address ? { address: identity.address } : {}),
     }
     return s.role === 'clinician'

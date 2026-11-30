@@ -1,6 +1,6 @@
-import { type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Modal } from '../../components/ui'
-import { PIcon } from '../ui'
+import { PField, PIcon } from '../ui'
 import './auth.css'
 
 // Building blocks shared by the partner auth / onboarding pages — the web
@@ -253,6 +253,58 @@ export function ChoiceChips({
           {value === o && <PIcon name="check" size={14} />} {o}
         </button>
       ))}
+    </div>
+  )
+}
+
+export const OTHER_QUALIFICATION = 'Other'
+
+/**
+ * Qualification chips plus "Other" with a text box (core/ui/qualification_picker.dart),
+ * for when the council register gave no qualification. ALLCURO checks it in review.
+ */
+export function QualificationPicker({
+  label = 'Qualification',
+  options,
+  value,
+  onChange,
+  otherHint = 'As on your certificate',
+}: {
+  label?: string
+  options: string[]
+  value: string
+  onChange: (v: string) => void
+  otherHint?: string
+}) {
+  const id = useId()
+  const [other, setOther] = useState(() => value.trim() !== '' && !options.includes(value))
+  const [text, setText] = useState(() => (other ? value : ''))
+  return (
+    <div>
+      <SectionLabel id={id}>{label}</SectionLabel>
+      <ChoiceChips
+        labelledBy={id}
+        options={[...options, OTHER_QUALIFICATION]}
+        value={other ? OTHER_QUALIFICATION : value || null}
+        onChange={(o) => {
+          const isOther = o === OTHER_QUALIFICATION
+          setOther(isOther)
+          onChange(isOther ? text.trim() : o)
+        }}
+      />
+      {other && (
+        <PField label="Your qualification" hint={otherHint}>
+          <input
+            value={text}
+            maxLength={80}
+            autoFocus
+            onChange={(e) => {
+              setText(e.target.value)
+              onChange(e.target.value.trim())
+            }}
+          />
+        </PField>
+      )}
     </div>
   )
 }

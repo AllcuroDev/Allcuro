@@ -6,6 +6,7 @@ import { usePath } from '../router'
 import { useAuth } from '../state/auth'
 import { Link } from './Link'
 import { LocationButton } from './LocationButton'
+import { NotificationBell } from './NotificationBell'
 import { CloseIcon, MenuIcon, PhoneIcon, UserIcon } from './Icons'
 
 // Main sections, matching the app's bottom tabs (Home, Care Centres, 45 Mins, Equipments, Bookings).
@@ -70,6 +71,7 @@ export function Header() {
             <PhoneIcon size={16} />
             <span>{site.phoneDisplay}</span>
           </a>
+          <NotificationBell />
           {isLoggedIn && profile?.name ? (
             <Link to="/profile" className="account-btn" aria-label={`My profile (${profile.name})`} onClick={close}>
               {initials(profile.name)}

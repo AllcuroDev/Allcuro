@@ -14,6 +14,7 @@ import '../../../../core/ui/tappable.dart';
 import '../../data/models/nurse_visit_model.dart';
 import '../../data/visit_location_tracker.dart';
 import '../../data/visits_remote.dart';
+import '../../../sos/presentation/sos_sheet.dart';
 import 'nurse_visit_view_model.dart';
 import 'visit_map_card.dart';
 import 'visit_report_section.dart';
@@ -189,41 +190,9 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
     );
   }
 
-  void _showSos() {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.warning_amber_rounded, color: AppColors.sosRed),
-            SizedBox(width: 8),
-            Text('Emergency', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.sosRed)),
-          ],
-        ),
-        content: const Text('For a medical or safety emergency, call 112 first. Then inform ALLCURO.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          if (AppConfig.supportPhone.isNotEmpty)
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                callNumber(context, AppConfig.supportPhone);
-              },
-              child: const Text('Call ALLCURO'),
-            ),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.sosRed),
-            onPressed: () {
-              Navigator.pop(ctx);
-              callNumber(context, '112');
-            },
-            icon: const Icon(Icons.phone_in_talk, size: 16),
-            label: const Text('Call 112'),
-          ),
-        ],
-      ),
-    );
-  }
+  /// SOS for this visit: alerts ALLCURO (with location) and offers 112 / the
+  /// care desk, showing the alert's status live.
+  void _showSos() => showSosSheet(context, orderId: widget.visitId);
 
   void _showStartOtpSheet() {
     showModalBottomSheet<void>(

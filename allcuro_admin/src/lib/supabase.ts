@@ -12,7 +12,7 @@ export const isSupabaseConfigured = Boolean(
 
 export interface ProfileRecord {
   id: string;
-  role: 'customer' | 'nurse' | 'centre' | 'admin';
+  role: 'customer' | 'nurse' | 'doctor' | 'physiotherapist' | 'centre' | 'admin';
   full_name: string;
   phone?: string;
   email?: string;
@@ -126,6 +126,8 @@ export interface PartnerRecord {
   previous_employer: string;
   identity: Record<string, unknown>;
   bank: Record<string, unknown> | null;
+  /** Admin-only commission override, 0–100; null = site default (site_settings 'payouts'). */
+  commission_percent: number | null;
   details: Record<string, unknown>;
   submitted_at: string | null;
   created_at: string;
@@ -211,4 +213,4 @@ export interface CouponRecord {
   created_at?: string;
 }
 
-export type CouponScope = 'nurse' | 'centre' | 'equipment' | 'medicine';
+export type CouponScope = 'nurse' | 'doctor' | 'physiotherapist' | 'centre' | 'equipment' | 'medicine';

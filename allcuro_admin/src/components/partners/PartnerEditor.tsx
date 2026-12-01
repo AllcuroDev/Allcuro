@@ -8,6 +8,8 @@ import {
 } from '../../lib/supabase';
 import { afterDiscount, inr } from '../../lib/catalog';
 import { KIND_LABEL, STATUS_LABEL, fmtDate, statusClass } from '../../lib/partners';
+import { asBank, loadCommissionPercent } from '../../lib/features';
+import { CentreInventory } from './CentreInventory';
 import { ImageField } from '../catalog/ImageField';
 
 // One partner: review what they submitted, approve / request changes /
@@ -15,7 +17,7 @@ import { ImageField } from '../catalog/ImageField';
 // discounts. Admin edits pass RLS and the partners_guard trigger because
 // is_admin() is true.
 
-type Tab = 'review' | 'profile' | 'pricing';
+type Tab = 'review' | 'profile' | 'pricing' | 'inventory';
 
 const UNITS = ['per visit', 'per hour', 'per shift', 'per day', 'per month', 'per session'];
 
@@ -63,6 +65,7 @@ const EDITABLE = [
   'discount_percent',
   'rating',
   'review_count',
+  'commission_percent',
 ] as const satisfies readonly (keyof PartnerRecord)[];
 
 type DraftOffering = Omit<OfferingRecord, 'id'> & { id: string; isNew?: boolean };
@@ -88,6 +91,7 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [defaultCommission, setDefaultCommission] = useState<number | null>(null);
 
   // Comma / line lists are edited as text and parsed on save.
   const [text, setText] = useState({
@@ -108,6 +112,7 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
         supabase.from('partner_offerings').select('*').eq('partner_id', initial.id).order('sort_order'),
       ]);
       setServices((svc.data as ServiceRecord[]) ?? []);
+      setDefaultCommission(await loadCommissionPercent());
       setOfferings(((off.data as OfferingRecord[]) ?? []).map((o) => ({ ...o })));
     })();
   }, [initial.id]);
@@ -124,6 +129,8 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
     setError(null);
     setSaved(null);
     const patch: Record<string, unknown> = Object.fromEntries(EDITABLE.map((k) => [k, p[k]]));
+    // Only send the commission override when it changed (older databases lack the column).
+    if ((p.commission_percent ?? null) === (initial.commission_percent ?? null)) delete patch.commission_percent;
     Object.assign(patch, {
       languages: list(text.languages),
       skills: list(text.skills),
@@ -277,7 +284,7 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
     );
 
   const identity = p.identity ?? {};
-  const bank = p.bank ?? null;
+  const bank = asBank(p.bank);
 
   return (
     <div className="catalog-modal-backdrop" onClick={onClose}>
@@ -302,7 +309,7 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
         </div>
 
         <div className="catalog-tabs" role="tablist">
-          {(['review', 'profile', 'pricing'] as Tab[]).map((t) => (
+          {((isCentre ? ['review', 'profile', 'pricing', 'inventory'] : ['review', 'profile', 'pricing']) as Tab[]).map((t) => (
             <button
               key={t}
               role="tab"
@@ -310,7 +317,13 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
               className={`catalog-tab ${tab === t ? 'active' : ''}`}
               onClick={() => setTab(t)}
             >
-              {t === 'review' ? 'Review & approval' : t === 'profile' ? 'Public profile' : 'Prices & discounts'}
+              {t === 'review'
+                ? 'Review & approval'
+                : t === 'profile'
+                  ? 'Public profile'
+                  : t === 'pricing'
+                    ? 'Prices & commission'
+                    : 'Rooms, staff & equipment'}
             </button>
           ))}
         </div>
@@ -373,11 +386,23 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
                   {bank ? (
                     <>
                       <dt>Holder</dt>
-                      <dd>{String(bank.holder ?? '—')}</dd>
+                      <dd>{bank.holder ?? '—'}</dd>
                       <dt>Account</dt>
-                      <dd>{bank.account ? `••••${String(bank.account).slice(-4)}` : '—'}</dd>
+                      <dd>{bank.account ? `••••${bank.account.slice(-4)}` : '—'}</dd>
                       <dt>IFSC</dt>
-                      <dd>{String(bank.ifsc ?? '—')}</dd>
+                      <dd>{bank.ifsc ?? '—'}</dd>
+                      {bank.bankName && (
+                        <>
+                          <dt>Bank</dt>
+                          <dd>{bank.bankName}</dd>
+                        </>
+                      )}
+                      {bank.upi && (
+                        <>
+                          <dt>UPI</dt>
+                          <dd>{bank.upi}</dd>
+                        </>
+                      )}
                     </>
                   ) : (
                     <dd>Not added yet</dd>
@@ -526,6 +551,24 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
 
         {tab === 'pricing' && (
           <div className="partner-pricing">
+            <div className="catalog-form-grid partner-commission-row">
+              {field(
+                'ALLCURO commission %',
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  placeholder={defaultCommission == null ? 'Site default' : `Default (${defaultCommission}%)`}
+                  value={p.commission_percent ?? ''}
+                  onChange={(e) =>
+                    set('commission_percent', e.target.value === '' ? null : Math.min(100, Math.max(0, Number(e.target.value) || 0)))
+                  }
+                />,
+                false,
+                'Empty = the site-wide default (Payouts Ledger). Applies to bookings completed after you save.',
+              )}
+            </div>
             {isCentre ? (
               <div className="catalog-form-grid">
                 {field('Price per day (₹)', num('price_per_day', true))}
@@ -672,6 +715,8 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
             )}
           </div>
         )}
+
+        {tab === 'inventory' && isCentre && <CentreInventory partnerId={p.id} />}
 
         {error && <div className="catalog-notice is-error">{error}</div>}
         {saved && <div className="catalog-notice">{saved}</div>}

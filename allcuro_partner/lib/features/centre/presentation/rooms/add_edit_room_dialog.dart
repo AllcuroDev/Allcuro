@@ -66,6 +66,7 @@ class _AddEditRoomDialogState extends ConsumerState<AddEditRoomDialog> {
       roomNumber: '${_roomNumCtrl.text.trim()} · ${_selectedWard.split(' ').first}',
       ratePerDay: '₹${_rateCtrl.text.trim()}/day',
       beds: beds,
+      amenities: _selectedAmenities.toList(),
     );
 
     ref.read(partnerOnboardingProvider.notifier).addRoom(room);

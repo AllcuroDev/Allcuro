@@ -470,7 +470,7 @@ class _SetupProgressHub extends StatelessWidget {
           _SetupCheckTile(
             stepNumber: 3,
             title: 'Bank Account & Payout Setup',
-            subtitle: 'Razorpay Route split settlement bank info',
+            subtitle: 'Bank account for your settlements',
             isComplete: onboarding.centreBankDone,
             statusLabel: onboarding.centreBankDone ? 'Configured' : 'Add Bank Info',
             onTap: onOpenBankAccount,

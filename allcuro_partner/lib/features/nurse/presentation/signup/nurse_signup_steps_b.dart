@@ -180,7 +180,7 @@ class _BankDetailsStepState extends ConsumerState<BankDetailsStep> {
       children: [
         const WizardStepHeader(
           title: 'Bank details',
-          subtitle: 'For shift payouts via Razorpay Route — never shared with families.',
+          subtitle: 'For your visit payouts — never shared with families.',
         ),
         WizardTextField(
           controller: _holder,

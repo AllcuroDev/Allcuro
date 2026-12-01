@@ -7,17 +7,23 @@ import {
   Plus,
   LogOut,
 } from 'lucide-react';
+import { NotificationBell } from './NotificationBell';
+import type { NotificationRecord } from '../lib/features';
 
 interface HeaderProps {
   onNewAction: () => void;
   adminEmail: string;
+  adminUserId: string;
   onSignOut: () => void;
+  onOpenNotification: (n: NotificationRecord) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   onNewAction,
   adminEmail,
+  adminUserId,
   onSignOut,
+  onOpenNotification,
 }) => {
   return (
     <header className="allcuro-header">
@@ -45,6 +51,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button className="icon-action-btn" title="Share dashboard link">
             <Share2 size={16} />
           </button>
+          <NotificationBell userId={adminUserId} onOpen={onOpenNotification} />
           <button
             className="primary-action-btn"
             onClick={onNewAction}

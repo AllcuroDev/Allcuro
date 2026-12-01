@@ -106,8 +106,6 @@ const EDITABLE: (keyof Row)[] = [
   'is_available',
   'centre_type',
   'staff_ratio',
-  'total_beds',
-  'beds_available',
   'services_included',
   'room_types',
   'photos',
@@ -352,11 +350,11 @@ export function PublicProfilePage() {
           <PCard as="section" className="pp-section">
             <h2 className="pa-h2">Beds, rooms &amp; facilities</h2>
             <div className="pp-row">
-              <PField label="Total beds">
-                <input inputMode="numeric" value={String(row.total_beds)} onChange={num('total_beds')} />
+              <PField label="Total beds" hint="From Rooms & beds">
+                <input value={String(row.total_beds ?? 0)} readOnly aria-readonly="true" />
               </PField>
-              <PField label="Beds available now">
-                <input inputMode="numeric" value={String(row.beds_available)} onChange={num('beds_available')} />
+              <PField label="Beds available now" hint="Updates when you mark beds occupied / vacant">
+                <input value={String(row.beds_available ?? 0)} readOnly aria-readonly="true" />
               </PField>
             </div>
             <div className="pp-row">

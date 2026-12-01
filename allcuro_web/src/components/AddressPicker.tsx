@@ -1,17 +1,23 @@
 import { useState } from 'react'
 import {
   addAddress,
+  addressForm,
+  deleteAddress,
   detectGpsLocation,
+  editAddress,
   fullAddress,
   selectAddress,
   useLocation,
+  type AddressForm,
   type AddressTag,
+  type UserAddress,
 } from '../state/location'
-import { CheckIcon, NavigateIcon, PinIcon, PlusIcon } from './Icons'
+import { CheckIcon, NavigateIcon, PencilIcon, PinIcon, PlusIcon, TrashIcon } from './Icons'
 import { Field, Modal, Spinner } from './ui'
 import { toast } from '../lib/toast'
 
-// The app's LocationSheet: pick a saved address, use GPS, or add a new one.
+// The app's LocationSheet: pick a saved address, use GPS, or add / edit / remove one.
+// Signed in, every change is saved to the account (state/location.ts).
 
 const TAGS: { tag: AddressTag; label: string }[] = [
   { tag: 'home', label: 'Home' },
@@ -20,11 +26,15 @@ const TAGS: { tag: AddressTag; label: string }[] = [
   { tag: 'other', label: 'Other' },
 ]
 
+const EMPTY: AddressForm = { houseNo: '', landmark: '', locality: '', tag: 'home' }
+
 export function AddressPicker({ onClose }: { onClose: () => void }) {
   const { current, saved } = useLocation()
-  const [adding, setAdding] = useState(false)
+  // null: list only; 'new': adding; else the id being edited.
+  const [editing, setEditing] = useState<string | null>(null)
+  const adding = editing !== null
   const [detecting, setDetecting] = useState(false)
-  const [form, setForm] = useState({ houseNo: '', landmark: '', locality: '', tag: 'home' as AddressTag })
+  const [form, setForm] = useState<AddressForm>(EMPTY)
   const [error, setError] = useState('')
   const [gpsError, setGpsError] = useState('')
 
@@ -47,9 +57,34 @@ export function AddressPicker({ onClose }: { onClose: () => void }) {
       setError('Please enter flat / house number')
       return
     }
+    if (editing && editing !== 'new') {
+      editAddress(editing, form)
+      toast('📍 Address updated')
+      setEditing(null)
+      return
+    }
     addAddress(form)
     toast('📍 Address saved and selected')
     onClose()
+  }
+
+  const startAdd = () => {
+    setForm(EMPTY)
+    setError('')
+    setEditing('new')
+  }
+
+  const startEdit = (a: UserAddress) => {
+    setForm(addressForm(a))
+    setError('')
+    setEditing(a.id)
+  }
+
+  const remove = (a: UserAddress) => {
+    if (!window.confirm(`Remove “${a.title}” (${fullAddress(a)}) from your saved addresses?`)) return
+    deleteAddress(a.id)
+    if (editing === a.id) setEditing(null)
+    toast('Address removed', 'info')
   }
 
   return (
@@ -73,7 +108,7 @@ export function AddressPicker({ onClose }: { onClose: () => void }) {
       )}
 
       {!adding ? (
-        <button type="button" className="addr-action" onClick={() => setAdding(true)}>
+        <button type="button" className="addr-action" onClick={startAdd}>
           <span className="addr-action-icon">
             <PlusIcon />
           </span>
@@ -83,7 +118,8 @@ export function AddressPicker({ onClose }: { onClose: () => void }) {
           </span>
         </button>
       ) : (
-        <div className="addr-form">
+        <div className="addr-form" role="group" aria-label={editing === 'new' ? 'New address' : 'Edit address'}>
+          {editing !== 'new' && <strong className="addr-form-title">Edit address</strong>}
           <Field
             label="Flat / House No / Building"
             value={form.houseNo}
@@ -113,11 +149,11 @@ export function AddressPicker({ onClose }: { onClose: () => void }) {
           </div>
           {error && <p className="form-error">{error}</p>}
           <div className="row-actions">
-            <button type="button" className="btn btn-outline" onClick={() => setAdding(false)}>
+            <button type="button" className="btn btn-outline" onClick={() => setEditing(null)}>
               Cancel
             </button>
             <button type="button" className="btn btn-primary" onClick={save}>
-              Save address
+              {editing === 'new' ? 'Save address' : 'Save changes'}
             </button>
           </div>
         </div>
@@ -126,7 +162,7 @@ export function AddressPicker({ onClose }: { onClose: () => void }) {
       <span className="eyebrow addr-saved-label">SAVED ADDRESSES</span>
       <ul className="addr-list">
         {saved.map((a) => (
-          <li key={a.id}>
+          <li key={a.id} className="addr-row">
             <button
               type="button"
               className={`addr-item ${a.id === current.id ? 'is-active' : ''}`}
@@ -144,6 +180,14 @@ export function AddressPicker({ onClose }: { onClose: () => void }) {
               </span>
               {a.id === current.id && <CheckIcon />}
             </button>
+            <div className="addr-tools">
+              <button type="button" className="icon-btn" onClick={() => startEdit(a)} aria-label={`Edit ${a.title}`}>
+                <PencilIcon />
+              </button>
+              <button type="button" className="icon-btn" onClick={() => remove(a)} aria-label={`Remove ${a.title}`}>
+                <TrashIcon size={16} />
+              </button>
+            </div>
           </li>
         ))}
       </ul>

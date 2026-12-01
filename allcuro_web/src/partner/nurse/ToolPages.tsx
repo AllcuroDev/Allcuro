@@ -1,41 +1,27 @@
-import { useId, useState } from 'react'
-import { Link } from '../../components/Link'
-import { Modal } from '../../components/ui'
+import { useState } from 'react'
 import { toast } from '../../lib/toast'
+import { EarningsView } from '../EarningsView'
 import { PR } from '../routes'
 import { usePartnerSession } from '../session'
 import { EmptyState, PBody, PCard, PIcon, PPageHead, PSectionTitle } from '../ui'
 import { SOS_PHONE } from './data'
-import { ProgressBar } from './parts'
+import { currentVisit, isActive, useVisits } from './orders'
+import { ProgressBar, SosDialog } from './parts'
 import { continueCourse, coursesStore, telUrl } from './state'
 
 // The smaller tool screens from the home grid: earnings, training,
 // referral and support (features/nurse/presentation/{earnings,training,referral,support}).
-// There is no payouts or referrals backend yet, so those pages show empty
-// states instead of numbers.
+// Earnings come from partner_earnings / partner_payouts (../EarningsView.tsx);
+// there is no referrals backend yet, so that page shows an empty state.
 
 // ---------------------------------------------------------------- earnings
 
 export function NurseEarningsPage() {
-  const session = usePartnerSession()
   return (
     <>
-      <PPageHead title="Earnings" back={PR.nurseHome} />
+      <PPageHead title="Earnings" subtitle="What you earn per visit and every payout to your bank" back={PR.nurseHome} />
       <PBody narrow>
-        <PCard>
-          <EmptyState
-            icon="wallet"
-            title="No earnings yet"
-            text="Payouts appear here after your first completed visit, with a per-visit breakdown and monthly statements."
-            action={
-              !session.bank ? (
-                <Link to={PR.bankAccount} className="p-btn p-btn-primary p-btn-sm">
-                  Add bank account
-                </Link>
-              ) : undefined
-            }
-          />
-        </PCard>
+        <EarningsView unit="visit" />
       </PBody>
     </>
   )
@@ -139,20 +125,27 @@ export function NurseReferralPage() {
 // ---------------------------------------------------------------- support
 
 export function NurseSupportPage() {
-  const [confirm, setConfirm] = useState(false)
-  const id = useId()
+  const [open, setOpen] = useState(false)
+  const active = currentVisit(useVisits().orders)
   return (
     <>
       <PPageHead title="Support & SOS" back={PR.nurseHome} />
       <PBody narrow>
-        <button type="button" className="pn-sos-big" onClick={() => setConfirm(true)} aria-haspopup="dialog">
-          <PIcon name="sos" size={22} /> Emergency SOS — Call ALLCURO Ops
+        <button type="button" className="pn-sos-big" onClick={() => setOpen(true)} aria-haspopup="dialog">
+          <PIcon name="sos" size={22} /> Emergency SOS — Alert ALLCURO Ops
         </button>
 
         <section className="pn-stack" aria-labelledby="pn-general">
           <PSectionTitle>
             <span id="pn-general">General support</span>
           </PSectionTitle>
+          <a className="p-card pn-rowcard pn-tap" href={telUrl(SOS_PHONE)}>
+            <span className="pn-primary-text">
+              <PIcon name="phone" size={22} />
+            </span>
+            <strong className="p-row-grow pn-title pn-left">Call the ALLCURO care desk</strong>
+            <PIcon name="chevron" size={18} />
+          </a>
           <button type="button" className="p-card pn-rowcard pn-tap" onClick={() => toast('Chat with support is coming soon.', 'info')}>
             <span className="pn-primary-text">
               <PIcon name="help" size={22} />
@@ -160,31 +153,15 @@ export function NurseSupportPage() {
             <strong className="p-row-grow pn-title pn-left">Chat with support</strong>
             <PIcon name="chevron" size={18} />
           </button>
-          <p className="p-muted pn-small pn-m0">Support hours: Mon–Sat, 8 AM – 10 PM</p>
+          <p className="p-muted pn-small pn-m0">Support hours: Mon–Sat, 8 AM – 10 PM · SOS is answered 24x7</p>
         </section>
 
-        {confirm && (
-          <Modal onClose={() => setConfirm(false)} labelledBy={id} className="pn-modal">
-            <h2 id={id} className="pn-h2">
-              Call ALLCURO Ops?
-            </h2>
-            <p className="pn-modal-text">This is for genuine emergencies during an active shift.</p>
-            <div className="pn-modal-actions">
-              <button type="button" className="p-btn p-btn-ghost pn-muted-btn" onClick={() => setConfirm(false)}>
-                Cancel
-              </button>
-              <a
-                href={telUrl(SOS_PHONE)}
-                className="p-btn p-btn-danger"
-                onClick={() => {
-                  setConfirm(false)
-                  toast('Calling ALLCURO Ops…', 'danger')
-                }}
-              >
-                <PIcon name="phone" size={16} /> Call
-              </a>
-            </div>
-          </Modal>
+        {open && (
+          <SosDialog
+            text="For genuine emergencies during a visit or on the way. ALLCURO’s 24x7 desk is alerted with your location."
+            orderId={active && isActive(active) ? active.id : null}
+            onClose={() => setOpen(false)}
+          />
         )}
       </PBody>
     </>

@@ -18,7 +18,31 @@ type Candidate = {
   review_count: number;
   is_available: boolean;
   phone: string;
+  details: { availability?: Record<string, string[]> } | null;
 };
+
+// Freelancers' open dates & times (partners.details.availability, set in the
+// partner app / portal). Full-time partners have no calendar — ALLCURO rosters them.
+const SLOT_LABEL: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night' };
+const isoToday = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/** "Today: Morning, Evening" / "Next free Fri 5 Dec" / "No dates open" — null for full-time partners. */
+function freeSummary(c: Candidate): { text: string; today: boolean } | null {
+  if (c.employment_type?.toLowerCase() === 'full-time') return null;
+  const today = isoToday();
+  const raw = c.details?.availability ?? {};
+  const dates = Object.keys(raw)
+    .filter((d) => d >= today && Array.isArray(raw[d]) && raw[d].length > 0)
+    .sort();
+  if (!dates.length) return { text: 'No dates open', today: false };
+  const slots = (d: string) => (raw[d].length >= 4 ? 'whole day' : raw[d].map((k) => SLOT_LABEL[k] ?? k).join(', '));
+  if (dates[0] === today) return { text: `Free today: ${slots(today)}`, today: true };
+  const label = new Date(`${dates[0]}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+  return { text: `Next free ${label}: ${slots(dates[0])}`, today: false };
+}
 
 type Sort = 'near' | 'free' | 'rating' | 'experience';
 
@@ -46,7 +70,7 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
       const [p, active] = await Promise.all([
         supabase
           .from('partners')
-          .select('id, display_name, city, locality, experience_years, employment_type, rating, review_count, is_available, phone')
+          .select('id, display_name, city, locality, experience_years, employment_type, rating, review_count, is_available, phone, details')
           .eq('status', 'approved')
           .eq('kind', order.visit_kind),
         supabase.from('orders').select('partner_id').not('partner_id', 'is', null).in('status', ACTIVE_VISIT_STATUSES),
@@ -159,7 +183,7 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
                 <th>Area</th>
                 <th>Experience</th>
                 <th>Rating</th>
-                <th>Status</th>
+                <th>Status / free</th>
                 <th>Active visits</th>
                 <th />
               </tr>
@@ -201,6 +225,14 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
                       <span className={`order-badge ${c.is_available ? 'tone-green' : 'tone-grey'}`}>
                         {c.is_available ? 'Available' : 'Paused'}
                       </span>
+                      {(() => {
+                        const free = freeSummary(c);
+                        return free ? (
+                          <div className={free.today ? 'txn-id-bold' : 'date-sub'}>{free.text}</div>
+                        ) : (
+                          <div className="date-sub">Rostered by ALLCURO</div>
+                        );
+                      })()}
                     </td>
                     <td className={busy ? 'txn-id-bold' : 'date-sub'}>{busy}</td>
                     <td>

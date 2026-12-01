@@ -9,7 +9,9 @@ import { inr } from '../lib/catalog';
 // functions, which also enforce the limits set here.
 
 const SCOPES: { id: CouponScope; label: string }[] = [
-  { id: 'nurse', label: 'Home visits (nurse, doctor, physio…)' },
+  { id: 'nurse', label: 'Nurse visits' },
+  { id: 'doctor', label: 'Doctor visits' },
+  { id: 'physiotherapist', label: 'Physiotherapy visits' },
   { id: 'centre', label: 'Care centre admissions' },
   { id: 'equipment', label: 'Equipment rental' },
   { id: 'medicine', label: 'Medicines' },

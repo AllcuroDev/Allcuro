@@ -12,7 +12,9 @@ import '../../../auth/data/auth_service.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 import '../../../auth/presentation/onboarding_view_model.dart';
 import '../../../identity/data/verified_identity.dart';
+import '../../data/freelance_schedule.dart';
 import '../../data/models/nurse_visit_model.dart';
+import '../../../sos/presentation/sos_sheet.dart';
 import '../visits/visit_card.dart';
 import '../requests/visit_map_card.dart';
 import 'nurse_home_view_model.dart';
@@ -128,86 +130,10 @@ class _NurseHomeContent extends ConsumerWidget {
     required this.onOpenBankAccount,
   });
 
+  /// SOS from the dashboard: tied to the visit in progress, if any.
   void _showEmergencySosDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.xxl)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: const BoxDecoration(
-                color: AppColors.sosRedSoft,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.warning_amber_rounded, color: AppColors.sosRed, size: 24),
-            ),
-            const SizedBox(width: 12),
-            const Text(
-              'Emergency SOS',
-              style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.sosRed, fontSize: 18),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Triggering SOS broadcasts your location to ALLCURO Emergency HQ and dials the 24x7 clinical command desk.',
-              style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.ink),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.secondary,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.gps_fixed, color: AppColors.primary, size: 18),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Your current location will be shared with the response team.',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel', style: TextStyle(color: AppColors.mutedForeground)),
-          ),
-          ElevatedButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('🚨 Emergency SOS alert sent! Allcuro team is contacting you.'),
-                  backgroundColor: AppColors.sosRed,
-                  duration: Duration(seconds: 4),
-                ),
-              );
-            },
-            icon: const Icon(Icons.phone_in_talk, size: 16),
-            label: const Text('Call Allcuro SOS HQ'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.sosRed,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
-            ),
-          ),
-        ],
-      ),
-    );
+    final visit = summary.currentVisit;
+    showSosSheet(context, orderId: visit != null && visit.status.sharesLocation ? visit.id : null);
   }
 
   void _showPoliceConsentDialog(BuildContext context, WidgetRef ref, bool current) {
@@ -244,6 +170,10 @@ class _NurseHomeContent extends ConsumerWidget {
     final isVerified = status == NurseVerificationStatus.verified;
     final isUnderReview = status == NurseVerificationStatus.underReview;
     final activeVisit = summary.currentVisit;
+    // Full-time partners are rostered by ALLCURO: no duty switch or date picker.
+    final fullTime =
+        ref.watch(authViewModelProvider.select((s) => s.valueOrNull?.engagement)) == PartnerEngagement.fullTime;
+    final nextFree = nextAvailable(ref.watch(freelanceAvailabilityProvider));
 
     return ListView(
       padding: EdgeInsets.zero,
@@ -312,10 +242,10 @@ class _NurseHomeContent extends ConsumerWidget {
               const SizedBox(height: 14),
 
               // Duty Status & Shift Timing Quick Toggle
-              if (isVerified)
+              if (isVerified && !fullTime)
                 _DutyStatusQuickBar(
                   isOnDuty: summary.isOnDuty,
-                  shiftTiming: summary.shiftTiming,
+                  shiftTiming: nextFree == null ? 'Set your dates & times' : 'Next free: $nextFree',
                   onToggleDuty: (val) {
                     ref.read(nurseHomeViewModelProvider.notifier).toggleDutyStatus(val);
                   },
@@ -496,7 +426,11 @@ class _NurseHomeContent extends ConsumerWidget {
             physics: const NeverScrollableScrollPhysics(),
             childAspectRatio: 0.82,
             children: [
-              ToolTile(icon: Icons.schedule_outlined, label: 'Availability', onTap: onOpenAvailability),
+              ToolTile(
+                icon: fullTime ? Icons.workspace_premium_outlined : Icons.event_available_outlined,
+                label: fullTime ? 'Skills & Roster' : 'My Availability',
+                onTap: onOpenAvailability,
+              ),
               ToolTile(icon: Icons.analytics_outlined, label: 'Performance', onTap: onOpenRatings),
               ToolTile(icon: Icons.account_balance_outlined, label: 'Bank Payout', onTap: onOpenBankAccount),
               ToolTile(icon: Icons.payments_outlined, label: 'Earnings', onTap: onOpenEarnings),
@@ -552,7 +486,7 @@ class _DutyStatusQuickBar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isOnDuty ? 'ON-DUTY (Available for shifts)' : 'OFF-DUTY (Paused)',
+                  isOnDuty ? 'TAKING VISITS' : 'PAUSED',
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w800,
@@ -565,7 +499,7 @@ class _DutyStatusQuickBar extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'Timing: $shiftTiming',
+                        shiftTiming,
                         style: const TextStyle(fontSize: 11, color: AppColors.ink, fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(width: 4),
@@ -930,7 +864,7 @@ class _NurseSetupHub extends StatelessWidget {
           _NurseCheckTile(
             stepNumber: 4,
             title: 'Bank Account & Payout Setup',
-            subtitle: 'Razorpay Route direct split deposits',
+            subtitle: 'Payouts straight to your bank account',
             isComplete: onboarding.nurseBankDone,
             statusLabel: onboarding.nurseBankDone ? 'Configured' : 'Add Bank Info',
             onTap: onOpenBankAccount,

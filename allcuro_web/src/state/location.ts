@@ -1,5 +1,7 @@
 import { site } from '../data/site'
 import { persistedStore } from '../lib/store'
+import { supabase } from '../lib/supabase'
+import { toast } from '../lib/toast'
 
 // Saved care addresses, mirroring allcuro/lib/features/location
 // (UserAddress + LocationViewModel).
@@ -16,6 +18,11 @@ export interface UserAddress {
   /** Coordinates, when the address came from the device's location. */
   lat?: number
   lng?: number
+  /** Form parts, kept so the address can be edited (houseNo + landmark make addressLine). */
+  houseNo?: string
+  landmark?: string
+  /** True once the row lives in public.customer_addresses (id is its uuid). */
+  remote?: boolean
 }
 
 /** One short line for a detected location: street (when known), area, city. */
@@ -37,8 +44,12 @@ export const UNSET_ADDRESS: UserAddress = {
 interface LocationState {
   currentId: string
   saved: UserAddress[]
+  /** Owner of the `remote` rows in `saved` (null for a signed-out visitor). */
+  uid?: string | null
 }
 
+// Cached in localStorage so the header renders instantly; when signed in,
+// public.customer_addresses is the source of truth (load on sign-in, write through).
 const store = persistedStore<LocationState>('location', { currentId: '', saved: [] })
 
 // Older builds seeded three sample addresses; drop them from saved browsers.
@@ -55,31 +66,271 @@ export function useLocation() {
   return { current: saved.find((a) => a.id === currentId) ?? saved[0] ?? UNSET_ADDRESS, saved }
 }
 
-export const selectAddress = (id: string) => store.set((s) => ({ ...s, currentId: id }))
-
 const TITLES: Record<AddressTag, string> = { home: 'Home', work: 'Work', parents: "Parents' Home", other: 'Other' }
 
-export function addAddress({
-  houseNo,
-  landmark,
-  locality,
-  tag,
-}: {
+export interface AddressForm {
   houseNo: string
   landmark: string
   locality: string
   tag: AddressTag
-}) {
+}
+
+const composeLine = (houseNo: string, landmark: string) =>
+  landmark.trim() ? `${houseNo.trim()}, ${landmark.trim()}` : houseNo.trim()
+
+/** Form values for editing a saved address. */
+export const addressForm = (a: UserAddress): AddressForm => ({
+  houseNo: a.houseNo ?? a.addressLine,
+  landmark: a.houseNo != null ? (a.landmark ?? '') : '',
+  locality: a.locality,
+  tag: a.tag,
+})
+
+// ---- Supabase rows ----
+
+interface AddressRow {
+  id: string
+  tag: AddressTag
+  title: string
+  house_no: string
+  address_line: string
+  landmark: string
+  locality: string
+  city: string
+  pincode: string
+  lat: number | null
+  lng: number | null
+  is_default: boolean
+  created_at: string
+}
+
+const COLUMNS = 'id, tag, title, house_no, address_line, landmark, locality, city, pincode, lat, lng, is_default, created_at'
+
+function fromRow(r: AddressRow): UserAddress {
+  const area = r.locality.trim()
+  const city = r.city.trim()
+  const locality = !city || area.toLowerCase().endsWith(city.toLowerCase()) ? area || city : area ? `${area}, ${city}` : city
+  return {
+    id: r.id,
+    title: r.title || TITLES[r.tag] || 'Home',
+    // address_line holds the full street line; rows written elsewhere may keep the house number apart.
+    addressLine:
+      r.house_no && !r.address_line.toLowerCase().includes(r.house_no.toLowerCase())
+        ? [r.house_no, r.address_line].filter(Boolean).join(', ')
+        : r.address_line,
+    locality,
+    arrivalTime: '',
+    tag: r.tag,
+    lat: r.lat ?? undefined,
+    lng: r.lng ?? undefined,
+    houseNo: r.house_no || undefined,
+    landmark: r.house_no ? r.landmark : undefined,
+    remote: true,
+  }
+}
+
+/** "Indiranagar, Bengaluru 560038" → locality / city / pincode columns. */
+function toRow(a: UserAddress) {
+  const parts = a.locality.split(',').map((x) => x.trim()).filter(Boolean)
+  return {
+    tag: a.tag,
+    title: a.title,
+    house_no: a.houseNo ?? '',
+    address_line: a.addressLine,
+    landmark: a.landmark ?? '',
+    locality: parts.length > 1 ? parts.slice(0, -1).join(', ') : (parts[0] ?? ''),
+    city: parts.length > 1 ? parts[parts.length - 1] : '',
+    pincode: a.locality.match(/\b\d{6}\b/)?.[0] ?? '',
+    lat: a.lat ?? null,
+    lng: a.lng ?? null,
+  }
+}
+
+const dedupeKey = (a: Pick<UserAddress, 'addressLine' | 'locality'>) =>
+  `${a.addressLine}|${a.locality}`.toLowerCase().replace(/\s+/g, ' ').trim()
+
+/** The detected location stays on this device; everything else syncs when signed in. */
+const syncable = (a: UserAddress) => a.id !== 'gps' && a.id !== 'unset'
+
+const signedInUid = () => {
+  const { uid } = store.get()
+  return supabase && uid ? uid : null
+}
+
+const failed = (what: string) => toast(`Couldn’t ${what} on your account. Please try again.`, 'danger')
+
+// Set once the visitor picks "Use current location" by hand, so a sign-in sync doesn't override it.
+let gpsPicked = false
+
+/** Loads the signed-in customer's addresses, uploading any made on this device while signed out (once). */
+async function syncAddresses(uid: string) {
+  if (!supabase) return
+  const db = supabase
+  const { data, error } = await db
+    .from('customer_addresses')
+    .select(COLUMNS)
+    .eq('user_id', uid)
+    .order('created_at', { ascending: false })
+  if (error) return
+  let rows = (data ?? []) as AddressRow[]
+
+  // Local-only addresses (added while signed out, or a write that failed) go up once.
+  const before = store.get()
+  const known = new Set(rows.map((r) => dedupeKey(fromRow(r))))
+  const pending = before.saved.filter((a) => syncable(a) && !a.remote && !known.has(dedupeKey(a)))
+  if (pending.length) {
+    const makeDefault = !rows.some((r) => r.is_default) && pending.find((a) => a.id === before.currentId)
+    const { data: added } = await db
+      .from('customer_addresses')
+      .insert(pending.map((a) => ({ ...toRow(a), user_id: uid, is_default: a === makeDefault })))
+      .select(COLUMNS)
+    if (added) rows = [...(added as AddressRow[]), ...rows.map((r) => (makeDefault ? { ...r, is_default: false } : r))]
+  }
+
+  const remote = rows.map(fromRow)
+  const def = rows.find((r) => r.is_default) ?? rows[0]
+  store.set((s) => {
+    const gps = s.saved.find((a) => a.id === 'gps')
+    // Local addresses the upload kept (e.g. it failed) stay, so nothing is lost.
+    const localLeft = s.saved.filter((a) => syncable(a) && !a.remote && !rows.some((r) => dedupeKey(fromRow(r)) === dedupeKey(a)))
+    const saved = [...(gps ? [gps] : []), ...remote, ...localLeft]
+    const keep = (s.currentId === 'gps' && gpsPicked) || (!def && saved.some((a) => a.id === s.currentId))
+    return { uid, saved, currentId: keep ? s.currentId : (def?.id ?? s.currentId) }
+  })
+}
+
+let syncedUid: string | null = null
+if (supabase) {
+  supabase.auth.onAuthStateChange((event, session) => {
+    const uid = session?.user.id ?? null
+    if (event === 'SIGNED_OUT' || (event === 'INITIAL_SESSION' && !uid)) {
+      syncedUid = null
+      // Account addresses leave this browser on sign-out; this device's own stay.
+      store.set((s) => {
+        if (!s.uid && !s.saved.some((a) => a.remote)) return s
+        const saved = s.saved.filter((a) => !a.remote)
+        return { uid: null, saved, currentId: saved.some((a) => a.id === s.currentId) ? s.currentId : '' }
+      })
+      return
+    }
+    if (!uid || uid === syncedUid || (event !== 'INITIAL_SESSION' && event !== 'SIGNED_IN')) return
+    syncedUid = uid
+    // A cache from another account is never shown to this one.
+    if (store.get().uid && store.get().uid !== uid)
+      store.set((s) => ({ ...s, uid, saved: s.saved.filter((a) => !a.remote) }))
+    else store.set((s) => ({ ...s, uid }))
+    // Defer: auth callbacks must not await other Supabase calls.
+    setTimeout(() => void syncAddresses(uid), 0)
+  })
+}
+
+// ---- Add / edit / select / delete (write through when signed in) ----
+
+export function selectAddress(id: string) {
+  gpsPicked = id === 'gps'
+  store.set((s) => ({ ...s, currentId: id }))
+  const uid = signedInUid()
+  const a = store.get().saved.find((x) => x.id === id)
+  if (!uid || !supabase || !a?.remote) return
+  // The default is the address bookings start with (clears the others in the database).
+  void supabase
+    .from('customer_addresses')
+    .update({ is_default: true })
+    .eq('id', id)
+    .then(({ error }) => error && failed('save your default address'))
+}
+
+export function addAddress({ houseNo, landmark, locality, tag }: AddressForm) {
   const address: UserAddress = {
     id: `addr-${Date.now()}`,
     title: TITLES[tag],
-    addressLine: landmark.trim() ? `${houseNo.trim()}, ${landmark.trim()}` : houseNo.trim(),
+    addressLine: composeLine(houseNo, landmark),
     locality: locality.trim(),
     arrivalTime: '',
     tag,
+    houseNo: houseNo.trim(),
+    landmark: landmark.trim(),
   }
-  store.set((s) => ({ currentId: address.id, saved: [address, ...s.saved] }))
+  gpsPicked = false
+  store.set((s) => ({ ...s, currentId: address.id, saved: [address, ...s.saved] }))
+  upload(address)
   return address
+}
+
+/** Inserts a local address for the signed-in customer and swaps in the saved row. */
+function upload(address: UserAddress) {
+  const uid = signedInUid()
+  if (!uid || !supabase) return
+  void supabase
+    .from('customer_addresses')
+    .insert({ ...toRow(address), user_id: uid, is_default: store.get().currentId === address.id })
+    .select(COLUMNS)
+    .single<AddressRow>()
+    .then(({ data, error }) => {
+      // On failure it stays local and uploads at the next sign-in.
+      if (error || !data) return failed('save this address')
+      const row = fromRow(data)
+      store.set((s) => ({
+        ...s,
+        currentId: s.currentId === address.id ? row.id : s.currentId,
+        saved: s.saved.map((a) => (a.id === address.id ? row : a)),
+      }))
+    })
+}
+
+export function editAddress(id: string, { houseNo, landmark, locality, tag }: AddressForm) {
+  const prev = store.get().saved.find((a) => a.id === id)
+  if (!prev) return
+  const next: UserAddress = {
+    ...prev,
+    // A custom title stays; a tag-derived one follows the tag.
+    title: prev.title === TITLES[prev.tag] || prev.id === 'gps' ? TITLES[tag] : prev.title,
+    addressLine: composeLine(houseNo, landmark),
+    locality: locality.trim(),
+    tag,
+    houseNo: houseNo.trim(),
+    landmark: landmark.trim(),
+  }
+  // An edited detected location becomes an ordinary saved address.
+  if (next.id === 'gps') next.id = `addr-${Date.now()}`
+  store.set((s) => ({
+    ...s,
+    currentId: s.currentId === id ? next.id : s.currentId,
+    saved: s.saved.map((a) => (a.id === id ? next : a)),
+  }))
+  if (!next.remote) return upload(next)
+  if (signedInUid() && supabase)
+    void supabase
+      .from('customer_addresses')
+      .update(toRow(next))
+      .eq('id', next.id)
+      .then(({ error }) => error && failed('update this address'))
+}
+
+export function deleteAddress(id: string) {
+  const a = store.get().saved.find((x) => x.id === id)
+  if (!a) return
+  store.set((s) => {
+    const saved = s.saved.filter((x) => x.id !== id)
+    return { ...s, saved, currentId: s.currentId === id ? (saved[0]?.id ?? '') : s.currentId }
+  })
+  const uid = signedInUid()
+  if (!uid || !supabase || !a.remote) return
+  const db = supabase
+  void db
+    .from('customer_addresses')
+    .delete()
+    .eq('id', id)
+    .then(({ error }) => {
+      if (error) {
+        store.set((s) => ({ ...s, saved: [...s.saved, a] }))
+        return failed('remove this address')
+      }
+      // The next one in the list becomes the default, like the app.
+      const { currentId, saved } = store.get()
+      const cur = saved.find((x) => x.id === currentId)
+      if (cur?.remote) void db.from('customer_addresses').update({ is_default: true }).eq('id', cur.id)
+    })
 }
 
 interface GeoPlace {
@@ -152,7 +403,7 @@ function servedCity(name: string, served: string[]) {
  * shown to signed-out visitors when it is one we serve.
  * Throws with a readable message when location is unavailable or denied.
  */
-export async function detectGpsLocation() {
+export async function detectGpsLocation({ auto = false }: { auto?: boolean } = {}) {
   if (!('geolocation' in navigator)) throw new Error('Your browser can’t share its location. Please add the address instead.')
   const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
     navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 }),
@@ -173,7 +424,16 @@ export async function detectGpsLocation() {
     lat: latitude,
     lng: longitude,
   }
-  store.set((s) => ({ currentId: gps.id, saved: [gps, ...s.saved.filter((a) => a.id !== gps.id)] }))
+  if (!auto) gpsPicked = true
+  store.set((s) => {
+    // An automatic detection never replaces an address the customer chose (or their account default).
+    const chosen = s.saved.find((a) => a.id === s.currentId && a.id !== 'gps')
+    return {
+      ...s,
+      currentId: auto && chosen ? s.currentId : gps.id,
+      saved: [gps, ...s.saved.filter((a) => a.id !== gps.id)],
+    }
+  })
   const city = place?.city && servedCity(place.city, site.cities)
   if (city) cityStore.set(city)
   // Short exact address for the header: "12th Main Road, Indiranagar, Bengaluru".
@@ -191,7 +451,7 @@ export function autoDetectLocation() {
   const { currentId, saved } = store.get()
   const chosen = saved.find((a) => a.id === currentId)
   if (chosen && chosen.id !== 'gps') return
-  detectGpsLocation().catch(() => {})
+  detectGpsLocation({ auto: true }).catch(() => {})
 }
 
 // ---- City for signed-out visitors ----

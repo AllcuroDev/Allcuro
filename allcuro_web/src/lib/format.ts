@@ -35,3 +35,16 @@ export function useNow(ms = 1000) {
 
 /** "★ 4.9" or "New" for one-line summaries. */
 export const ratingText = (value: number | null, count?: number) => (value == null || !count ? 'New' : `★ ${value.toFixed(1)}`)
+
+/** "just now", "5 min ago", "3 hr ago", "2 days ago", then the date. */
+export function timeAgo(iso: string, now = Date.now()) {
+  const secs = Math.max(0, (now - new Date(iso).getTime()) / 1000)
+  if (secs < 60) return 'just now'
+  if (secs < 3600) return `${Math.floor(secs / 60)} min ago`
+  if (secs < 86400) return `${Math.floor(secs / 3600)} hr ago`
+  if (secs < 7 * 86400) {
+    const d = Math.floor(secs / 86400)
+    return `${d} day${d === 1 ? '' : 's'} ago`
+  }
+  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+}

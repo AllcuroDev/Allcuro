@@ -1,6 +1,6 @@
 /* ALLCURO web — tokens mirror AppColors / AppRadius in allcuro/lib/core/theme/app_theme.dart */
 :root {
-  --bg: #fefdfc;
+  --bg: #ffffff;
   --fg: #1a1814;
   --ink: #111512;
   --card: #ffffff;
@@ -397,7 +397,7 @@ button {
 }
 
 .section-tint {
-  background: #f5f8f6;
+  background: #fff;
 }
 
 .section-head {

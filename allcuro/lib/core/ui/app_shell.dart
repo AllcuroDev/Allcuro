@@ -7,6 +7,7 @@ import '../../features/bookings/data/models/order.dart';
 import '../../features/bookings/presentation/orders_providers.dart';
 import '../../features/location/presentation/location_sheet.dart';
 import '../../features/location/presentation/location_view_model.dart';
+import '../../features/notifications/presentation/notifications_providers.dart';
 import '../theme/app_theme.dart';
 import 'tappable.dart';
 
@@ -87,7 +88,9 @@ class AppShell extends ConsumerWidget {
   final ValueChanged<String>? onSearchChanged;
   final TextEditingController? searchController;
   final String initials;
-  final int notificationCount;
+
+  /// Unread badge; defaults to the signed-in customer's unread notifications.
+  final int? notificationCount;
   final bool showSearch;
   final bool showQuickActions;
 
@@ -105,7 +108,7 @@ class AppShell extends ConsumerWidget {
     this.onSearchChanged,
     this.searchController,
     this.initials = 'AK',
-    this.notificationCount = 2,
+    this.notificationCount,
     this.showSearch = false,
     this.showQuickActions = false,
   });
@@ -125,6 +128,9 @@ class AppShell extends ConsumerWidget {
         : locationState.currentAddress.shortAddress;
     final effectiveArrivalTime =
         arrivalTime ?? locationState.currentAddress.arrivalTime;
+
+    final showBell = ref.watch(isSignedInProvider);
+    final int unread = notificationCount ?? ref.watch(unreadNotificationsCountProvider);
 
     final activeNurseBooking = ref.watch(activeNurseVisitProvider);
     final showVisitPopup = activeNurseBooking != null && currentPath == '/';
@@ -147,6 +153,8 @@ class AppShell extends ConsumerWidget {
                     topPadding,
                     effectiveAddress,
                     effectiveArrivalTime,
+                    showBell,
+                    unread,
                   )
                 : _buildPlainBody(),
           ),
@@ -174,6 +182,8 @@ class AppShell extends ConsumerWidget {
     double topPadding,
     String effectiveAddress,
     String effectiveArrivalTime,
+    bool showBell,
+    int unread,
   ) {
     return Container(
       width: double.infinity,
@@ -194,7 +204,8 @@ class AppShell extends ConsumerWidget {
                 onNotificationsTap: onNotificationsTap,
                 onProfileTap: onProfileTap,
                 initials: initials,
-                notificationCount: notificationCount,
+                showBell: showBell,
+                notificationCount: unread,
               ),
             ),
           ];
@@ -352,6 +363,7 @@ class _CompactHeaderDelegate extends SliverPersistentHeaderDelegate {
   final VoidCallback? onNotificationsTap;
   final VoidCallback? onProfileTap;
   final String initials;
+  final bool showBell;
   final int notificationCount;
 
   _CompactHeaderDelegate({
@@ -364,7 +376,8 @@ class _CompactHeaderDelegate extends SliverPersistentHeaderDelegate {
     this.onNotificationsTap,
     this.onProfileTap,
     this.initials = 'AK',
-    this.notificationCount = 2,
+    this.showBell = false,
+    this.notificationCount = 0,
   });
 
   /// Height the two address lines need at the phone's font size: the 16pt
@@ -491,21 +504,10 @@ class _CompactHeaderDelegate extends SliverPersistentHeaderDelegate {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Notifications Icon
+                    // Notifications Icon (signed-in only)
+                    if (showBell) ...[
                     Tappable(
-                      onTap:
-                          onNotificationsTap ??
-                          () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  '🔔 No new clinical alerts. All bookings normal.',
-                                ),
-                                backgroundColor: AppColors.primary,
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                          },
+                      onTap: onNotificationsTap ?? () => context.push('/notifications'),
                       borderRadius: BorderRadius.circular(20),
                       child: Stack(
                         clipBehavior: Clip.none,
@@ -536,15 +538,16 @@ class _CompactHeaderDelegate extends SliverPersistentHeaderDelegate {
                               right: -1,
                               top: -1,
                               child: Container(
-                                width: 15,
+                                constraints: const BoxConstraints(minWidth: 15),
                                 height: 15,
+                                padding: const EdgeInsets.symmetric(horizontal: 3),
                                 alignment: Alignment.center,
-                                decoration: const BoxDecoration(
+                                decoration: BoxDecoration(
                                   color: AppColors.destructive,
-                                  shape: BoxShape.circle,
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
-                                  '$notificationCount',
+                                  notificationCount > 9 ? '9+' : '$notificationCount',
                                   style: const TextStyle(
                                     fontSize: 8.5,
                                     fontWeight: FontWeight.w800,
@@ -557,6 +560,7 @@ class _CompactHeaderDelegate extends SliverPersistentHeaderDelegate {
                       ),
                     ),
                     const SizedBox(width: 8),
+                    ],
 
                     // Profile / Avatar Icon
                     Tappable(
@@ -603,6 +607,7 @@ class _CompactHeaderDelegate extends SliverPersistentHeaderDelegate {
         oldDelegate.arrivalTime != arrivalTime ||
         oldDelegate.currentPath != currentPath ||
         oldDelegate.notificationCount != notificationCount ||
+        oldDelegate.showBell != showBell ||
         oldDelegate.topPadding != topPadding ||
         oldDelegate.textScaler != textScaler ||
         oldDelegate.initials != initials;

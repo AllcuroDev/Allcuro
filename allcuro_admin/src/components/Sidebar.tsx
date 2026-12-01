@@ -27,6 +27,8 @@ interface SidebarProps {
   pendingVerifications: number;
   /** Paid home visits with no partner yet. */
   needsAssignment: number;
+  /** SOS alerts nobody has acknowledged yet. */
+  openSos: number;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
 }
@@ -36,6 +38,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectSection,
   pendingVerifications,
   needsAssignment,
+  openSos,
   isCollapsed,
   onToggleCollapse,
 }) => {
@@ -44,7 +47,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Brand Header */}
       <div className="sidebar-brand-row">
         <div className="brand-logo-icon">
-          <span className="brand-logo-text">C</span>
+          <img src="/logo.svg" alt="ALLCURO" className="brand-logo-img" width={38} height={38} />
         </div>
         {!isCollapsed && (
           <div className="brand-text-block">
@@ -102,10 +105,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             className={`nav-menu-item ${currentSection === 'live_ops' ? 'active' : ''}`}
             onClick={() => onSelectSection('live_ops')}
-            title={isCollapsed ? 'Live Shifts & SOS' : undefined}
+            title={isCollapsed ? `Live Shifts & SOS${openSos ? ` (${openSos} open SOS)` : ''}` : undefined}
           >
             <Activity size={18} className="item-icon" />
             {!isCollapsed && <span className="item-label">Live Shifts & SOS</span>}
+            {openSos > 0 && (
+              <span
+                className={`pill-badge alert-badge sos-badge ${isCollapsed ? 'dot-badge red' : ''}`}
+                title={`${openSos} open SOS alert${openSos === 1 ? '' : 's'}`}
+              >
+                {isCollapsed ? '' : openSos}
+              </span>
+            )}
           </button>
 
           <button

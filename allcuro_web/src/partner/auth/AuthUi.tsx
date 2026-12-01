@@ -11,15 +11,12 @@ import './auth.css'
 export function BrandMark({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
   return (
     <span className={`pa-mark is-${size}`} aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-        <rect x="3" y="4" width="18" height="14" rx="3" />
-        <path d="M6 11h3l1.5-3 3 6 1.5-3h3M9 21h6" />
-      </svg>
+      <img src="/logo.svg" alt="" width={72} height={72} />
     </span>
   )
 }
 
-/** Full-height green gradient screen with soft decorative circles (welcome, sign-in, role select). */
+/** Full-height white brand screen (welcome, sign-in, role select, freelance / full-time). */
 export function BrandScreen({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
     <div className={`pa-brand ${className}`}>
@@ -74,7 +71,7 @@ function PartnerShowcase() {
       </div>
       <ul className="pa-show-points">
         <li>
-          <PIcon name="wallet" size={18} /> Direct payouts to your bank via Razorpay Route
+          <PIcon name="wallet" size={18} /> Direct payouts to your bank account
         </li>
         <li>
           <PIcon name="shield" size={18} /> Verified patients, families and partners

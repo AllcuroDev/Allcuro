@@ -4,19 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/screen_header.dart';
 import '../../../../core/ui/surface.dart';
+import '../../../../core/provider_role.dart';
+import '../../../auth/presentation/auth_view_model.dart';
 import '../../../auth/presentation/onboarding_view_model.dart';
+import '../../data/freelance_schedule.dart';
 import '../signup/nurse_signup_steps_b.dart' show skillTags;
 import '../home/nurse_home_view_model.dart';
 import '../nurse_providers.dart';
 
-const _days = <String>['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const _shiftTimeOptions = <String>[
-  'Morning (08:00 AM – 02:00 PM)',
-  'Evening (02:00 PM – 08:00 PM)',
-  '12-Hr Day (08:00 AM – 08:00 PM)',
-  'Night Shift (08:00 PM – 08:00 AM)',
-  '24-Hr Live-in Care',
-];
+/// Availability. Freelancers pick the dates and times they can take visits;
+/// full-time partners are rostered by ALLCURO, so they only see their skills.
 
 class AvailabilityScreen extends ConsumerStatefulWidget {
   final VoidCallback onBack;
@@ -30,10 +27,7 @@ class AvailabilityScreen extends ConsumerStatefulWidget {
 class _AvailabilityScreenState extends ConsumerState<AvailabilityScreen> {
   late bool _isOnDuty;
   late String _selectedTiming;
-
-  // Partner-entered: nothing is selected or blocked until the nurse sets it.
-  final Set<String> _activeDaySlots = {};
-  final List<DateTime> _blockedDates = [];
+  late DateTime _selectedDate = upcomingDates().first;
   late final TextEditingController _rateController;
 
   @override
@@ -68,7 +62,7 @@ class _AvailabilityScreenState extends ConsumerState<AvailabilityScreen> {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(value ? '🟢 You are now ON-DUTY and visible to patients.' : '⚪ You are now OFF-DUTY.'),
+          content: Text(value ? 'You are taking visits on the dates you picked.' : 'Paused — you won’t be assigned new visits.'),
           backgroundColor: value ? AppColors.success : AppColors.mutedForeground,
           duration: const Duration(seconds: 2),
         ),
@@ -76,72 +70,32 @@ class _AvailabilityScreenState extends ConsumerState<AvailabilityScreen> {
     }
   }
 
-  void _selectTiming(String timing) async {
-    setState(() => _selectedTiming = timing);
-    await ref.read(nurseHomeViewModelProvider.notifier).toggleDutyStatus(_isOnDuty, timing: timing);
-  }
-
-  void _toggleDaySlot(String day, String slot) {
-    final key = '$day-$slot';
-    setState(() {
-      if (_activeDaySlots.contains(key)) {
-        _activeDaySlots.remove(key);
-      } else {
-        _activeDaySlots.add(key);
-      }
-    });
-  }
-
-  Future<void> _addLeaveDate() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: now,
-      firstDate: now,
-      lastDate: DateTime(now.year + 1),
-    );
-    if (picked != null) {
-      setState(() => _blockedDates.add(picked));
-    }
-  }
-
-  void _removeLeaveDate(int index) {
-    setState(() => _blockedDates.removeAt(index));
-  }
-
-  String _formatDate(DateTime date) {
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-    ];
-    return '${date.day} ${months[date.month - 1]} ${date.year}';
-  }
-
   @override
   Widget build(BuildContext context) {
+    final fullTime = ref.watch(authViewModelProvider.select((s) => s.valueOrNull?.engagement)) == PartnerEngagement.fullTime;
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
         child: Column(
           children: [
             ScreenHeader(
-              title: 'Duty Status & Availability',
-              subtitle: 'Set your shifts, timing slots and leave days',
+              title: fullTime ? 'Skills & Roster' : 'My Availability',
+              subtitle: fullTime ? 'ALLCURO sets your full-time shifts' : 'Choose the dates and times you can take visits',
               onBack: widget.onBack,
             ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
                 children: [
-                  _buildDutyToggleCard(),
+                  if (fullTime)
+                    _buildRosterNote()
+                  else ...[
+                    _buildDutyToggleCard(),
+                    const SizedBox(height: 14),
+                    _buildFreelanceSchedule(),
+                  ],
                   const SizedBox(height: 14),
                   _buildSkillsCard(),
-                  const SizedBox(height: 14),
-                  _buildDefaultShiftTimingCard(),
-                  const SizedBox(height: 14),
-                  _buildWeeklySlotGrid(),
-                  const SizedBox(height: 14),
-                  _buildLeaveDatesCard(),
                 ],
               ),
             ),
@@ -176,7 +130,7 @@ class _AvailabilityScreenState extends ConsumerState<AvailabilityScreen> {
                 Row(
                   children: [
                     Text(
-                      _isOnDuty ? 'On-Duty (Available)' : 'Off-Duty (Resting)',
+                      _isOnDuty ? 'Taking visits' : 'Paused',
                       style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
                     ),
                     const SizedBox(width: 8),
@@ -192,7 +146,9 @@ class _AvailabilityScreenState extends ConsumerState<AvailabilityScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  _isOnDuty ? 'Receiving shift requests for: $_selectedTiming' : 'Paused. You will not get new urgent requests.',
+                  _isOnDuty
+                      ? 'ALLCURO assigns nearby visits on your open dates.'
+                      : 'Turn on to get visits on your open dates.',
                   style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
                 ),
               ],
@@ -250,156 +206,185 @@ class _AvailabilityScreenState extends ConsumerState<AvailabilityScreen> {
     );
   }
 
-  Widget _buildDefaultShiftTimingCard() {
-    return Surface(
-      padding: const EdgeInsets.all(16),
-      child: Column(
+  Widget _buildRosterNote() {
+    return const Surface(
+      padding: EdgeInsets.all(16),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
-            children: [
-              Icon(Icons.schedule, size: 18, color: AppColors.primary),
-              SizedBox(width: 8),
-              Text(
-                'Preferred Shift Timing',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: AppColors.ink),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ..._shiftTimeOptions.map((opt) {
-            final isSelected = _selectedTiming == opt || _selectedTiming.contains(opt.split(' ')[0]);
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: InkWell(
-                onTap: () => _selectTiming(opt),
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: isSelected ? AppColors.primarySoft.withValues(alpha: 0.5) : AppColors.card,
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    border: Border.all(
-                      color: isSelected ? AppColors.primary : AppColors.border,
-                      width: isSelected ? 1.5 : 1,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-                        color: isSelected ? AppColors.primary : AppColors.mutedForeground,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          opt,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
-                            color: isSelected ? AppColors.primaryDeep : AppColors.ink,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+          Icon(Icons.badge_outlined, color: AppColors.primary, size: 24),
+          SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Full-time with ALLCURO',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
                 ),
-              ),
-            );
-          }),
+                SizedBox(height: 4),
+                Text(
+                  'Your monthly roster is set by ALLCURO and visits are assigned to you. '
+                  'To change your shifts or take leave, contact the care desk.',
+                  style: TextStyle(fontSize: 12, height: 1.4, color: AppColors.mutedForeground),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildWeeklySlotGrid() {
+  /// Next 30 days as a strip; tap a date, then the time slots you're free. Saves as you tap.
+  Widget _buildFreelanceSchedule() {
+    final saved = ref.watch(freelanceAvailabilityProvider);
+    final notifier = ref.read(freelanceAvailabilityProvider.notifier);
+    final dates = upcomingDates();
+    final selectedKey = isoDate(_selectedDate);
+    final slots = saved[selectedKey] ?? const <String>[];
+    final wholeDay = slots.length == timeSlots.length;
+    final openDays = saved.length;
     return Surface(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Weekly Shift Schedule',
+            "Dates & times you're free",
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: AppColors.ink),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Tap slots to toggle availability for the upcoming week.',
-            style: TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
+          Text(
+            'Block your dates in advance — ALLCURO assigns nearby visits only in these slots. '
+            '${openDays == 0 ? 'No dates open yet.' : '$openDays day${openDays == 1 ? '' : 's'} open in the next 30 days.'}',
+            style: const TextStyle(fontSize: 11.5, height: 1.35, color: AppColors.mutedForeground),
           ),
-          const SizedBox(height: 14),
-          for (final day in _days)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    day,
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: AppColors.ink),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 74,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: dates.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, i) {
+                final d = dates[i];
+                final key = isoDate(d);
+                final selected = key == selectedKey;
+                final open = saved.containsKey(key);
+                final fg = selected ? AppColors.primaryForeground : AppColors.ink;
+                return Semantics(
+                  selected: selected,
+                  button: true,
+                  label: '${shortDate(d)}${open ? ', ${saved[key]!.length} slots open' : ''}',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => setState(() => _selectedDate = d),
+                    child: Container(
+                      width: 56,
+                      decoration: BoxDecoration(
+                        color: selected ? AppColors.primary : AppColors.card,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: selected ? AppColors.primary : AppColors.border),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(weekdayShort(d), style: TextStyle(fontSize: 11, color: fg.withValues(alpha: 0.75))),
+                          Text('${d.day}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: fg)),
+                          Text(monthShort(d), style: TextStyle(fontSize: 10.5, color: fg.withValues(alpha: 0.75))),
+                          const SizedBox(height: 3),
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: !open
+                                  ? Colors.transparent
+                                  : selected
+                                  ? AppColors.primaryForeground
+                                  : AppColors.success,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      'Morning',
-                      'Evening',
-                      '12-Hr Day',
-                      'Night Shift',
-                      '24-Hr',
-                    ].map((slot) {
-                      final key = '$day-$slot';
-                      final isSelected = _activeDaySlots.any((s) => s.startsWith('$day-$slot') || s == key);
-                      return _SlotChip(
-                        label: slot,
-                        selected: isSelected,
-                        onTap: () => _toggleDaySlot(day, slot),
-                      );
-                    }).toList(),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  shortDate(_selectedDate),
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: AppColors.ink),
+                ),
+              ),
+              TextButton(
+                onPressed: () => notifier.setDay(_selectedDate, wholeDay ? const [] : timeSlots.map((t) => t.key).toList()),
+                child: Text(wholeDay ? 'Clear day' : 'Whole day', style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 2.6,
+            children: [
+              for (final t in timeSlots)
+                _TimeSlotTile(
+                  slot: t,
+                  selected: slots.contains(t.key),
+                  onTap: () => notifier.setDay(
+                    _selectedDate,
+                    slots.contains(t.key) ? slots.where((k) => k != t.key).toList() : [...slots, t.key],
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildLeaveDatesCard() {
-    return Surface(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+class _TimeSlotTile extends StatelessWidget {
+  final TimeSlot slot;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _TimeSlotTile({required this.slot, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      toggled: selected,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.primarySoft : AppColors.card,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: selected ? AppColors.primary : AppColors.border, width: selected ? 1.5 : 1),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Text('Blocked Leave Dates', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: AppColors.ink)),
-              TextButton.icon(
-                onPressed: _addLeaveDate,
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('Add Date', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-              ),
+              Text(slot.label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppColors.ink)),
+              Text(slot.time, style: const TextStyle(fontSize: 11, color: AppColors.mutedForeground)),
             ],
           ),
-          if (_blockedDates.isEmpty)
-            const Text('No leave dates blocked.', style: TextStyle(fontSize: 11.5, color: AppColors.mutedForeground))
-          else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _blockedDates.asMap().entries.map((entry) {
-                return Chip(
-                  label: Text(_formatDate(entry.value), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                  backgroundColor: AppColors.secondary,
-                  deleteIcon: const Icon(Icons.close, size: 14),
-                  onDeleted: () => _removeLeaveDate(entry.key),
-                );
-              }).toList(),
-            ),
-        ],
+        ),
       ),
     );
   }

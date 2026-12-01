@@ -117,7 +117,7 @@ function SetupHub() {
     {
       n: 3,
       title: 'Bank Account & Payout Setup',
-      subtitle: 'Razorpay Route split settlement bank info',
+      subtitle: 'Bank account for your settlements',
       done: p.bankDone,
       status: p.bankDone ? 'Configured' : 'Add Bank Info',
       to: PR.bankAccount,

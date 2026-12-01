@@ -4,115 +4,56 @@ import { toast } from '../../lib/toast'
 import { PR } from '../routes'
 import { usePartnerSession } from '../session'
 import { ChipGroup, PBody, PCard, PIcon, PPageHead, Toggle } from '../ui'
-import { CLINICIAN_SKILL_OPTIONS, DAYS, DAY_SLOTS, NURSE_SKILL_OPTIONS, SHIFT_TIME_OPTIONS } from './data'
+import { CLINICIAN_SKILL_OPTIONS, NURSE_SKILL_OPTIONS } from './data'
 import {
-  addBlockedDate,
-  availabilityStore,
-  effectiveSkills,
-  formatIsoDate,
-  removeBlockedDate,
-  saveSkillsAndRates,
-  setDutyStatus,
-  setShiftTiming,
-  todayIso,
-  toggleDaySlot,
-} from './state'
+  TIME_SLOTS,
+  dayLabel,
+  isFullTime,
+  readAvailability,
+  saveAvailability,
+  upcomingDates,
+  type FreelanceAvailability,
+  type TimeSlot,
+} from './freelanceSchedule'
+import { availabilityStore, effectiveSkills, isOnDuty, saveSkillsAndRates, setDutyStatus } from './state'
 
-// Duty status & availability — availability/availability_screen.dart, plus
-// the skills & shift-rate settings the setup hub's step 5 points at.
+// Availability (availability/availability_screen.dart). Freelancers pick the
+// dates and times they can take visits; full-time partners are rostered by
+// ALLCURO, so they only see their skills here.
 
 export function NurseAvailabilityPage() {
-  const a = availabilityStore.use()
-
-  const toggleDuty = async (v: boolean) => {
-    await setDutyStatus(v)
-    toast(v ? 'You are now ON-DUTY and visible to patients.' : 'You are now OFF-DUTY.', v ? 'success' : 'info')
-  }
-
+  const session = usePartnerSession()
+  const fullTime = isFullTime(session)
   return (
     <>
-      <PPageHead title="Duty Status & Availability" subtitle="Set your shifts, timing slots and leave days" back={PR.nurseHome} />
+      <PPageHead
+        title={fullTime ? 'Skills & Roster' : 'My Availability'}
+        subtitle={fullTime ? 'ALLCURO sets your full-time shifts' : 'Choose the dates and times you can take visits'}
+        back={PR.nurseHome}
+      />
       <PBody>
         <div className="pn-two-col">
           <div className="pn-col">
-            <PCard as="section" className={`pn-rowcard pn-duty-card ${a.isOnDuty ? 'is-on' : ''}`}>
-              <span className="pn-square">
-                <PIcon name={a.isOnDuty ? 'bolt' : 'clock'} size={24} />
-              </span>
-              <div className="p-row-grow">
-                <strong className="pn-title">
-                  {a.isOnDuty ? 'On-Duty (Available)' : 'Off-Duty (Resting)'} <span className="pn-dot-inline" aria-hidden="true" />
-                </strong>
-                <span className="p-muted pn-small">
-                  {a.isOnDuty ? `Receiving shift requests for: ${a.timing}` : 'Paused. You will not get new urgent requests.'}
+            {fullTime ? (
+              <PCard as="section" className="pn-rowcard">
+                <span className="pn-square">
+                  <PIcon name="shield" size={24} />
                 </span>
-              </div>
-              <Toggle checked={a.isOnDuty} onChange={(v) => void toggleDuty(v)} label="On duty" />
-            </PCard>
-
-            <PCard as="section" className="pn-stack">
-              <div className="pn-card-head">
-                <PIcon name="clock" size={18} />
-                <h2 id="pn-timing">Preferred Shift Timing</h2>
-              </div>
-              <div role="radiogroup" aria-labelledby="pn-timing" className="pn-radios">
-                {SHIFT_TIME_OPTIONS.map((opt) => {
-                  const on = a.timing === opt
-                  return (
-                    <button
-                      key={opt}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      className={`pn-radio ${on ? 'is-on' : ''}`}
-                      onClick={() => {
-                        setShiftTiming(opt)
-                        void setDutyStatus(a.isOnDuty, opt)
-                      }}
-                    >
-                      <span className="pn-radio-dot" aria-hidden="true" />
-                      {opt}
-                    </button>
-                  )
-                })}
-              </div>
-            </PCard>
-
-            <LeaveDatesCard />
+                <div className="p-row-grow">
+                  <strong className="pn-title">Full-time with ALLCURO</strong>
+                  <span className="p-muted pn-small">
+                    Your monthly roster is set by ALLCURO and visits are assigned to you. To change your shifts or take leave, contact the care desk.
+                  </span>
+                </div>
+              </PCard>
+            ) : (
+              <>
+                <DutyCard />
+                <FreelanceScheduleCard />
+              </>
+            )}
           </div>
-
           <div className="pn-col">
-            <PCard as="section" className="pn-stack">
-              <div>
-                <h2 className="pn-h2">Weekly Shift Schedule</h2>
-                <p className="p-muted pn-small">Tap slots to toggle availability for the upcoming week.</p>
-              </div>
-              <div className="pn-week">
-                {DAYS.map((day) => (
-                  <div key={day} className="pn-week-row" role="group" aria-label={day}>
-                    <strong>{day}</strong>
-                    <div className="pn-slots">
-                      {DAY_SLOTS.map((slot) => {
-                        const on = a.daySlots.includes(`${day}-${slot}`)
-                        return (
-                          <button
-                            key={slot}
-                            type="button"
-                            aria-pressed={on}
-                            aria-label={`${day} ${slot}`}
-                            className={`pn-slot ${on ? 'is-on' : ''}`}
-                            onClick={() => toggleDaySlot(day, slot)}
-                          >
-                            {slot}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </PCard>
-
             <SkillsCard />
           </div>
         </div>
@@ -121,58 +62,100 @@ export function NurseAvailabilityPage() {
   )
 }
 
-function LeaveDatesCard() {
-  const a = availabilityStore.use()
-  const [date, setDate] = useState('')
-  const [adding, setAdding] = useState(false)
+function DutyCard() {
+  const store = availabilityStore.use()
+  const a = { isOnDuty: isOnDuty(store, usePartnerSession()) }
+  const toggleDuty = async (v: boolean) => {
+    try {
+      await setDutyStatus(v)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not update your status.', 'danger')
+      return
+    }
+    toast(v ? 'You are taking visits on the dates you picked.' : 'Paused — you won’t be assigned new visits.', v ? 'success' : 'info')
+  }
+  return (
+    <PCard as="section" className={`pn-rowcard pn-duty-card ${a.isOnDuty ? 'is-on' : ''}`}>
+      <span className="pn-square">
+        <PIcon name={a.isOnDuty ? 'bolt' : 'clock'} size={24} />
+      </span>
+      <div className="p-row-grow">
+        <strong className="pn-title">
+          {a.isOnDuty ? 'Taking visits' : 'Paused'} <span className="pn-dot-inline" aria-hidden="true" />
+        </strong>
+        <span className="p-muted pn-small">{a.isOnDuty ? 'ALLCURO assigns nearby visits on your open dates.' : 'Turn on to get visits on your open dates.'}</span>
+      </div>
+      <Toggle checked={a.isOnDuty} onChange={(v) => void toggleDuty(v)} label="Taking visits" />
+    </PCard>
+  )
+}
+
+/** Next 30 days as a strip; tap a date, then the time slots you're free. Saves as you tap. */
+function FreelanceScheduleCard() {
+  const session = usePartnerSession()
+  const saved = readAvailability(session)
+  const dates = upcomingDates()
+  const [selected, setSelected] = useState(dates[0])
+  const slots = saved[selected] ?? []
+  const openDays = Object.keys(saved).length
+
+  const update = (date: string, next: TimeSlot[]) => {
+    const all: FreelanceAvailability = { ...saved }
+    if (next.length) all[date] = TIME_SLOTS.map((t) => t.key).filter((k) => next.includes(k))
+    else delete all[date]
+    saveAvailability(all)
+  }
+  const toggle = (k: TimeSlot) => update(selected, slots.includes(k) ? slots.filter((x) => x !== k) : [...slots, k])
+  const wholeDay = slots.length === TIME_SLOTS.length
+
   return (
     <PCard as="section" className="pn-stack">
-      <div className="pn-card-head">
-        <h2>Blocked Leave Dates</h2>
-        {!adding && (
-          <button type="button" className="p-btn p-btn-ghost p-btn-sm" onClick={() => setAdding(true)}>
-            <PIcon name="plus" size={16} /> Add Date
-          </button>
-        )}
+      <div>
+        <h2 className="pn-h2">Dates &amp; times you’re free</h2>
+        <p className="p-muted pn-small">
+          Block your dates in advance — ALLCURO assigns nearby visits only in these slots.{' '}
+          {openDays ? `${openDays} day${openDays === 1 ? '' : 's'} open in the next 30 days.` : 'No dates open yet.'}
+        </p>
       </div>
-      {adding && (
-        <form
-          className="pn-inline-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!date) return
-            addBlockedDate(date)
-            toast(`${formatIsoDate(date)} blocked as leave.`, 'info')
-            setDate('')
-            setAdding(false)
-          }}
-        >
-          <label className="sr-only" htmlFor="pn-leave">
-            Leave date
-          </label>
-          <input id="pn-leave" type="date" className="p-input" min={todayIso()} value={date} onChange={(e) => setDate(e.target.value)} required />
-          <button type="submit" className="p-btn p-btn-primary p-btn-sm" disabled={!date}>
-            Block
-          </button>
-          <button type="button" className="p-btn p-btn-ghost p-btn-sm" onClick={() => setAdding(false)}>
-            Cancel
-          </button>
-        </form>
-      )}
-      {a.blockedDates.length === 0 ? (
-        <p className="p-muted pn-small">No leave dates blocked.</p>
-      ) : (
-        <ul className="pn-datechips">
-          {a.blockedDates.map((d) => (
-            <li key={d}>
-              <span>{formatIsoDate(d)}</span>
-              <button type="button" onClick={() => removeBlockedDate(d)} aria-label={`Remove leave on ${formatIsoDate(d)}`}>
-                <PIcon name="close" size={14} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className="pn-datestrip" role="listbox" aria-label="Pick a date">
+        {dates.map((d) => {
+          const l = dayLabel(d)
+          const count = saved[d]?.length ?? 0
+          return (
+            <button
+              key={d}
+              type="button"
+              role="option"
+              aria-selected={d === selected}
+              aria-label={`${l.long}${count ? `, ${count} slot${count === 1 ? '' : 's'} open` : ''}`}
+              className={`pn-datechip ${d === selected ? 'is-selected' : ''} ${count ? 'is-open' : ''}`}
+              onClick={() => setSelected(d)}
+            >
+              <span>{l.weekday}</span>
+              <strong>{l.day}</strong>
+              <span>{l.month}</span>
+              <i aria-hidden="true" />
+            </button>
+          )
+        })}
+      </div>
+      <div className="pn-card-head">
+        <h3 className="pn-small">{dayLabel(selected).long}</h3>
+        <button type="button" className="p-btn p-btn-ghost p-btn-sm" onClick={() => update(selected, wholeDay ? [] : TIME_SLOTS.map((t) => t.key))}>
+          {wholeDay ? 'Clear day' : 'Whole day'}
+        </button>
+      </div>
+      <div className="pn-timeslots" role="group" aria-label={`Time slots on ${dayLabel(selected).long}`}>
+        {TIME_SLOTS.map((t) => {
+          const on = slots.includes(t.key)
+          return (
+            <button key={t.key} type="button" aria-pressed={on} className={`pn-timeslot ${on ? 'is-on' : ''}`} onClick={() => toggle(t.key)}>
+              <strong>{t.label}</strong>
+              <span>{t.time}</span>
+            </button>
+          )
+        })}
+      </div>
     </PCard>
   )
 }

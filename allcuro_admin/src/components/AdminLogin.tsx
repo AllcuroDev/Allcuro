@@ -29,7 +29,7 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ status, email, onSignOut
       <div className="admin-login-card">
         <div className="sidebar-brand-row admin-login-brand">
           <div className="brand-logo-icon">
-            <span className="brand-logo-text">C</span>
+            <img src="/logo.svg" alt="ALLCURO" className="brand-logo-img" width={38} height={38} />
           </div>
           <div className="brand-text-block">
             <span className="brand-app-name">allcuro.care</span>

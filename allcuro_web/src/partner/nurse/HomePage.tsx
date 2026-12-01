@@ -5,9 +5,8 @@ import { toast } from '../../lib/toast'
 import { PR } from '../routes'
 import { practitionerIdentity, practitionerStatus, setPractitionerStatus, usePartnerSession } from '../session'
 import { PBody, PCard, PIcon, PSectionTitle, Toggle, ToolTile, type PIconName } from '../ui'
-import { SOS_LOCATION_NOTE } from './data'
 import { directionsUrl } from '../../lib/googleMaps'
-import { currentVisit, destinationOf, durationLabel, fullAddress, isOpen, patientLine, useVisits, type PartnerOrder } from './orders'
+import { currentVisit, destinationOf, durationLabel, fullAddress, isActive, isOpen, patientLine, useVisits, type PartnerOrder } from './orders'
 import { AssignedCard, VisitsEmpty } from './RequestsPages'
 import { ProgressBar, SosButton } from './parts'
 import {
@@ -16,12 +15,13 @@ import {
   givePoliceConsent,
   greeting,
   hasPoliceConsent,
+  isOnDuty,
   nurseDocs,
   setDutyStatus,
   setupProgress,
   telUrl,
-  timingHours,
 } from './state'
+import { isFullTime, nextAvailable, readAvailability } from './freelanceSchedule'
 
 // Partner home for nurses and clinicians — features/nurse/presentation/home/nurse_home_screen.dart.
 // Three stages driven by verification status: setup hub (onboarding),
@@ -35,6 +35,10 @@ export function NurseHomePage() {
   const isVerified = status === 'verified'
   const isUnderReview = status === 'underReview'
   const isClinician = session.role === 'clinician'
+  const fullTime = isFullTime(session)
+  // An SOS from home is tied to the visit under way, if any.
+  const active = currentVisit(useVisits().orders)
+  const activeVisitId = active && isActive(active) ? active.id : null
 
   return (
     <PBody>
@@ -47,14 +51,12 @@ export function NurseHomePage() {
           </Link>
         </div>
         <SosButton
-          text="Triggering SOS broadcasts your location to ALLCURO Emergency HQ and dials the 24x7 clinical command desk."
-          gps={SOS_LOCATION_NOTE}
-          callLabel="Call Allcuro SOS HQ"
-          sentMessage="Emergency SOS alert sent! Allcuro team is contacting you."
+          text="Sends an emergency alert to ALLCURO HQ with your location, and lets you call 112 or the 24x7 clinical desk."
+          orderId={activeVisitId}
         />
       </div>
 
-      {isVerified && <DutyStatusBar />}
+      {isVerified && !fullTime && <DutyStatusBar />}
 
       <div className="pn-home-grid">
         <div className="pn-col">
@@ -66,7 +68,7 @@ export function NurseHomePage() {
         <aside className="pn-col" aria-label={isVerified ? 'Tools' : 'Setup modules'}>
           <PSectionTitle>{isVerified ? (isClinician ? 'Clinical Tools & Practice' : 'Nursing Tools & Practice') : 'Setup Modules'}</PSectionTitle>
           <div className="p-tools pn-tools">
-            <ToolTile to={PR.nurseAvailability} icon="clock" label="Availability" />
+            <ToolTile to={PR.nurseAvailability} icon={fullTime ? 'star' : 'calendar'} label={fullTime ? 'Skills & Roster' : 'My Availability'} />
             <ToolTile to={PR.nurseRatings} icon="chart" label="Performance" />
             <ToolTile to={PR.bankAccount} icon="bank" label="Bank Payout" />
             <ToolTile to={PR.nurseEarnings} icon="wallet" label="Earnings" />
@@ -84,18 +86,25 @@ export function NurseHomePage() {
 
 // ---------------------------------------------------------------- duty bar
 
+/** Freelancers only: taking visits or paused, and the next date they've opened. */
 function DutyStatusBar() {
-  const a = availabilityStore.use()
+  const session = usePartnerSession()
+  const a = { isOnDuty: isOnDuty(availabilityStore.use(), session) }
+  const next = nextAvailable(readAvailability(session))
   return (
     <div className={`pn-duty ${a.isOnDuty ? 'is-on' : ''}`}>
       <span className="pn-duty-dot" aria-hidden="true" />
       <div className="pn-duty-text">
-        <strong>{a.isOnDuty ? 'ON-DUTY (Available for shifts)' : 'OFF-DUTY (Paused)'}</strong>
-        <Link to={PR.nurseAvailability} className="pn-duty-timing" aria-label={`Change shift timing, currently ${a.timing}`}>
-          Timing: {timingHours(a.timing)} <PIcon name="edit" size={13} />
+        <strong>{a.isOnDuty ? 'TAKING VISITS' : 'PAUSED'}</strong>
+        <Link to={PR.nurseAvailability} className="pn-duty-timing" aria-label="Set the dates and times you're free">
+          {next ? `Next free: ${next}` : 'Set your dates & times'} <PIcon name="edit" size={13} />
         </Link>
       </div>
-      <Toggle checked={a.isOnDuty} onChange={(v) => void setDutyStatus(v)} label="On duty" />
+      <Toggle
+        checked={a.isOnDuty}
+        onChange={(v) => void setDutyStatus(v).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Could not update your status.', 'danger'))}
+        label="Taking visits"
+      />
     </div>
   )
 }
@@ -274,14 +283,14 @@ function SetupHub() {
           n={4}
           to={PR.bankAccount}
           title="Bank Account & Payout Setup"
-          subtitle="Razorpay Route direct split deposits"
+          subtitle="Payouts straight to your bank account"
           done={p.bankDone}
           status={p.bankDone ? 'Configured' : 'Add Bank Info'}
         />
         <CheckTile
           n={5}
           to={PR.nurseAvailability}
-          title="Skills & Specialisations"
+          title={isFullTime(session) ? 'Skills & Specialisations' : 'Skills & Availability'}
           subtitle={`${skills.length} skills selected`}
           done={p.skillsDone}
           status={p.skillsDone ? 'Configured' : 'Configure'}

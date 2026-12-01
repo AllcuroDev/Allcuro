@@ -92,7 +92,7 @@ class _BankAccountScreenState extends ConsumerState<BankAccountScreen> {
           children: [
             ScreenHeader(
               title: 'Bank & Payout Setup',
-              subtitle: 'Direct Razorpay Route settlements to your verified account',
+              subtitle: 'Payouts straight to your verified bank account',
               onBack: widget.onBack,
             ),
             Expanded(

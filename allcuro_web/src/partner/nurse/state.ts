@@ -1,5 +1,5 @@
-import { delay, persistedStore } from '../../lib/store'
-import { saveSignup, uploadedDocs, type PartnerSession } from '../session'
+import { persistedStore } from '../../lib/store'
+import { saveSignup, setAvailability, uploadedDocs, type PartnerSession } from '../session'
 import {
   CERTIFICATE_DOC_IDS,
   MEDICAL_DOC_ID,
@@ -57,24 +57,14 @@ export const availabilityStore = persistedStore<AvailabilityState>('partner.nurs
   dailyRate: 2200,
 })
 
+/** Taking visits / paused — saved as partners.is_available (see session.setAvailability). */
 export async function setDutyStatus(isOnDuty: boolean, timing?: string) {
   availabilityStore.set((a) => ({ ...a, isOnDuty, timing: timing ?? a.timing }))
-  await delay(150)
+  await setAvailability(isOnDuty)
 }
 
-export const setShiftTiming = (timing: string) => availabilityStore.set((a) => ({ ...a, timing }))
-
-export const toggleDaySlot = (day: string, slot: string) =>
-  availabilityStore.set((a) => {
-    const key = `${day}-${slot}`
-    return { ...a, daySlots: a.daySlots.includes(key) ? a.daySlots.filter((k) => k !== key) : [...a.daySlots, key] }
-  })
-
-export const addBlockedDate = (iso: string) =>
-  availabilityStore.set((a) => (a.blockedDates.includes(iso) ? a : { ...a, blockedDates: [...a.blockedDates, iso].sort() }))
-
-export const removeBlockedDate = (iso: string) =>
-  availabilityStore.set((a) => ({ ...a, blockedDates: a.blockedDates.filter((d) => d !== iso) }))
+/** The saved status when known, else this browser's last choice. */
+export const isOnDuty = (a: AvailabilityState, s: PartnerSession) => (typeof s.isAvailable === 'boolean' ? s.isAvailable : a.isOnDuty)
 
 /** Saves skills locally and to public.partners (via the sign-up bag). Rates are admin-set; the args are kept for the app's API. */
 export const saveSkillsAndRates = (skills: string[], hourlyRate: number, dailyRate: number) => {

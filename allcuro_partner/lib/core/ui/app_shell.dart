@@ -1,6 +1,11 @@
 import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../features/notifications/presentation/notifications_provider.dart';
+import '../router/app_routes.dart';
 
 import '../provider_role.dart';
 import '../theme/app_theme.dart';
@@ -33,7 +38,10 @@ const _centreTabs = [
 /// - Scrolled/Collapsed state: ALLCURO name and icons smoothly fade out,
 ///   leaving only the small ALLCURO logo and the Address neatly pinned while the
 ///   dashboard slides up smoothly together.
-class ProviderShell extends StatelessWidget {
+///
+/// The bell shows the partner's unread notifications and opens the inbox,
+/// unless [notificationCount] / [onNotificationsTap] are given.
+class ProviderShell extends ConsumerWidget {
   final Widget child;
   final ProviderRole role;
   final int currentIndex;
@@ -45,7 +53,7 @@ class ProviderShell extends StatelessWidget {
   final String address;
   final VoidCallback? onAddressTap;
   final String statusBadge;
-  final int notificationCount;
+  final int? notificationCount;
 
   const ProviderShell({
     super.key,
@@ -60,15 +68,18 @@ class ProviderShell extends StatelessWidget {
     this.address = '',
     this.onAddressTap,
     this.statusBadge = '',
-    this.notificationCount = 0,
+    this.notificationCount,
   });
 
   List<_TabItem> get _tabs =>
       role.usesNurseShell ? _nurseTabs : _centreTabs;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final topPadding = MediaQuery.paddingOf(context).top;
+    final int unread = notificationCount ?? ref.watch<int>(unreadNotificationsProvider);
+    final openNotifications = onNotificationsTap ??
+        () => context.push(role.usesNurseShell ? AppRoutes.nurseNotifications : AppRoutes.centreNotifications);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -89,9 +100,9 @@ class ProviderShell extends StatelessWidget {
                   initials: initials,
                   address: address,
                   statusBadge: statusBadge,
-                  notificationCount: notificationCount,
+                  notificationCount: unread,
                   onProfileTap: onProfileTap,
-                  onNotificationsTap: onNotificationsTap,
+                  onNotificationsTap: openNotifications,
                   onAddressTap: onAddressTap,
                 ),
               ),
@@ -321,7 +332,7 @@ class _CollapsiblePartnerHeaderDelegate extends SliverPersistentHeaderDelegate {
                                     shape: BoxShape.circle,
                                   ),
                                   child: Text(
-                                    '$notificationCount',
+                                    notificationCount > 9 ? '9+' : '$notificationCount',
                                     style: const TextStyle(
                                       fontSize: 9.5,
                                       fontWeight: FontWeight.w700,

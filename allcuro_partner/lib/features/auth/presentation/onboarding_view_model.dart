@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/partner_remote.dart';
 import '../../../core/provider_role.dart';
 import '../../../core/ui/pick_photo.dart';
 import '../../../core/verification_status.dart';
+import '../../centre/data/centre_inventory_remote.dart';
 import '../../centre/data/models/bed_slot.dart';
 import '../../centre/data/models/equipment_item.dart';
 import '../../centre/data/models/room.dart';
@@ -225,9 +227,57 @@ class PartnerOnboardingNotifier extends StateNotifier<PartnerOnboardingState> {
   /// Everything partner-entered (rooms, staff, equipment, documents, bank,
   /// skills) starts empty / not uploaded — the partner adds it. For nurses and
   /// doctors it's then filled from their `public.partners` row, and every
-  /// change is written back to it.
+  /// change is written back to it. A centre's rooms, staff and equipment load
+  /// from `centre_rooms` / `centre_staff` / `centre_equipment` and every add,
+  /// remove and bed toggle is written through (local only in demo builds).
   PartnerOnboardingNotifier(this.ref) : super(PartnerOnboardingState.initial) {
     unawaited(_hydrate());
+    if (_isCentre) _syncInventory(_hydrateCentre);
+  }
+
+  // ---- centre inventory write-through ------------------------------------
+
+  String? _centrePartnerId;
+
+  /// Local id (e.g. 'r-1733…' from the add dialog) → the row's uuid once
+  /// inserted, so queued removes / toggles reach the right row.
+  final Map<String, String> _remoteIds = {};
+
+  /// Inventory writes run one at a time, in order.
+  Future<void> _inventoryChain = Future.value();
+
+  static final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', caseSensitive: false);
+
+  bool get _isCentre => ref.read(authViewModelProvider).valueOrNull?.role == ProviderRole.centre;
+
+  String? _remoteIdOf(String id) => _remoteIds[id] ?? (_uuid.hasMatch(id) ? id : null);
+
+  void _syncInventory(Future<void> Function(String partnerId) op) {
+    if (!_isCentre || !CentreInventoryRemote.isAvailable) return;
+    _inventoryChain = _inventoryChain
+        .then((_) async {
+          final partnerId = _centrePartnerId ??= await CentreInventoryRemote.partnerId();
+          if (partnerId == null || !mounted) return;
+          await op(partnerId);
+        })
+        .catchError((Object e) => debugPrint('[centre] inventory sync failed: $e'));
+  }
+
+  /// Loads the centre's saved rooms / staff / equipment, keeping anything
+  /// added locally that isn't saved yet.
+  Future<void> _hydrateCentre(String partnerId) async {
+    final inventory = await CentreInventoryRemote.load(partnerId);
+    if (inventory == null || !mounted) return;
+    List<T> merge<T>(List<T> loaded, List<T> local, String Function(T) id) {
+      final ids = {for (final x in loaded) id(x)};
+      return [...loaded, ...local.where((x) => !ids.contains(id(x)))];
+    }
+
+    state = state.copyWith(
+      rooms: merge(inventory.rooms, state.rooms, (r) => r.id),
+      staffMembers: merge(inventory.staff, state.staffMembers, (s) => s.id),
+      equipmentList: merge(inventory.equipment, state.equipmentList, (e) => e.id),
+    );
   }
 
   Timer? _rateDebounce;
@@ -354,13 +404,24 @@ class PartnerOnboardingNotifier extends StateNotifier<PartnerOnboardingState> {
 
   // Room additions & edits
   void addRoom(Room room) {
+    final sortOrder = state.rooms.length;
     state = state.copyWith(rooms: [...state.rooms, room]);
+    _syncInventory((partnerId) async {
+      final id = await CentreInventoryRemote.insertRoom(partnerId, room, sortOrder);
+      if (id == null || !mounted) return;
+      _remoteIds[room.id] = id;
+      state = state.copyWith(rooms: [for (final r in state.rooms) r.id == room.id ? r.copyWith(id: id) : r]);
+    });
   }
 
   void removeRoom(String roomId) {
     state = state.copyWith(
       rooms: state.rooms.where((r) => r.id != roomId).toList(),
     );
+    _syncInventory((_) async {
+      final id = _remoteIdOf(roomId);
+      if (id != null) await CentreInventoryRemote.delete('centre_rooms', id);
+    });
   }
 
   void toggleBedStatus(String roomId, String bedId) {
@@ -370,37 +431,62 @@ class PartnerOnboardingNotifier extends StateNotifier<PartnerOnboardingState> {
         if (bed.id != bedId) return bed;
         return BedSlot(id: bed.id, label: bed.label, occupied: !bed.occupied);
       }).toList();
-      return Room(
-        id: room.id,
-        ward: room.ward,
-        roomNumber: room.roomNumber,
-        ratePerDay: room.ratePerDay,
-        beds: updatedBeds,
-      );
+      return room.copyWith(beds: updatedBeds);
     }).toList();
     state = state.copyWith(rooms: updatedRooms);
+    _syncInventory((_) async {
+      final id = _remoteIdOf(roomId);
+      if (id == null) return;
+      // Send the beds as they are now, so quick successive taps end in the right state.
+      final room = state.rooms.where((r) => r.id == id || r.id == roomId).firstOrNull;
+      if (room != null) await CentreInventoryRemote.updateBeds(id, room.beds);
+    });
   }
 
   // Staff additions & edits
   void addStaffMember(StaffMember staff) {
     state = state.copyWith(staffMembers: [...state.staffMembers, staff]);
+    _syncInventory((partnerId) async {
+      final id = await CentreInventoryRemote.insertStaff(partnerId, staff);
+      if (id == null || !mounted) return;
+      _remoteIds[staff.id] = id;
+      state = state.copyWith(
+        staffMembers: [for (final s in state.staffMembers) s.id == staff.id ? s.copyWith(id: id) : s],
+      );
+    });
   }
 
   void removeStaffMember(String staffId) {
     state = state.copyWith(
       staffMembers: state.staffMembers.where((s) => s.id != staffId).toList(),
     );
+    _syncInventory((_) async {
+      final id = _remoteIdOf(staffId);
+      if (id != null) await CentreInventoryRemote.delete('centre_staff', id);
+    });
   }
 
   // Equipment additions & edits
   void addEquipmentItem(EquipmentItem item) {
     state = state.copyWith(equipmentList: [...state.equipmentList, item]);
+    _syncInventory((partnerId) async {
+      final id = await CentreInventoryRemote.insertEquipment(partnerId, item);
+      if (id == null || !mounted) return;
+      _remoteIds[item.id] = id;
+      state = state.copyWith(
+        equipmentList: [for (final e in state.equipmentList) e.id == item.id ? e.copyWith(id: id) : e],
+      );
+    });
   }
 
   void removeEquipmentItem(String itemId) {
     state = state.copyWith(
       equipmentList: state.equipmentList.where((e) => e.id != itemId).toList(),
     );
+    _syncInventory((_) async {
+      final id = _remoteIdOf(itemId);
+      if (id != null) await CentreInventoryRemote.delete('centre_equipment', id);
+    });
   }
 
   // Compliance doc upload simulation

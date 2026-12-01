@@ -34,6 +34,46 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
   );
   AddressTag _selectedTag = AddressTag.home;
 
+  /// The saved address being edited in the inline form (null = adding).
+  UserAddress? _editing;
+
+  void _startEditing(UserAddress addr) {
+    setState(() {
+      _editing = addr;
+      _isAddingNew = true;
+      _houseNoController.text = addr.houseNo.isNotEmpty ? addr.houseNo : addr.addressLine;
+      _landmarkController.text = addr.houseNo.isNotEmpty ? addr.landmark : '';
+      _localityController.text = addr.locality;
+      _selectedTag = addr.tag;
+    });
+  }
+
+  Future<void> _confirmDelete(UserAddress addr) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this address?'),
+        content: Text('${addr.title} · ${addr.fullAddress}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: AppColors.destructive)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (_editing?.id == addr.id) setState(() => _editing = null);
+    final synced = await ref.read(locationViewModelProvider.notifier).deleteAddress(addr);
+    if (!synced) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text("Removed here, but your account couldn't be updated. Try again later.")),
+      );
+    }
+  }
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -311,7 +351,16 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                 // Quick Action 2: Add New Address
                 InkWell(
                   onTap: () {
-                    setState(() => _isAddingNew = !_isAddingNew);
+                    setState(() {
+                      // Opening the form from here always starts a new address.
+                      _isAddingNew = _editing != null || !_isAddingNew;
+                      if (_editing != null) {
+                        _editing = null;
+                        _houseNoController.clear();
+                        _landmarkController.clear();
+                        _selectedTag = AddressTag.home;
+                      }
+                    });
                   },
                   borderRadius: BorderRadius.circular(16),
                   child: Container(
@@ -394,8 +443,8 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Address Details',
+                        Text(
+                          _editing == null ? 'Address Details' : 'Edit ${_editing!.title}',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
@@ -514,22 +563,43 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                                 );
                                 return;
                               }
-                              locationNotifier.addNewAddress(
-                                houseNo: _houseNoController.text.trim(),
-                                landmark: _landmarkController.text.trim(),
-                                locality: _localityController.text.trim(),
-                                tag: _selectedTag,
-                              );
+                              final messenger = ScaffoldMessenger.of(context);
+                              final editing = _editing;
+                              final Future<bool> save = editing == null
+                                  ? locationNotifier.addNewAddress(
+                                      houseNo: _houseNoController.text.trim(),
+                                      landmark: _landmarkController.text.trim(),
+                                      locality: _localityController.text.trim(),
+                                      tag: _selectedTag,
+                                    )
+                                  : locationNotifier.updateAddress(
+                                      editing,
+                                      houseNo: _houseNoController.text.trim(),
+                                      landmark: _landmarkController.text.trim(),
+                                      locality: _localityController.text.trim(),
+                                      tag: _selectedTag,
+                                    );
                               Navigator.of(context).pop();
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
+                              messenger.showSnackBar(
+                                SnackBar(
                                   content: Text(
-                                    '📍 Address saved and selected',
+                                    editing == null ? '📍 Address saved and selected' : '📍 Address updated',
                                   ),
-                                  backgroundColor: Color(0xFF0F766E),
+                                  backgroundColor: const Color(0xFF0F766E),
                                   behavior: SnackBarBehavior.floating,
                                 ),
                               );
+                              save.then((synced) {
+                                if (synced) return;
+                                messenger.showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      "Saved on this phone. We'll add it to your account when you're back online.",
+                                    ),
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                              });
                             },
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.primary,
@@ -540,8 +610,8 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                               ),
                               elevation: 0,
                             ),
-                            child: const Text(
-                              'Save & Select Address',
+                            child: Text(
+                              _editing == null ? 'Save & Select Address' : 'Save Changes',
                               style: TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 13,
@@ -651,6 +721,7 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                                           ),
                                         ),
                                       ),
+                                      if (addr.arrivalTime.isNotEmpty) ...[
                                       const SizedBox(width: 8),
                                       Container(
                                         padding: const EdgeInsets.symmetric(
@@ -672,6 +743,7 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                                           ),
                                         ),
                                       ),
+                                      ],
                                     ],
                                   ),
                                   const SizedBox(height: 3),
@@ -701,6 +773,24 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                                 color: Color(0xFFCBD5E1),
                                 size: 22,
                               ),
+                            SizedBox(
+                              width: 28,
+                              height: 22,
+                              child: PopupMenuButton<String>(
+                                padding: EdgeInsets.zero,
+                                iconSize: 20,
+                                tooltip: 'Address options',
+                                icon: const Icon(Icons.more_vert_rounded, color: Color(0xFF94A3B8)),
+                                onSelected: (action) {
+                                  if (action == 'edit') _startEditing(addr);
+                                  if (action == 'delete') _confirmDelete(addr);
+                                },
+                                itemBuilder: (_) => [
+                                  if (addr.id != 'gps') const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                                  const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
                       ),

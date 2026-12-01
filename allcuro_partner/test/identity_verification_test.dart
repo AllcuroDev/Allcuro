@@ -90,10 +90,24 @@ void main() {
   testWidgets('role select offers nurse, doctor, physiotherapist and care centre', (tester) async {
     await _boot(tester, {});
 
-    expect(find.text("I'm a Nurse"), findsOneWidget);
-    expect(find.text("I'm a Doctor"), findsOneWidget);
-    expect(find.text("I'm a Physiotherapist"), findsOneWidget);
-    expect(find.text('I run a Care Centre'), findsOneWidget);
+    expect(find.text('Nurse'), findsOneWidget);
+    expect(find.text('Doctor'), findsOneWidget);
+    expect(find.text('Physiotherapist'), findsOneWidget);
+    expect(find.text('Care Centre'), findsOneWidget);
+    // All four fit on one screen — nothing to scroll.
+    expect(find.byType(Scrollable), findsNothing);
+  });
+
+  testWidgets('role select fits a small 360 × 640 phone without overflowing', (tester) async {
+    tester.view.physicalSize = const Size(720, 1280);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({'auth.logged_in': true});
+    await tester.pumpWidget(const ProviderScope(child: AllcuroPartnerApp()));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Care Centre'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('after the role, practitioners pick freelance or full-time before KYC', (tester) async {
@@ -101,7 +115,9 @@ void main() {
 
     expect(find.text('How do you want\nto work?'), findsOneWidget);
     expect(find.text('SIGNING UP AS A PHYSIOTHERAPIST'), findsOneWidget);
-    await tester.tap(find.text('Full-time'));
+    expect(find.text('Work Full-Time with ALLCURO'), findsOneWidget);
+    expect(find.text('Earn Per Visit with ALLCURO'), findsOneWidget);
+    await tester.tap(find.text('Work Full-Time with ALLCURO'));
     await tester.pumpAndSettle();
 
     expect(find.text('Upload your registration certificate'), findsOneWidget);

@@ -2866,3 +2866,296 @@ a.place-card:hover {
 .profile-hero > .avatar {
   flex: none;
 }
+
+/* ---------- Saved address rows: edit / remove (components/AddressPicker.tsx) ---------- */
+.addr-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.addr-row .addr-item {
+  flex: 1;
+  min-width: 0;
+}
+.addr-row .addr-item small {
+  overflow-wrap: anywhere;
+}
+.addr-tools {
+  display: flex;
+  gap: 6px;
+  padding-top: 8px;
+}
+.addr-tools .icon-btn {
+  width: 36px;
+  height: 36px;
+  color: var(--muted-fg);
+}
+.addr-tools .icon-btn:hover {
+  color: var(--primary);
+}
+.addr-form-title {
+  display: block;
+  margin-bottom: 10px;
+}
+
+/* ---------- Notification bell (components/NotificationBell.tsx) ---------- */
+.notif {
+  position: relative;
+}
+.notif-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+}
+.notif-btn:hover,
+.notif-btn[aria-expanded='true'] {
+  background: var(--secondary);
+  color: var(--primary);
+}
+.notif-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #b42318;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  border: 2px solid var(--bg);
+}
+.notif-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 120;
+  width: min(380px, calc(100vw - 32px));
+  max-height: min(70vh, 520px);
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.notif-panel:focus {
+  outline: none;
+}
+.notif-panel:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.motion .notif-panel {
+  animation: toast-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.notif-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.notif-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1rem;
+}
+.notif-link {
+  border: 0;
+  background: none;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  color: var(--primary);
+  font-weight: 600;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+.notif-link:hover {
+  background: var(--secondary);
+}
+.notif-close {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted-fg);
+  cursor: pointer;
+}
+.notif-close:hover {
+  background: var(--secondary);
+}
+.notif-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.notif-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: var(--fg);
+  cursor: pointer;
+}
+.notif-item:hover {
+  background: var(--secondary);
+}
+.notif-item.is-unread {
+  background: rgb(221 244 228 / 0.4);
+}
+.notif-item.is-unread:hover {
+  background: var(--primary-soft);
+}
+.notif-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+.notif-item:not(.is-unread) .notif-text {
+  padding-left: 18px;
+}
+.notif-text {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.notif-text strong {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.notif-item:not(.is-unread) .notif-text strong {
+  font-weight: 500;
+}
+.notif-text span {
+  color: var(--muted-fg);
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+.notif-text time {
+  color: var(--muted-fg);
+  font-size: 0.76rem;
+}
+.notif-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 24px 16px;
+  color: var(--muted-fg);
+  font-size: 0.9rem;
+}
+/* Phones: the panel spans the screen under the header (the sticky header is its containing block). */
+@media (max-width: 640px) {
+  .header .header-actions {
+    gap: 8px;
+  }
+  .notif {
+    position: static;
+  }
+  .notif-panel {
+    top: calc(100% + 6px);
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: calc(100dvh - 120px);
+  }
+}
+
+/* ---------- SOS (pages/BookingsPages.tsx) ---------- */
+.sos-actions {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+.sos-actions .btn {
+  justify-content: center;
+}
+.sos-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid #f3c4bf;
+  background: #fef3f2;
+  color: #7a271a;
+}
+.sos-status > svg {
+  flex: none;
+  margin-top: 2px;
+  color: #b42318;
+}
+.sos-status.is-acknowledged {
+  border-color: #f7d7b0;
+  background: var(--warm-soft);
+  color: #7c3a06;
+}
+.sos-status.is-acknowledged > svg {
+  color: #b45309;
+}
+.sos-status.is-resolved {
+  border-color: var(--border);
+  background: var(--secondary);
+  color: var(--fg);
+}
+.sos-status.is-resolved > svg {
+  color: var(--primary);
+}
+.sos-status div {
+  display: grid;
+  gap: 2px;
+}
+.sos-status small {
+  font-size: 0.84rem;
+  opacity: 0.85;
+}
+.sos-status .sos-status-action {
+  justify-self: start;
+  padding: 4px 0;
+  color: inherit;
+  text-decoration: underline;
+}
+.sos-actions .btn {
+  white-space: normal;
+  text-align: center;
+  min-width: 0;
+}
+/* Narrow phones: slimmer header buttons so the care location keeps room beside the bell. */
+@media (max-width: 420px) {
+  .header .header-actions {
+    gap: 6px;
+  }
+  .header .header-actions .header-cta,
+  .header .notif-btn,
+  .header .header-actions .account-btn,
+  .header .header-actions .menu-btn {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+  }
+}

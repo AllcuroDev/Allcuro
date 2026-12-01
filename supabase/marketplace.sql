@@ -36,10 +36,11 @@ create policy "Users can create own profile"
   to authenticated
   with check (auth.uid() = id and role = 'customer');
 
--- SECURITY: schema.sql's sign-up trigger trusted `role` from the sign-up
+-- SECURITY: the first sign-up trigger trusted `role` from the sign-up
 -- metadata, which any client can set — so anyone could sign up as 'admin'.
--- New accounts are customers (or nurse/centre if they ask); admins are only
--- ever made by hand in the SQL editor (see SUPABASE_BACKEND_GUIDE.md).
+-- New accounts are customers (or a partner role if they ask); the partner
+-- sync below keeps it right; admins are only ever made by hand in the SQL
+-- editor (see SUPABASE_BACKEND_GUIDE.md).
 create or replace function public.handle_new_user()
 returns trigger as $$
 declare
@@ -48,7 +49,7 @@ begin
   insert into public.profiles (id, role, full_name, phone, email, avatar_url)
   values (
     new.id,
-    case when requested in ('nurse', 'centre') then requested::user_role else 'customer'::user_role end,
+    case when requested in ('nurse', 'doctor', 'physiotherapist', 'centre') then requested else 'customer' end,
     coalesce(nullif(new.raw_user_meta_data->>'full_name', ''), 'Member'),
     nullif(new.phone, ''),
     new.email,
@@ -60,10 +61,14 @@ end;
 $$ language plpgsql security definer set search_path = public;
 
 -- A user may edit their profile but never their own role or KYC status.
+-- Allowed: admins, the database itself (SQL editor / service role — no user
+-- JWT, so auth.uid() is null; this is how the first admin is created), and
+-- the partner → profile sync below (allcuro.system).
 create or replace function public.profiles_guard()
 returns trigger as $$
 begin
-  if not public.is_admin() then
+  if auth.uid() is not null and not public.is_admin()
+     and coalesce(current_setting('allcuro.system', true), '') <> 'on' then
     new.role := old.role;
     new.kyc_status := old.kyc_status;
   end if;
@@ -177,6 +182,12 @@ begin
   end if;
   new.updated_at := timezone('utc'::text, now());
 
+  -- Database jobs (ratings recomputed from orders) set allcuro.system; the SQL
+  -- editor / service role has no user JWT (auth.uid() is null). Both are trusted.
+  if coalesce(current_setting('allcuro.system', true), '') = 'on' or auth.uid() is null then
+    return new;
+  end if;
+
   if public.is_admin() then
     if tg_op = 'UPDATE' and new.status is distinct from old.status then
       new.reviewed_by := auth.uid();
@@ -254,6 +265,66 @@ $$ language plpgsql security definer set search_path = public;
 drop trigger if exists partners_issue_code on public.partners;
 create trigger partners_issue_code before insert or update of status on public.partners
   for each row execute procedure public.partners_issue_code();
+
+-- Keep the account's profile in step with its partner profile:
+--   profiles.role       → the partner's kind (nurse / doctor / physiotherapist /
+--                         centre); never overwrites 'admin'
+--   profiles.kyc_status → from the approval status
+-- With several partner rows (e.g. nurse + centre) the latest saved one wins.
+create or replace function public.partners_sync_profile()
+returns trigger as $$
+declare
+  was text := coalesce(current_setting('allcuro.system', true), '');
+begin
+  perform set_config('allcuro.system', 'on', true);
+  update public.profiles p set
+    role = case
+      when p.role = 'admin' then 'admin'
+      when new.kind in ('nurse', 'doctor', 'physiotherapist', 'centre') then new.kind
+      else p.role
+    end,
+    kyc_status = (case new.status
+      when 'approved' then 'verified'
+      when 'under_review' then 'under_review'
+      when 'site_visit_scheduled' then 'site_visit_scheduled'
+      when 'rejected' then 'flagged'
+      when 'suspended' then 'flagged'
+      else 'incomplete'
+    end)::kyc_status,
+    updated_at = timezone('utc'::text, now())
+  where p.id = new.user_id;
+  perform set_config('allcuro.system', was, true);
+  return new;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+drop trigger if exists partners_sync_profile on public.partners;
+create trigger partners_sync_profile after insert or update of kind, status on public.partners
+  for each row execute procedure public.partners_sync_profile();
+
+-- Bring existing accounts in line (latest partner row per account). Re-runnable.
+do $$
+begin
+  perform set_config('allcuro.system', 'on', true);
+  update public.profiles p set
+    role = case when p.role = 'admin' then 'admin' else latest.kind end,
+    kyc_status = (case latest.status
+      when 'approved' then 'verified'
+      when 'under_review' then 'under_review'
+      when 'site_visit_scheduled' then 'site_visit_scheduled'
+      when 'rejected' then 'flagged'
+      when 'suspended' then 'flagged'
+      else 'incomplete'
+    end)::kyc_status
+  from (
+    select distinct on (user_id) user_id, kind, status
+    from public.partners
+    where kind in ('nurse', 'doctor', 'physiotherapist', 'centre')
+    order by user_id, updated_at desc
+  ) latest
+  where p.id = latest.user_id;
+  perform set_config('allcuro.system', '', true);
+end $$;
 
 alter table public.partners enable row level security;
 

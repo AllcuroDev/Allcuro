@@ -9,7 +9,7 @@ import { loadGoogleMaps, mapsConfigured, type GoogleMaps, type LatLng } from '..
 export interface MapPin {
   id: string;
   at: LatLng;
-  kind: 'home' | 'partner';
+  kind: 'home' | 'partner' | 'sos';
   title: string;
 }
 
@@ -75,7 +75,21 @@ export const OpsMap: React.FC<Props> = ({ pins, lines = [], onPinClick, classNam
         m =
           p.kind === 'home'
             ? new maps.Marker({ map, label: { text: '🏠', fontSize: '18px' } })
-            : new maps.Marker({
+            : p.kind === 'sos'
+              ? new maps.Marker({
+                  map,
+                  zIndex: 20,
+                  label: { text: 'SOS', color: '#FFFFFF', fontSize: '10px', fontWeight: '800' },
+                  icon: {
+                    path: maps.SymbolPath.CIRCLE,
+                    scale: 16,
+                    fillColor: '#E11D48',
+                    fillOpacity: 1,
+                    strokeColor: '#fff',
+                    strokeWeight: 3,
+                  },
+                })
+              : new maps.Marker({
                 map,
                 zIndex: 10,
                 icon: {

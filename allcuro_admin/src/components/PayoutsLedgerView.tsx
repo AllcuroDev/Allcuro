@@ -14,10 +14,11 @@ import {
 } from '../lib/orders';
 import { EmptyState } from './EmptyState';
 import { OrderDetail } from './orders/OrderDetail';
+import { PartnerPayouts } from './payouts/PartnerPayouts';
 
 // Customer payments collected through Cashfree (public.orders with
-// payment_status paid / refunded). Allcuro commission and partner payouts
-// aren't recorded anywhere yet, so they're stated as such — no made-up splits.
+// payment_status paid / refunded), then partner earnings, commission and
+// payouts (public.partner_earnings / partner_payouts — see PartnerPayouts).
 
 type Row = Pick<
   OrderRecord,
@@ -94,7 +95,7 @@ export const PayoutsLedgerView: React.FC<{ onOpenOrders: () => void }> = ({ onOp
       <div className="view-header-row">
         <div>
           <h1 className="view-title">Payouts Ledger</h1>
-          <p className="view-subtitle">Customer payments collected through Cashfree, refunds, and what still needs a refund.</p>
+          <p className="view-subtitle">Customer payments collected through Cashfree, refunds, partner earnings and payouts.</p>
         </div>
         <div className="catalog-header-actions">
           <button className="btn-sm-outline" onClick={() => void load()}>
@@ -211,14 +212,7 @@ export const PayoutsLedgerView: React.FC<{ onOpenOrders: () => void }> = ({ onOp
       )}
 
       <div className="overview-bookings">
-        <EmptyState
-          icon={Wallet}
-          title="Partner payouts aren’t tracked yet"
-          willShow={['Allcuro commission per booking', 'Each partner’s payout and its settlement status', 'GST settlement export']}
-        >
-          Collections above are real. Commission and partner payout splits aren’t recorded in the database yet, so none are
-          shown. Partner bank accounts are already collected at sign-up — see Partners &amp; Approvals.
-        </EmptyState>
+        <PartnerPayouts onOpenOrder={setOpenId} />
       </div>
 
       {openId && <OrderDetail orderId={openId} onClose={() => setOpenId(null)} />}

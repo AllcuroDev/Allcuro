@@ -8,7 +8,6 @@ import { PR } from '../routes'
 import { Link } from '../../components/Link'
 import { EmptyState, PBody, PCard, PIcon, PPageHead } from '../ui'
 import { usePartnerSession } from '../session'
-import { SOS_LOCATION_NOTE } from './data'
 import { ProgressBar, SosButton } from './parts'
 import { formatDuration, formatTimer, telUrl } from './state'
 import {
@@ -143,12 +142,7 @@ function VisitScreen({ order }: { order: PartnerOrder }) {
         }
         subtitle={order.title}
         aside={
-          <SosButton
-            text="Triggering SOS will dial ALLCURO’s 24x7 clinical support desk."
-            gps={SOS_LOCATION_NOTE}
-            callLabel="Call Allcuro SOS Desk"
-            sentMessage="Calling the ALLCURO SOS desk…"
-          />
+          <SosButton text="Sends an emergency alert for this visit to ALLCURO’s 24x7 clinical desk with your location." orderId={order.id} />
         }
       />
       <PBody>

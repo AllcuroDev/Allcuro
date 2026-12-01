@@ -14,6 +14,7 @@ import '../features/equipment/presentation/equipment_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/medicines/presentation/medicine_cart_screen.dart';
 import '../features/medicines/presentation/medicines_screen.dart';
+import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/nurses/presentation/nurse_detail/nurse_detail_screen.dart';
 import '../features/nurses/presentation/nurses_list/nurses_list_screen.dart';
 import '../features/nurses/presentation/quick_booking/nurse_quick_booking_screen.dart';
@@ -139,6 +140,10 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => CheckoutScreen(
         equipmentId: state.uri.queryParameters['equipment'],
       ),
+    ),
+    GoRoute(
+      path: '/notifications',
+      builder: (context, state) => const NotificationsScreen(),
     ),
     GoRoute(
       path: '/profile',

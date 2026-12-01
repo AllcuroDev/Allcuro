@@ -14,10 +14,12 @@ import {
   type OrderRecord,
 } from '../lib/orders';
 import { OrderBadge, OrderDetail } from './orders/OrderDetail';
+import { countOpenSos } from '../lib/features';
 import type { OrdersQuick } from './orders/OrdersView';
 
 // Real numbers only: partners from public.partners, catalogue counts from
-// services / equipment / medicines, bookings and collections from public.orders.
+// services / equipment / medicines, bookings and collections from public.orders,
+// open SOS from sos_alerts and partner payouts owed from partner_earnings.
 
 type PartnerRow = { kind: PartnerKind; status: PartnerStatus; is_available: boolean; total_beds: number; beds_available: number };
 type Catalog = { live: number; total: number };
@@ -55,15 +57,20 @@ export const OverviewView: React.FC<{ onNavigate: (s: NavSection) => void; onOpe
   const [openId, setOpenId] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Record<'services' | 'equipment' | 'medicines', Catalog> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [ops, setOps] = useState<{ openSos: number; owed: number; owedN: number } | null>(null);
 
   const load = useCallback(async () => {
-    const [p, services, equipment, medicines, o] = await Promise.all([
+    const [p, services, equipment, medicines, o, openSos, owed] = await Promise.all([
       supabase.from('partners').select('kind, status, is_available, total_beds, beds_available'),
       countCatalog('services'),
       countCatalog('equipment'),
       countCatalog('medicines'),
       supabase.from('orders').select(ORDER_COLS).order('created_at', { ascending: false }).limit(ORDER_LIMIT),
+      countOpenSos(),
+      supabase.from('partner_earnings').select('amount').eq('status', 'pending').limit(10000),
     ]);
+    const owedRows = (owed.data as { amount: number }[] | null) ?? [];
+    setOps({ openSos, owed: owedRows.reduce((n, r) => n + Number(r.amount), 0), owedN: owedRows.length });
     setOrdersError(o.error?.message ?? null);
     setOrders((o.data as OrderRow[]) ?? []);
     setError(p.error?.message ?? null);
@@ -160,6 +167,11 @@ export const OverviewView: React.FC<{ onNavigate: (s: NavSection) => void; onOpe
           <span className="payout-metric-label">Paid revenue (all time)</span>
           <div className="payout-metric-val">{oLoading ? '—' : inr(bookings.revenue)}</div>
           <span className="payout-metric-sub">{oLoading ? '—' : `${inr(bookings.revenueMonth)} this month · ${bookings.paidCount} paid`}</span>
+          {ops && ops.owedN > 0 && (
+            <span className="payout-metric-sub">
+              {inr(ops.owed)} owed to partners ({ops.owedN} earning{ops.owedN === 1 ? '' : 's'})
+            </span>
+          )}
         </button>
         <button
           className={`payout-metric-card overview-metric ${bookings.needsAssignment > 0 ? 'is-attention' : ''}`}
@@ -171,11 +183,15 @@ export const OverviewView: React.FC<{ onNavigate: (s: NavSection) => void; onOpe
             {bookings.needsAssignment > 0 ? 'Assign now' : 'All assigned'} <ChevronRight size={13} />
           </span>
         </button>
-        <button className="payout-metric-card overview-metric" onClick={() => onNavigate('live_ops')}>
+        <button
+          className={`payout-metric-card overview-metric ${ops?.openSos ? 'is-attention' : ''}`}
+          onClick={() => onNavigate('live_ops')}
+        >
           <span className="payout-metric-label">Active visits</span>
           <div className="payout-metric-val">{on(bookings.active)}</div>
           <span className="payout-metric-sub">
-            {on(bookings.inProgress)} in progress <ChevronRight size={13} />
+            {on(bookings.inProgress)} in progress
+            {ops?.openSos ? ` · ${ops.openSos} open SOS` : ''} <ChevronRight size={13} />
           </span>
         </button>
       </div>

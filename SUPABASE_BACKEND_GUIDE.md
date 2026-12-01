@@ -7,13 +7,14 @@ This guide details how Supabase powers **Auth**, **PostgreSQL Database**, **Row-
 ## 1. Quick Setup in Supabase Dashboard
 
 1. Create a new project at [supabase.com](https://supabase.com).
-2. Go to **SQL Editor** $\rightarrow$ Click **New Query** $\rightarrow$ Paste the entire contents of [`supabase/schema.sql`](file:///Users/abhishek/Desktop/allcuro_total/supabase/schema.sql) $\rightarrow$ Click **Run**.
+2. Go to **SQL Editor** → **New Query**, paste [`supabase/schema.sql`](supabase/schema.sql) → **Run**. Then run the rest in this order (each is safe to re-run): `services.sql` → `marketplace.sql` → `coupons.sql` → `orders.sql` → `features.sql`.
+   **Upgrading a project that ran the first `schema.sql`?** Run [`supabase/migrations/2026-12-01_roles_and_cleanup.sql`](supabase/migrations/2026-12-01_roles_and_cleanup.sql) once, then re-run `marketplace.sql` → `coupons.sql` → `orders.sql` → `features.sql`. It switches `profiles.role` to the new roles and removes the unused first-draft tables (`nurses`, `home_care_centres`, `bookings`, `kyc_documents`, `compliance_alerts`, `payout_splits`) — any of them that still hold rows are kept as `legacy_<name>` instead.
 3. Go to **Project Settings** $\rightarrow$ **API** to retrieve:
    - `Project URL`
    - `anon public key`
    - `service_role secret` (for backend/admin operations)
-4. Run [`supabase/services.sql`](supabase/services.sql) the same way. It creates the public services catalog (`service_categories`, `services`) and seeds all 48 services across 7 categories. Anyone can read active rows without logging in; only admins can edit. Re-running it re-applies the seed.
-5. Run [`supabase/marketplace.sql`](supabase/marketplace.sql). It adds partner profiles and approval (`partners`, `partner_offerings`), the public views customers read (`partners_public`, `partner_offerings_public`), equipment/medicines/FAQs/site settings, discounts, and storage policies for partner photos. Safe to re-run. **It also fixes a security hole in `schema.sql`:** the old sign-up trigger let anyone register as `admin` by putting `role: 'admin'` in their sign-up metadata.
+4. Run [`supabase/services.sql`](supabase/services.sql) the same way. It creates the public services catalog (`service_categories`, `services`) and seeds all 48 services across 7 categories. Anyone can read active rows without logging in; only admins can edit. Re-running it only adds services that are missing — admin edits are never overwritten.
+5. [`supabase/marketplace.sql`](supabase/marketplace.sql) adds partner profiles and approval (`partners`, `partner_offerings`), the public views customers read (`partners_public`, `partner_offerings_public`), equipment/medicines/FAQs/site settings, discounts, storage policies for partner photos, and keeps each account's `profiles.role` / `kyc_status` in step with its partner profile. [`supabase/coupons.sql`](supabase/coupons.sql) adds coupons; [`supabase/orders.sql`](supabase/orders.sql) adds every booking and order (Cashfree payment, assignment, live GPS, OTP, visit report, ratings) — see [`supabase/BOOKING_FLOW.md`](supabase/BOOKING_FLOW.md).
 6. **Turn on phone sign-in.** Authentication → Sign In / Providers → **Phone** → enable, then connect an SMS provider (Twilio, MessageBird, Vonage or Textlocal). Customers and partners both sign in with an SMS code; nothing works until this is on. For testing without sending SMS, add numbers under **Test phone numbers & OTPs** on the same page.
 
 ### How a partner goes live
@@ -30,24 +31,49 @@ This guide details how Supabase powers **Auth**, **PostgreSQL Database**, **Row-
 | Equipment | `equipment` | /equipment |
 | Medicines | `medicines` | /medicines |
 | Site Content & FAQs | `site_settings`, `faqs` | Phone/WhatsApp/email, home headline, FAQ |
+| Coupons & Discounts | `coupons`, `coupon_redemptions` | Checkout |
+| Bookings & Orders, Live Shifts, Payouts | `orders`, `order_events`, `partner_locations` | Customer bookings, partner visits |
+
+### Where each feature's data lives
+| Feature | Stored in |
+|---|---|
+| Accounts & roles | `profiles` (`role`, `kyc_status`) |
+| Partner sign-up, KYC (registration, Aadhaar last 4), documents, bank, skills, freelance / full-time (`employment_type`, `details.engagement`), freelance dates & times (`details.availability`), "Taking visits" (`is_available`) | `partners` (+ `details` jsonb); files in the `kyc-documents` bucket |
+| Care centre rooms & beds, care staff, rental equipment | `centre_rooms`, `centre_staff`, `centre_equipment` (bed totals on `partners` update themselves) |
+| Customer saved addresses | `customer_addresses` |
+| Partner earnings (after commission) & bank payouts | `partner_earnings` (created when an order completes), `partner_payouts` (admin); commission in `site_settings.payouts` or `partners.commission_percent` |
+| SOS alerts | `sos_alerts` (raise_sos / admin_update_sos) |
+| In-app notifications | `notifications` (written by triggers on orders, approvals, payouts, SOS) |
+| Services & rates a partner offers (admin prices) | `partner_offerings` |
+| Bookings & orders of all four types, Cashfree payment, coupon use | `orders`, `coupon_redemptions` |
+| Assignment, trip, OTP, visit timer, vital-signs report, rating | `orders` (+ `order_otps`, `order_events`); live GPS in `partner_locations` |
+| Partner rating shown to customers | `partners.rating` / `review_count`, recomputed from `orders.rating` |
+| Prescriptions for Rx medicines | `prescriptions` bucket (path on `orders.item`) |
+| Catalog & site copy | `service_categories`, `services`, `equipment`, `medicines`, `faqs`, `site_settings` |
+
+Push notifications (FCM/APNs) are not set up yet — notifications are in-app (realtime) only.
 
 ---
 
 ## 2. User Roles & Permission Matrix
 
-| Role | Permissions | Auth Claims / Metadata |
+`profiles.role` says what an account is. Access is decided by row-level security on each table (own rows, assigned visits, or `is_admin()`), never by these labels — except `admin`.
+
+| `profiles.role` | Who | How it is set |
 |---|---|---|
-| **`customer`** | Can search verified nurses, centres & equipment; book shifts & stays; view own bookings & invoice history; manage emergency family SOS contact. | `raw_user_meta_data: { "role": "customer" }` |
-| **`nurse`** | Can manage availability, view assigned patient shifts, GPS check-in/out, upload qualification/police clearances into private vault, and track payout ledger. | `raw_user_meta_data: { "role": "nurse" }` |
-| **`centre`** | Can manage bed & room inventory, accept elder placement requests, upload CEA/Fire NOC certificates, and track Razorpay split payouts. | `raw_user_meta_data: { "role": "centre" }` |
-| **`admin`** | Full access across all tables, KYC verification queue approval/rejection, live SOS alert dispatch, and compliance tracking. | `raw_user_meta_data: { "role": "admin" }` |
+| **`customer`** | Books visits, stays, rentals and medicines; sees own orders, OTP, live tracking, visit reports; rates completed bookings. | Every new sign-up. |
+| **`nurse`**, **`doctor`**, **`physiotherapist`** | Partner apps / portal: KYC, profile, freelance dates or full-time roster, assigned visits (trip, GPS, OTP start, visit report, completion). | Automatically from the account's partner profile (`partners.kind`). |
+| **`centre`** | Care centre: listing, rooms & beds, compliance, admissions. | Automatically from the partner profile. |
+| **`admin`** | Everything: partner approval & pricing, catalog, coupons, orders, assignment, live map, reports, refunds. | By hand in the SQL editor only (see *Creating an admin*). Sign-up metadata can never make an admin. |
+
+A partner can still book care as a customer with the same account. `profiles.kyc_status` mirrors the partner's approval: `approved` → `verified`, `under_review`, `site_visit_scheduled`, `rejected`/`suspended` → `flagged`, otherwise `incomplete`.
 
 ---
 
 ## 3. Storage Buckets
 
 1. **`kyc-documents` (Private)**
-   - Uploads for Aadhaar, Nursing Council Registrations, Fire Safety NOC, Biomedical Waste PCB certificates.
+   - Partner uploads: Aadhaar photos, nursing council / physiotherapy registration certificates, degree & HPR, medical fitness, centre licences (each partner writes only to their own `<user id>/` folder).
    - Access via time-limited Supabase signed URLs (`createSignedUrl`).
 2. **`avatars` (Public)**
    - Profile photos for patients, nurses, and care centre managers.
@@ -55,6 +81,8 @@ This guide details how Supabase powers **Auth**, **PostgreSQL Database**, **Row-
    - 360 tour images, room photos, and amenities for care facilities.
 4. **`equipment-images` (Public)**
    - Oxygen concentrators, hospital beds, wheelchairs, and ICU monitoring equipment catalog photos.
+5. **`service-images` (Public)** — artwork for services and categories (admins upload).
+6. **`prescriptions` (Private)** — customers upload Rx prescriptions into their own `<user id>/` folder at checkout; admins read all.
 
 ---
 

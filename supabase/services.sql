@@ -2,7 +2,8 @@
 -- ALLCURO — PUBLIC SERVICES CATALOG
 -- Service categories + services, readable by anyone (no login) and editable by
 -- admins only. Run after schema.sql (uses public.is_admin()). Safe to re-run:
--- the seed upserts by id.
+-- the seed only ADDS categories / services that are missing — anything that
+-- already exists (and every edit made in the admin panel) is left untouched.
 -- ==============================================================================
 
 do $$
@@ -160,9 +161,7 @@ insert into public.service_categories (id, slug, label, blurb, href, icon, art, 
   ('Care Centres', 'care-centres', 'Care Centres', 'Verified assisted living, hospice & recovery facilities', '/centres', 'care_centre', 'care_centre', '#0369A1', '#E6F3FB', 6),
   ('Caregivers', 'caregiver', 'Caregivers', 'Compassionate bedside care, feeding & daily mobility', null, 'caregiver', 'caregiver', '#C2410C', '#FFEFE6', 7),
   ('Hospital Companion', 'hospital-companion', 'Hospital Companion', 'Non-clinical support during a hospital visit', null, 'companionship', 'companionship', '#0F766E', '#E3F5F2', 8)
-on conflict (id) do update set
-  slug = excluded.slug, label = excluded.label, blurb = excluded.blurb, href = excluded.href, icon = excluded.icon,
-  art = excluded.art, ink = excluded.ink, wash = excluded.wash, sort_order = excluded.sort_order;
+on conflict (id) do nothing;
 
 insert into public.services (id, name, category_id, extra_category_ids, subcategory, description, includes, not_included, duration, professional, price, price_from, notes, badge, icon, sort_order) values
   ('assisted-bathing', 'Assisted Bathing', 'Elder Care', array['Caregivers'], 'Personal Care', 'Safe, respectful help with bathing and getting ready.', 'Bath/shower help; drying; dressing; basic grooming.', 'Medical wound care or medication.', '30–45 min', 'Caregiver', '₹499', 499, 'Products extra', '', 'bath', 1),
@@ -216,17 +215,9 @@ insert into public.services (id, name, category_id, extra_category_ids, subcateg
   ('hospital-visit-companion', 'Hospital Visit Companion', 'Hospital Companion', array['Elder Care'], 'Hospital Visit', 'Non-clinical support during a hospital visit, including wayfinding, waiting support, belongings and family updates with consent.', 'Meet at home or hospital entrance; wayfinding to OPD, labs, scans & pharmacy; waiting-room support and queue help; minding belongings & documents; family updates with consent.', 'Medical care, medication, clinical decisions, signing consent forms or transport fare.', 'Up to 4 hr', 'Hospital Companion', '₹999', 999, 'Extra time ₹199/hr', 'Popular', 'companionship', 49),
   ('full-day-hospital-companion', 'Full-Day Hospital Companion', 'Hospital Companion', array['Elder Care'], 'Hospital Visit', 'A companion stays with the patient through a long hospital day — day-care procedures, dialysis or multiple tests.', 'Everything in a hospital visit; meal & refreshment reminders; help between departments; collecting reports; family updates with consent.', 'Medical care, medication, clinical decisions or overnight stay.', 'Up to 8 hr', 'Hospital Companion', '₹1,699', 1699, 'Extra time ₹199/hr', '', 'caregiver', 50),
   ('admission-discharge-companion', 'Admission & Discharge Support', 'Hospital Companion', array['Elder Care'], 'Admission & Discharge', 'Non-clinical help through hospital admission or discharge paperwork and waiting.', 'Queue & desk support; carrying belongings; collecting discharge summary, bills & reports; settling the patient in; family updates with consent.', 'Paying bills on your behalf, insurance decisions, medical care or transport fare.', '3–5 hr', 'Hospital Companion', '₹1,299', 1299, '', 'Value', 'clipboard', 51)
-on conflict (id) do update set
-  name = excluded.name, category_id = excluded.category_id, extra_category_ids = excluded.extra_category_ids,
-  subcategory = excluded.subcategory, description = excluded.description, includes = excluded.includes,
-  not_included = excluded.not_included, duration = excluded.duration, professional = excluded.professional,
-  price = excluded.price, price_from = excluded.price_from, notes = excluded.notes, badge = excluded.badge,
-  icon = excluded.icon, sort_order = excluded.sort_order;
+on conflict (id) do nothing;
 
--- Retired from the catalog (Oct 2026): Tests at Home and Diet & Wellness.
-delete from public.services
-where id in ('ecg-at-home', 'blood-sample-collection', 'dietitian-consultation', 'lactation-consultation');
-update public.services
-set extra_category_ids = array_remove(array_remove(extra_category_ids, 'Diagnostics'), 'Wellness')
-where extra_category_ids && array['Diagnostics', 'Wellness'];
-delete from public.service_categories where id in ('Diagnostics', 'Wellness');
+-- The Oct 2026 clean-up (removing Tests at Home and Diet & Wellness) has
+-- already run on the live project, and those services aren't in the seed
+-- above, so nothing is deleted here — re-running never removes a service or
+-- category the admin has (re-)created.

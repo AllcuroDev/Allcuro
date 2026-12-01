@@ -1,5 +1,18 @@
-import { delay, persistedStore, type Store } from '../../lib/store'
-import { partnerSession, saveSignup, setCentreStatus, uploadedDocs, usePartnerSession, type PartnerSession } from '../session'
+import { delay, persistedStore } from '../../lib/store'
+import { saveSignup, setCentreStatus, uploadedDocs, usePartnerSession, type PartnerSession } from '../session'
+import {
+  deleteEquipment,
+  deleteRoom,
+  deleteStaff,
+  insertEquipment,
+  insertRoom,
+  insertStaff,
+  inventoryStore,
+  newRowId,
+  patchEquipment,
+  patchRoom,
+  patchStaff,
+} from './inventory'
 import {
   REQUIRED_COMPLIANCE_DOCS,
   STAFF_QUALIFICATION,
@@ -15,11 +28,11 @@ import {
 // PartnerOnboardingNotifier (rooms, staff, equipment, compliance docs).
 //
 // Nothing is seeded. Rooms, staff and equipment are what the centre adds; they
-// live in the partner row's details (via the sign-up bag), and the bed totals
-// go to partners.total_beds / beds_available. There is no placements backend
-// yet, so requests start empty.
+// live in public.centre_rooms / centre_staff / centre_equipment (./inventory.ts),
+// and the database keeps partners.total_beds / beds_available in step with the
+// rooms. There is no placements backend yet, so requests start empty.
 
-const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+export { CentreInventorySync } from './inventory'
 
 // Caches from the old demo build held seeded families, rooms and staff.
 if (typeof localStorage !== 'undefined') {
@@ -32,21 +45,7 @@ if (typeof localStorage !== 'undefined') {
   }
 }
 
-const NONE: never[] = []
-const listIn = <T>(signup: Record<string, unknown>, key: string): T[] => {
-  const v = signup[key]
-  return Array.isArray(v) ? (v as T[]) : NONE
-}
-
-/** A list kept in the sign-up bag (so it reaches public.partners.details). */
-function signupList<T>(key: string): Store<T[]> {
-  const get = () => listIn<T>(partnerSession.get().signup, key)
-  return {
-    get,
-    set: (next) => saveSignup({ [key]: typeof next === 'function' ? next(get()) : next }),
-    use: () => listIn<T>(partnerSession.use().signup, key),
-  }
-}
+const useInventory = () => inventoryStore.use()
 
 // ---------------------------------------------------------------- placement requests
 
@@ -90,8 +89,7 @@ export async function waitlistRequest(id: string) {
 
 // ---------------------------------------------------------------- rooms & beds
 
-export const roomsStore = signupList<Room>('rooms')
-export const useRooms = () => roomsStore.use()
+export const useRooms = () => useInventory().rooms
 
 export interface RoomDraft {
   ward: string
@@ -102,7 +100,7 @@ export interface RoomDraft {
 }
 
 export function addRoom(d: RoomDraft): Room {
-  const id = newId('r')
+  const id = newRowId()
   const title = d.title.trim()
   const room: Room = {
     id,
@@ -116,33 +114,26 @@ export function addRoom(d: RoomDraft): Room {
       occupied: false,
     })),
   }
-  roomsStore.set((rooms) => [...rooms, room])
+  insertRoom(room)
   return room
 }
 
 /** Edit keeps existing beds (and their occupancy); extra beds are added or trailing ones removed. */
 export function updateRoom(id: string, d: RoomDraft) {
   const title = d.title.trim()
-  roomsStore.set((rooms) =>
-    rooms.map((r) => {
-      if (r.id !== id) return r
-      const beds = r.beds.slice(0, d.bedCount)
-      for (let i = beds.length; i < d.bedCount; i++) {
-        beds.push({ id: `b-${id}-${Date.now().toString(36)}-${i + 1}`, label: `Bed ${title}-${String.fromCharCode(65 + i)}`, occupied: false })
-      }
-      return { ...r, ward: d.ward, roomNumber: title, rate: d.rate, amenities: d.amenities, beds }
-    }),
-  )
+  patchRoom(id, (r) => {
+    const beds = r.beds.slice(0, d.bedCount)
+    for (let i = beds.length; i < d.bedCount; i++) {
+      beds.push({ id: `b-${id}-${Date.now().toString(36)}-${i + 1}`, label: `Bed ${title}-${String.fromCharCode(65 + i)}`, occupied: false })
+    }
+    return { ...r, ward: d.ward, roomNumber: title, rate: d.rate, amenities: d.amenities, beds }
+  })
 }
 
-export const removeRoom = (id: string) => roomsStore.set((rooms) => rooms.filter((r) => r.id !== id))
+export const removeRoom = (id: string) => deleteRoom(id)
 
 export const toggleBed = (roomId: string, bedId: string) =>
-  roomsStore.set((rooms) =>
-    rooms.map((r) =>
-      r.id !== roomId ? r : { ...r, beds: r.beds.map((b) => (b.id === bedId ? { ...b, occupied: !b.occupied } : b)) },
-    ),
-  )
+  patchRoom(roomId, (r) => ({ ...r, beds: r.beds.map((b) => (b.id === bedId ? { ...b, occupied: !b.occupied } : b)) }))
 
 export function bedCounts(rooms: Room[]) {
   const total = rooms.reduce((n, r) => n + r.beds.length, 0)
@@ -158,8 +149,7 @@ export function groupByWard(rooms: Room[]): [string, Room[]][] {
 
 // ---------------------------------------------------------------- staff
 
-export const staffStore = signupList<StaffMember>('staff')
-export const useStaff = () => staffStore.use()
+export const useStaff = () => useInventory().staff
 
 export interface StaffDraft {
   name: string
@@ -179,36 +169,32 @@ const staffFields = (d: StaffDraft) => ({
 })
 
 export function addStaff(d: StaffDraft): StaffMember {
-  const member: StaffMember = { id: newId('s'), ...staffFields(d), isCertified: false, certificateExpiring: false }
-  staffStore.set((list) => [...list, member])
+  const member: StaffMember = { id: newRowId(), ...staffFields(d), isCertified: false, certificateExpiring: false }
+  insertStaff(member)
   return member
 }
 
-export const updateStaff = (id: string, d: StaffDraft) =>
-  staffStore.set((list) => list.map((m) => (m.id === id ? { ...m, ...staffFields(d) } : m)))
+export const updateStaff = (id: string, d: StaffDraft) => patchStaff(id, (m) => ({ ...m, ...staffFields(d) }))
 
-export const removeStaff = (id: string) => staffStore.set((list) => list.filter((m) => m.id !== id))
+export const removeStaff = (id: string) => deleteStaff(id)
 
 // ---------------------------------------------------------------- equipment
 
-export const equipmentStore = signupList<EquipmentItem>('equipment')
-export const useEquipment = () => equipmentStore.use()
+export const useEquipment = () => useInventory().equipment
 
 export type EquipmentDraft = Omit<EquipmentItem, 'id' | 'isAvailable'>
 
 export function addEquipment(d: EquipmentDraft): EquipmentItem {
-  const item: EquipmentItem = { id: newId('eq'), ...d, isAvailable: true }
-  equipmentStore.set((list) => [...list, item])
+  const item: EquipmentItem = { id: newRowId(), ...d, isAvailable: true }
+  insertEquipment(item)
   return item
 }
 
-export const updateEquipment = (id: string, d: EquipmentDraft) =>
-  equipmentStore.set((list) => list.map((e) => (e.id === id ? { ...e, ...d } : e)))
+export const updateEquipment = (id: string, d: EquipmentDraft) => patchEquipment(id, (e) => ({ ...e, ...d }))
 
-export const removeEquipment = (id: string) => equipmentStore.set((list) => list.filter((e) => e.id !== id))
+export const removeEquipment = (id: string) => deleteEquipment(id)
 
-export const toggleEquipmentAvailable = (id: string) =>
-  equipmentStore.set((list) => list.map((e) => (e.id === id ? { ...e, isAvailable: !e.isAvailable } : e)))
+export const toggleEquipmentAvailable = (id: string) => patchEquipment(id, (e) => ({ ...e, isAvailable: !e.isAvailable }))
 
 // ---------------------------------------------------------------- compliance
 

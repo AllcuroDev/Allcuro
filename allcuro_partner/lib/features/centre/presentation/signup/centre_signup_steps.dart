@@ -487,7 +487,7 @@ class _SettlementDetailsStepState extends ConsumerState<SettlementDetailsStep> {
       children: [
         const WizardStepHeader(
           title: 'Settlement details',
-          subtitle: 'Payouts settle to this account via a Razorpay Route sub-account.',
+          subtitle: 'ALLCURO settles your payouts to this account.',
         ),
         WizardTextField(
           controller: _holder,

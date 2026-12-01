@@ -15,16 +15,17 @@ import {
 } from '../components/Icons'
 import { Link } from '../components/Link'
 import { TrackingMap } from '../components/TrackingMap'
-import { Bill, Modal, PageHead, PageLoading, PartnerPhoto, Rating, StepList, type Step } from '../components/ui'
+import { Bill, Modal, PageHead, PageLoading, PartnerPhoto, Rating, Spinner, StepList, TextArea, type Step } from '../components/ui'
 import { centreFormalities } from '../data/booking'
 import { site } from '../data/site'
 import { verifyCheckout } from '../lib/cashfree'
-import { inr, useNow } from '../lib/format'
+import { inr, timeAgo, useNow } from '../lib/format'
 import { distanceMeters, geocode, mapsConfigured, type LatLng } from '../lib/googleMaps'
 import { toast } from '../lib/toast'
 import { CONDITIONS, formatReading, VITAL_INTERVALS, VITAL_PARAMS, type VisitReport } from '../partner/nurse/visitReport'
 import { navigate, useQuery } from '../router'
 import { useAuth } from '../state/auth'
+import { raiseSos, sosAvailable, sosStatusText, useSosAlert, type SosAlert } from '../state/sos'
 import {
   bookingsAvailable,
   isActive,
@@ -309,6 +310,7 @@ function VisitTracker({ order: o }: { order: Order }) {
   const fix = usePartnerLocation(o.id, tracking)
   const home = useDestination(o, tracking)
   const [sos, setSos] = useState(false)
+  const sosAlert = useSosAlert(o.id)
   const [rating, setRating] = useState(false)
   const pro = professionalLabel(o)
   const name = partner?.display_name ?? ''
@@ -356,6 +358,7 @@ function VisitTracker({ order: o }: { order: Order }) {
 
       <div className="stack">
         <StoppedNote order={o} />
+        {sosAlert && <SosStatusNote alert={sosAlert} onOpen={() => setSos(true)} />}
 
         {o.status === 'paid' && (
           <p className="arrived-note" role="status">
@@ -459,7 +462,7 @@ function VisitTracker({ order: o }: { order: Order }) {
         </Link>
       </div>
 
-      {sos && <SosDialog onClose={() => setSos(false)} />}
+      {sos && <SosDialog order={o} alert={sosAlert} onClose={() => setSos(false)} />}
       {rating && <RatingDialog order={o} partnerName={name} onClose={() => setRating(false)} />}
     </div>
   )
@@ -924,23 +927,114 @@ function PaymentCard({ order: o }: { order: Order }) {
   )
 }
 
-function SosDialog({ onClose }: { onClose: () => void }) {
+const sosStatusTone = (a: SosAlert) => (a.status === 'open' ? '' : `is-${a.status}`)
+
+/** The customer's SOS for this visit and where the care desk is with it (updates live). */
+function SosStatusNote({ alert: a, onOpen }: { alert: SosAlert; onOpen?: () => void }) {
+  const now = useNow(30_000)
+  const at = a.resolved_at ?? a.acknowledged_at ?? a.created_at
   return (
-    <Modal onClose={onClose} labelledBy="sos-title">
+    <div className={`sos-status ${sosStatusTone(a)}`} role="status" aria-live="polite">
+      {a.status === 'resolved' ? <CheckIcon /> : <AlertIcon size={18} />}
+      <div>
+        <strong>SOS · {sosStatusText[a.status]}</strong>
+        <small>
+          {a.status === 'resolved' && a.resolution_note
+            ? a.resolution_note
+            : a.status === 'acknowledged'
+              ? 'A supervisor has seen your alert and is responding. Keep your phone close.'
+              : a.status === 'open'
+                ? 'A supervisor will call you shortly. In a life-threatening emergency, call 112.'
+                : 'This alert is closed.'}{' '}
+          · {timeAgo(at, now)}
+        </small>
+        {onOpen && a.status !== 'resolved' && (
+          <button type="button" className="notif-link sos-status-action" onClick={onOpen}>
+            Call for help
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function SosDialog({ order, alert: existing, onClose }: { order: Order; alert: SosAlert | null; onClose: () => void }) {
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [sent, setSent] = useState<{ located: boolean } | null>(null)
+  // An alert still being handled is shown instead of raising another one.
+  const active = existing && existing.status !== 'resolved' ? existing : null
+  const showAlert = sent || active ? existing : null
+
+  const send = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const { located } = await raiseSos(order.id, note)
+      setSent({ located })
+      toast('🚨 SOS sent to the ALLCURO care desk')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'We couldn’t send the alert. Please call the care desk.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal onClose={onClose} labelledBy="sos-title" dismissable={!busy}>
       <h2 id="sos-title" className="login-title sos-title">
-        <AlertIcon size={22} /> Customer SOS Helpdesk
+        <AlertIcon size={22} /> {sent || active ? 'SOS alert sent' : 'Emergency help'}
       </h2>
-      <p className="login-sub">
-        Connects you directly with the ALLCURO 24×7 clinical supervisor for immediate help. In a life-threatening
-        emergency, call 112 first.
-      </p>
-      <div className="row-actions">
-        <button type="button" className="btn btn-outline" onClick={onClose}>
-          Cancel
-        </button>
-        <a className="btn btn-danger" href={site.phoneHref} onClick={onClose}>
-          <PhoneIcon size={18} /> Call SOS Helpline
+
+      {sent || active ? (
+        <>
+          <p className="login-sub">
+            The ALLCURO 24×7 clinical supervisor has your alert for {order.code}
+            {sent?.located ? ' with your current location' : ''} and will call you right away.
+          </p>
+          {showAlert && <SosStatusNote alert={showAlert} />}
+        </>
+      ) : (
+        <>
+          <p className="login-sub">
+            Alert the ALLCURO 24×7 clinical supervisor about this visit — we’ll share your location if you’ve allowed
+            it. In a life-threatening emergency, call 112 first.
+          </p>
+          {sosAvailable && (
+            <TextArea
+              label="What’s happening? (optional)"
+              placeholder="e.g. Patient is breathless"
+              value={note}
+              maxLength={500}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          )}
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+        </>
+      )}
+
+      <div className="sos-actions">
+        {sosAvailable && !sent && !active && (
+          <button type="button" className="btn btn-danger btn-lg" onClick={() => void send()} disabled={busy}>
+            {busy ? <Spinner /> : <AlertIcon size={18} />} {busy ? 'Sending alert…' : 'Send SOS alert'}
+          </button>
+        )}
+        <a className="btn btn-danger btn-lg" href="tel:112">
+          <PhoneIcon size={18} /> Call 112 (Emergency)
         </a>
+        <a className="btn btn-outline btn-lg" href={site.phoneHref}>
+          <PhoneIcon size={18} /> Call ALLCURO care desk ({site.phoneDisplay})
+        </a>
+        {(sent || active) && (
+          <button type="button" className="btn btn-outline" onClick={onClose}>
+            Close
+          </button>
+        )}
       </div>
     </Modal>
   )

@@ -13,8 +13,10 @@ import '../../../core/ui/partner_avatar.dart';
 import '../../../core/ui/surface.dart';
 import '../../../core/ui/tappable.dart';
 import '../../../core/utils/currency.dart';
+import '../../../core/utils/phone_call.dart';
 import '../data/models/order.dart';
 import '../data/orders_source.dart';
+import '../data/sos_source.dart';
 import 'order_widgets.dart';
 import 'orders_providers.dart';
 import 'visit_map.dart';
@@ -75,9 +77,11 @@ class _OrderView extends ConsumerWidget {
     final o = order;
     final partner = o.partnerId == null ? null : ref.watch(partnerInfoProvider(o.partnerId!)).valueOrNull;
     final partnerName = partner?.name.isNotEmpty == true ? partner!.name : 'Your ${o.professional}';
+    final sos = o.isVisit ? ref.watch(orderSosProvider(o.id)).valueOrNull : null;
 
     final sections = o.isVisit
         ? <Widget>[
+            if (sos != null) _SosStatusCard(alert: sos),
             _StatusBanner(order: o, partnerName: partner?.name),
             if (o.showsOtp) _OtpCard(order: o),
             if (o.isTrackable && o.status != OrderStatus.inProgress) VisitMap(order: o, partnerName: partnerName),
@@ -104,7 +108,7 @@ class _OrderView extends ConsumerWidget {
           title: o.code,
           subtitle: o.title,
           pill: OrderStatusPill(order: o, partnerName: partner?.name),
-          onSos: o.isVisit && !o.isClosed ? () => _showSos(context, ref) : null,
+          onSos: o.isVisit && !o.isClosed ? () => _SosSheet.show(context, o) : null,
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
@@ -127,34 +131,230 @@ class _OrderView extends ConsumerWidget {
       ],
     );
   }
+}
 
-  void _showSos(BuildContext context, WidgetRef ref) {
-    final careDesk = ref.read(careDeskPhoneProvider);
-    showDialog<void>(
+/// Emergency sheet: send an SOS to the ALLCURO care team (with the phone's
+/// location when permission is already granted), or call 112 / the care desk.
+class _SosSheet extends ConsumerStatefulWidget {
+  final Order order;
+
+  const _SosSheet({required this.order});
+
+  static Future<void> show(BuildContext context, Order order) {
+    return showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.xxl)),
-        title: const Row(
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _SosSheet(order: order),
+    );
+  }
+
+  @override
+  ConsumerState<_SosSheet> createState() => _SosSheetState();
+}
+
+class _SosSheetState extends ConsumerState<_SosSheet> {
+  final _note = TextEditingController();
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    setState(() => _sending = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final pos = await SosSource.quickPosition();
+      await ref.read(sosSourceProvider).raise(widget.order.id, lat: pos?.lat, lng: pos?.lng, note: _note.text.trim());
+      ref.invalidate(orderSosProvider(widget.order.id));
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('SOS sent. The ALLCURO care team has been alerted and will call you.'),
+          backgroundColor: AppColors.destructive,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _sending = false);
+      final msg = e is PostgrestException ? e.message : (e is StateError ? e.message : 'Could not send the SOS.');
+      messenger.showSnackBar(SnackBar(content: Text('$msg Please call 112 or the care desk.')));
+    }
+  }
+
+  Future<void> _call(String number) async {
+    final ok = await callNumber(number);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open the dialer. Call $number.')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final careDesk = ref.watch(careDeskPhoneProvider);
+    final canSend = ref.watch(sosSourceProvider).isAvailable;
+    return Container(
+      padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      decoration: const BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xxl)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(Icons.warning_amber_rounded, color: AppColors.destructive, size: 24),
-            SizedBox(width: 8),
-            Flexible(
-              child: Text('Customer SOS Helpdesk', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.destructive)),
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(AppRadius.pill)),
+              ),
             ),
+            const Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, color: AppColors.destructive, size: 24),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Need urgent help?',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.destructive),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              canSend
+                  ? 'Send an SOS to the ALLCURO care team for ${widget.order.code}. We share your location if you have allowed it. In a medical emergency, call 112 too.'
+                  : 'In a medical emergency, call 112. You can also reach the ALLCURO care desk.',
+              style: const TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.mutedForeground),
+            ),
+            if (canSend) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _note,
+                enabled: !_sending,
+                maxLength: 300,
+                maxLines: 2,
+                minLines: 1,
+                decoration: InputDecoration(
+                  hintText: 'What is happening? (optional)',
+                  counterText: '',
+                  isDense: true,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppRadius.sm)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: _sending ? null : _send,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.destructive,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
+                ),
+                icon: _sending
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.emergency, size: 18),
+                label: Text(_sending ? 'Sending SOS…' : 'Send SOS alert', style: const TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ],
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _call('112'),
+                    icon: const Icon(Icons.call, size: 18, color: AppColors.destructive),
+                    label: const Text('Call 112', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.destructive)),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: AppColors.destructive),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
+                    ),
+                  ),
+                ),
+                if (careDesk.isNotEmpty) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _call(careDesk),
+                      icon: const Icon(Icons.support_agent, size: 18, color: AppColors.primary),
+                      label: const Text('Care desk', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.primary)),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: AppColors.primary),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (careDesk.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                'ALLCURO care desk: $careDesk',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
+              ),
+            ],
           ],
         ),
-        content: Text(
-          [
-            if (careDesk.isNotEmpty) 'ALLCURO care desk: $careDesk.',
-            'In a medical emergency, call 108 for an ambulance.',
-          ].join('\n\n'),
-          style: const TextStyle(fontSize: 13, height: 1.35),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close', style: TextStyle(color: AppColors.mutedForeground)),
+      ),
+    );
+  }
+}
+
+/// Where the customer's SOS stands: sent → acknowledged → resolved (live).
+class _SosStatusCard extends StatelessWidget {
+  final SosAlert alert;
+
+  const _SosStatusCard({required this.alert});
+
+  @override
+  Widget build(BuildContext context) {
+    final a = alert;
+    final (title, message, color) = switch (a.status) {
+      'resolved' => (
+        'SOS resolved',
+        a.resolutionNote.isNotEmpty ? a.resolutionNote : 'The care team has closed this alert.',
+        AppColors.success,
+      ),
+      'acknowledged' => ('SOS acknowledged', 'The ALLCURO care team is on it and will call you.', AppColors.warning),
+      _ => ('SOS sent', 'Waiting for the care team to respond. If it is urgent, call 112.', AppColors.destructive),
+    };
+    String hhmm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    final when = a.resolvedAt ?? a.acknowledgedAt ?? a.createdAt;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(a.isResolved ? Icons.check_circle_outline : Icons.emergency, color: color, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('$title · ${hhmm(when)}', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: color)),
+                const SizedBox(height: 3),
+                Text(message, style: const TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.ink)),
+              ],
+            ),
           ),
         ],
       ),

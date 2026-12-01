@@ -1,3 +1,4 @@
+import '../../../core/provider_role.dart';
 import 'models/nurse_performance_model.dart';
 import 'nurse_service.dart';
 
@@ -9,7 +10,10 @@ class NurseRepository {
   bool get isOnDuty => _service.isOnDuty;
   String get currentShiftTiming => _service.currentShiftTiming;
 
-  Future<bool> setDutyStatus(bool onDuty, String timing) => _service.setDutyStatus(onDuty, timing);
+  Future<void> loadDutyStatus(ProviderRole role) => _service.loadDutyStatus(role);
+
+  Future<bool> setDutyStatus(bool onDuty, String timing, {ProviderRole? role}) =>
+      _service.setDutyStatus(onDuty, timing, role: role);
 
   Future<NursePerformance> getPerformance() => _service.fetchPerformance();
 }

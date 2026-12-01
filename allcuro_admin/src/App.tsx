@@ -19,7 +19,9 @@ import { AnalyticsView } from './components/AnalyticsView';
 import { ServicesCatalogView } from './components/ServicesCatalogView';
 import { AdminLogin } from './components/AdminLogin';
 import { EmptyState } from './components/EmptyState';
-import { LifeBuoy } from 'lucide-react';
+import { ChevronRight, LifeBuoy, Siren } from 'lucide-react';
+import { OrderDetail } from './components/orders/OrderDetail';
+import { countOpenSos, desktopNotify, playAlarm, type NotificationRecord, type SosAlert } from './lib/features';
 import { useAdminSession } from './lib/adminAuth';
 import type { NavSection } from './types/admin';
 import './App.css';
@@ -31,6 +33,8 @@ export function App() {
   const [pendingPartners, setPendingPartners] = useState(0);
   const [needsAssignment, setNeedsAssignment] = useState(0);
   const [ordersQuick, setOrdersQuick] = useState<OrdersQuick>('all');
+  const [openSos, setOpenSos] = useState(0);
+  const [notifOrder, setNotifOrder] = useState<string | null>(null);
 
   // Real count of partners waiting for approval (public.partners).
   useEffect(() => {
@@ -51,6 +55,40 @@ export function App() {
       void supabase.removeChannel(ch);
     };
   }, [status]);
+
+  // Open SOS alerts — live, for the sidebar badge and the alarm. A new open
+  // alert sounds an alarm and (if allowed) raises a desktop notification,
+  // wherever the admin is in the panel.
+  useEffect(() => {
+    if (status !== 'admin') return;
+    const refresh = debounce(() => void countOpenSos().then(setOpenSos), 200);
+    void countOpenSos().then(setOpenSos);
+    const ch = supabase
+      .channel(channelName('admin-sos-watch'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sos_alerts' }, (p) => {
+        refresh();
+        const a = p.new as Partial<SosAlert>;
+        if (p.eventType === 'INSERT' && a.status === 'open') {
+          playAlarm();
+          desktopNotify(
+            `SOS from a ${a.raised_as ?? 'user'}`,
+            a.note || 'Open Live Shifts & SOS and call them now.',
+            () => setCurrentSection('live_ops'),
+          );
+        }
+      })
+      .subscribe();
+    return () => {
+      refresh.cancel();
+      void supabase.removeChannel(ch);
+    };
+  }, [status]);
+
+  const openNotification = (n: NotificationRecord) => {
+    if (n.kind === 'sos') setCurrentSection('live_ops');
+    else if (n.order_id) setNotifOrder(n.order_id);
+    else if (n.kind === 'payout') setCurrentSection('payouts');
+  };
 
   const openOrders = (quick: OrdersQuick = 'all') => {
     setOrdersQuick(quick);
@@ -119,6 +157,7 @@ export function App() {
         }}
         pendingVerifications={pendingPartners}
         needsAssignment={needsAssignment}
+        openSos={openSos}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
       />
@@ -128,13 +167,28 @@ export function App() {
         <Header
           onNewAction={() => setCurrentSection('verification')}
           adminEmail={session?.user.email ?? ''}
+          adminUserId={session?.user.id ?? ''}
           onSignOut={signOut}
+          onOpenNotification={openNotification}
         />
 
         <div className="allcuro-view-viewport">
+          {openSos > 0 && currentSection !== 'live_ops' && (
+            <button className="sos-banner sos-banner-global" onClick={() => setCurrentSection('live_ops')}>
+              <Siren size={20} />
+              <div>
+                <b>
+                  {openSos} open SOS alert{openSos === 1 ? '' : 's'}
+                </b>
+                <span> — open Live Shifts &amp; SOS to respond</span>
+              </div>
+              <ChevronRight size={18} />
+            </button>
+          )}
           {renderCurrentView()}
         </div>
       </main>
+      {notifOrder && <OrderDetail orderId={notifOrder} onClose={() => setNotifOrder(null)} />}
     </div>
   );
 }

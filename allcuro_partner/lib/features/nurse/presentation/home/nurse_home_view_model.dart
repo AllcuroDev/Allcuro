@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/provider_role.dart';
+import '../../../auth/presentation/auth_view_model.dart';
 import '../../data/models/nurse_visit_model.dart';
 import '../../data/nurse_repository.dart';
 import '../nurse_providers.dart';
@@ -40,6 +42,8 @@ class NurseHomeViewModel extends AsyncNotifier<NurseHomeSummary> {
   @override
   Future<NurseHomeSummary> build() async {
     final visits = await ref.watch(assignedVisitsProvider.future);
+    final role = ref.read(authViewModelProvider).valueOrNull?.role;
+    if (role != null && role.usesNurseShell) await _repository.loadDutyStatus(role);
     final current = currentVisitOf(visits);
     final upcoming = visits.where((v) => v.status.isUpcoming).toList();
     return NurseHomeSummary(
@@ -54,7 +58,8 @@ class NurseHomeViewModel extends AsyncNotifier<NurseHomeSummary> {
 
   Future<void> toggleDutyStatus(bool onDuty, {String? timing}) async {
     final t = timing ?? _repository.currentShiftTiming;
-    await _repository.setDutyStatus(onDuty, t);
+    final role = ref.read(authViewModelProvider).valueOrNull?.role;
+    await _repository.setDutyStatus(onDuty, t, role: role != null && role.usesNurseShell ? role : null);
     ref.invalidateSelf();
   }
 }

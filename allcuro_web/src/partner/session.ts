@@ -91,6 +91,8 @@ export interface PartnerSession {
   reviewCount: number
   /** ISO timestamp of the centre's site visit, once an admin schedules it. */
   siteVisitAt: string | null
+  /** partners.is_available — "Taking visits" / "Paused" (null until loaded). */
+  isAvailable?: boolean | null
 }
 
 const initial: PartnerSession = {
@@ -198,9 +200,10 @@ interface PartnerRow {
   rating?: number | string | null
   review_count?: number | null
   site_visit_at?: string | null
+  is_available?: boolean | null
 }
 
-const ROW_COLUMNS = 'id, role, kind, status, display_name, admin_note, identity, bank, details, photo_url, rating, review_count, site_visit_at'
+const ROW_COLUMNS = 'id, role, kind, status, display_name, admin_note, identity, bank, details, photo_url, rating, review_count, site_visit_at, is_available'
 
 /** The admin-maintained, read-only bits of a row. */
 const rowExtras = (r: PartnerRow) => ({
@@ -208,6 +211,7 @@ const rowExtras = (r: PartnerRow) => ({
   rating: r.rating == null ? null : Number(r.rating),
   reviewCount: r.review_count ?? 0,
   siteVisitAt: r.site_visit_at ?? null,
+  isAvailable: r.is_available ?? null,
 })
 
 const kindFor = (s: PartnerSession, role: ProviderRole, identity: VerifiedIdentity | null) =>
@@ -220,11 +224,17 @@ const kindFor = (s: PartnerSession, role: ProviderRole, identity: VerifiedIdenti
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 
-/** Bed totals from the rooms the centre added (details.rooms). */
-function beds(g: Record<string, unknown>) {
-  const rooms = Array.isArray(g.rooms) ? (g.rooms as { beds?: { occupied?: boolean }[] }[]) : []
-  const all = rooms.flatMap((r) => (Array.isArray(r.beds) ? r.beds : []))
-  return { total: all.length, free: all.filter((b) => !b.occupied).length }
+/**
+ * Keys the portal used to keep in partners.details before the centre_rooms /
+ * centre_staff / centre_equipment tables existed. They are never written back
+ * (the tables are the truth now) and are dropped from the cached bag.
+ */
+const MOVED_DETAIL_KEYS = ['rooms', 'staff', 'equipment']
+const withoutMovedKeys = (g: Record<string, unknown>) => {
+  if (!MOVED_DETAIL_KEYS.some((k) => k in g)) return g
+  const next = { ...g }
+  for (const k of MOVED_DETAIL_KEYS) delete next[k]
+  return next
 }
 
 /** The row for `role`, built from the session (the wizard bag holds most answers). */
@@ -232,7 +242,8 @@ function rowFor(s: PartnerSession, role: ProviderRole) {
   const identity = role === 'clinician' ? s.clinicianIdentity : role === 'nurse' ? s.nurseIdentity : null
   const status = role === 'centre' ? s.centreStatus : role === 'clinician' ? s.clinicianStatus : s.nurseStatus
   const engagement = role === 'centre' ? null : (s.engagement?.[role] ?? null)
-  const g = engagement ? { ...s.signup, engagement } : s.signup
+  const bag = withoutMovedKeys(s.signup)
+  const g = engagement ? { ...bag, engagement } : bag
   const base = {
     role,
     kind: kindFor(s, role, identity),
@@ -256,8 +267,7 @@ function rowFor(s: PartnerSession, role: ProviderRole) {
       services_included: strs(g.servicesIncluded),
       room_types: strs(g.roomTypes),
       experience_years: Number(g.experienceYears) || 0,
-      total_beds: beds(g).total,
-      beds_available: beds(g).free,
+      // total_beds / beds_available are kept in step with centre_rooms by a DB trigger — never sent from here.
       is_available: g.acceptingPlacements !== false,
     }
   return {
@@ -367,11 +377,11 @@ export async function refreshPartner() {
     if (active) {
       next.name = active.display_name || next.name
       next.bank = active.bank ?? next.bank
-      next.signup = { ...(active.details ?? {}), ...next.signup }
+      next.signup = withoutMovedKeys({ ...(active.details ?? {}), ...next.signup })
       next.adminNote = active.admin_note ?? ''
       Object.assign(next, rowExtras(active))
     } else {
-      Object.assign(next, { photoUrl: null, rating: null, reviewCount: 0, siteVisitAt: null })
+      Object.assign(next, { photoUrl: null, rating: null, reviewCount: 0, siteVisitAt: null, isAvailable: null })
     }
     return next
   })
@@ -478,6 +488,23 @@ export async function setPractitionerStatus(status: NurseVerificationStatus) {
 export const setCentreStatus = (status: CentreVerificationStatus) => {
   partnerSession.set((s) => ({ ...s, centreStatus: status }))
   return push()
+}
+
+/**
+ * "Taking visits" / "Paused" — partners.is_available, which the admin sees when
+ * assigning. Updated on its own (not through push) so it never overwrites edits
+ * made elsewhere.
+ */
+export async function setAvailability(isAvailable: boolean) {
+  const s = partnerSession.get()
+  const id = s.role ? s.partnerIds[s.role] : undefined
+  partnerSession.set((x) => ({ ...x, isAvailable }))
+  if (!supabase || !id) return
+  const { error } = await supabase.from('partners').update({ is_available: isAvailable }).eq('id', id)
+  if (error) {
+    partnerSession.set((x) => ({ ...x, isAvailable: s.isAvailable ?? null }))
+    throw new PartnerAuthError(`Could not update your status: ${error.message}`)
+  }
 }
 
 export const setPartnerName = (name: string) => {

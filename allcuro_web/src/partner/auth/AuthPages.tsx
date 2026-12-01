@@ -310,22 +310,22 @@ export function PartnerPhoneAuthPage() {
 // ================================================================ role select
 
 const ROLES: { role: ProviderRole; profession?: ClinicianProfession; icon: PIconName; title: string; description: string }[] = [
-  { role: 'nurse', icon: 'heart', title: "I'm a Nurse", description: 'Verify your NUID or State Nursing Council registration, then accept home-care requests.' },
+  { role: 'nurse', icon: 'heart', title: 'Nurse', description: 'NUID or Nursing Council' },
   {
     role: 'clinician',
     profession: 'doctor',
     icon: 'clipboard',
-    title: "I'm a Doctor",
-    description: 'Verify your NMC registration and take home-visit consultations on your schedule.',
+    title: 'Doctor',
+    description: 'NMC registered',
   },
   {
     role: 'clinician',
     profession: 'physiotherapist',
     icon: 'stretch',
-    title: "I'm a Physiotherapist",
-    description: 'Upload your registration certificate and take home physiotherapy sessions.',
+    title: 'Physiotherapist',
+    description: 'Certificate verified',
   },
-  { role: 'centre', icon: 'bed', title: 'I run a Care Centre', description: 'List your elder-care or rehab centre, rooms and beds for family placements.' },
+  { role: 'centre', icon: 'bed', title: 'Care Centre', description: 'Rooms & beds for families' },
 ]
 
 /** role_select_screen.dart. Picking a role updates the session; the guard routes onward. */
@@ -340,19 +340,18 @@ export function RoleSelectPage() {
         <br />
         work with us?
       </h1>
-      <p className="pa-lead">Pick one to start your verification.</p>
-      <ul className="pa-role-list">
+      <p className="pa-lead">I am a… pick one to start your verification.</p>
+      <ul className="pa-role-grid">
         {ROLES.map((r) => (
           <li key={r.title}>
             <button type="button" className="pa-role" onClick={() => selectRole(r.role, r.profession)}>
               <span className="pa-role-icon">
-                <PIcon name={r.icon} size={22} />
+                <PIcon name={r.icon} size={20} />
               </span>
               <span className="pa-role-text">
                 <strong>{r.title}</strong>
                 <span>{r.description}</span>
               </span>
-              <PIcon name="chevron" />
             </button>
           </li>
         ))}
@@ -369,16 +368,26 @@ export function RoleSelectPage() {
 
 // ================================================================ freelance / full-time
 
-const ENGAGEMENTS: { value: Engagement; icon: PIconName; description: string }[] = [
-  { value: 'freelance', icon: 'calendar', description: 'Set your own availability and accept or decline each request. Paid per visit.' },
-  { value: 'fullTime', icon: 'shield', description: 'Work fixed shifts with ALLCURO. Visits are assigned to your roster.' },
+const ENGAGEMENTS: { value: Engagement; icon: PIconName; title: string; points: string[] }[] = [
+  {
+    value: 'fullTime',
+    icon: 'shield',
+    title: 'Work Full-Time with ALLCURO',
+    points: ['Stable income', 'Dedicated monthly role with full benefits'],
+  },
+  {
+    value: 'freelance',
+    icon: 'calendar',
+    title: 'Earn Per Visit with ALLCURO',
+    points: ['Block your dates in advance', 'Accept nearby visits', 'Get paid per trip'],
+  },
 ]
 
 /** engagement_select_screen.dart — nurses, doctors and physios pick freelance or full-time before KYC. */
 export function EngagementSelectPage() {
   const s = usePartnerSession()
   return (
-    <BrandScreen className="pa-roles">
+    <BrandScreen className="pa-roles pa-engage">
       <BrandBack onClick={clearRole} label="Change role" />
       <p className="pa-eyebrow">SIGNING UP AS A {roleLabel(s).toUpperCase()}</p>
       <h1 className="pa-title">
@@ -395,8 +404,13 @@ export function EngagementSelectPage() {
                 <PIcon name={e.icon} size={22} />
               </span>
               <span className="pa-role-text">
-                <strong>{ENGAGEMENT_LABEL[e.value]}</strong>
-                <span>{e.description}</span>
+                <span className="pa-engage-tag">{ENGAGEMENT_LABEL[e.value]}</span>
+                <strong>{e.title}</strong>
+                <span className="pa-engage-points">
+                  {e.points.map((p) => (
+                    <span key={p}>{p}</span>
+                  ))}
+                </span>
               </span>
               <PIcon name="chevron" />
             </button>
@@ -1054,7 +1068,7 @@ export function BankAccountPage() {
 
   return (
     <>
-      <PPageHead title="Bank & Payout Setup" subtitle="Direct Razorpay Route settlements to your verified account" back={back} />
+      <PPageHead title="Bank & Payout Setup" subtitle="Payouts straight to your verified bank account" back={back} />
       <PBody narrow>
         <PCard className="pa-info-card">
           <span className="pa-info-icon">
@@ -1205,12 +1219,12 @@ export function PartnerProfilePage() {
         { icon: 'users', title: 'Staff Roster & Duty Nurses', subtitle: 'Manage nurse-to-patient staff ratios', done: staff.length > 0, to: PR.centreStaff },
         { icon: 'bed', title: 'Room Inventory & Pricing', subtitle: 'Rooms, beds and amenities', done: rooms.length > 0, to: PR.centreRooms },
         { icon: 'store', title: 'Equipment Rentals', subtitle: 'Equipment you can rent out to families', done: equipment.length > 0, to: PR.centreEquipment },
-        { icon: 'bank', title: 'Bank Account & Payout Setup', subtitle: 'Direct Razorpay Route deposits', done: hasBank, to: PR.bankAccount },
+        { icon: 'bank', title: 'Bank Account & Payout Setup', subtitle: 'Payouts straight to your bank account', done: hasBank, to: PR.bankAccount },
       ]
     : [
         { icon: 'file', title: 'Document Vault', subtitle: 'Degree certificates & HPR registry', done: certificatesDone, to: PR.nurseDocuments },
         { icon: 'heart', title: 'Medical Fitness & TB Report', subtitle: 'Upload annual fitness self-declaration', done: medicalDone, to: PR.nurseDocuments },
-        { icon: 'bank', title: 'Bank Account & Payout Setup', subtitle: 'Direct Razorpay Route deposits', done: hasBank, to: PR.bankAccount },
+        { icon: 'bank', title: 'Bank Account & Payout Setup', subtitle: 'Payouts straight to your bank account', done: hasBank, to: PR.bankAccount },
         {
           icon: 'star',
           title: 'Skills & Specialisations',

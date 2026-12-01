@@ -273,11 +273,40 @@ end $$;
 
 create or replace function public.rate_order(p_order uuid, p_stars smallint, p_review text default '')
 returns void language plpgsql security definer set search_path = public as $$
+declare
+  rated orders;
 begin
   if p_stars not between 1 and 5 then raise exception 'Choose 1 to 5 stars.'; end if;
   update orders set rating = p_stars, review = left(coalesce(p_review, ''), 1000)
-  where id = p_order and customer_id = auth.uid() and status = 'completed';
+  where id = p_order and customer_id = auth.uid() and status = 'completed'
+  returning * into rated;
   if not found then raise exception 'You can rate a booking once it is completed.'; end if;
+  -- Visits: the partner's public rating is the average of their rated visits;
+  -- centres: of their rated admissions.
+  perform refresh_partner_rating(coalesce(rated.partner_id, nullif(rated.item->>'partnerId', '')::uuid));
+end $$;
+
+-- partners.rating / review_count from the customers' ratings on orders. The
+-- partner guard lets this through via allcuro.system (it isn't client-settable:
+-- set_config isn't exposed through the API).
+create or replace function public.refresh_partner_rating(p_partner uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  was text := coalesce(current_setting('allcuro.system', true), '');
+begin
+  if p_partner is null then return; end if;
+  perform set_config('allcuro.system', 'on', true);
+  update partners p set
+    rating = r.avg_rating,
+    review_count = r.n
+  from (
+    select round(avg(o.rating)::numeric, 2) as avg_rating, count(*)::int as n
+    from orders o
+    where o.rating is not null
+      and (o.partner_id = p_partner or (o.type = 'centre' and o.item->>'partnerId' = p_partner::text))
+  ) r
+  where p.id = p_partner;
+  perform set_config('allcuro.system', was, true);
 end $$;
 
 -- ------------------------------------------------------------------------------
@@ -497,6 +526,7 @@ end $$;
 -- ------------------------------------------------------------------------------
 revoke all on function public.my_order_otp(uuid) from public, anon;
 revoke all on function public.rate_order(uuid, smallint, text) from public, anon;
+revoke all on function public.refresh_partner_rating(uuid) from public, anon, authenticated;
 revoke all on function public.partner_trip_update(uuid, text) from public, anon;
 revoke all on function public.update_partner_location(uuid, double precision, double precision, double precision, double precision) from public, anon;
 revoke all on function public.start_visit(uuid, text) from public, anon;

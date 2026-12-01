@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/theme/app_theme.dart';
-import '../../../../core/ui/empty_state.dart';
-import '../../../../core/ui/screen_header.dart';
+import '../../../earnings/presentation/partner_earnings_view.dart';
 
-/// Nurse's earnings screen, pushed from the "More tools" grid. There's no
-/// bookings / payouts backend yet, so this shows an honest empty state
-/// instead of numbers; per-visit payouts and monthly statements will be
-/// listed here once completed visits are recorded.
+/// Nurse / doctor / physio earnings, pushed from the "More tools" grid:
+/// totals, per-visit earnings and payouts from `partner_earnings` /
+/// `partner_payouts` for the active role's partner row, kept live.
 class EarningsScreen extends StatelessWidget {
   final VoidCallback onBack;
 
@@ -15,29 +12,14 @@ class EarningsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.card,
-      body: SafeArea(
-        child: Column(
-          children: [
-            ScreenHeader(title: 'Earnings', onBack: onBack),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-                children: const [
-                  EmptyState(
-                    icon: Icons.payments_outlined,
-                    title: 'No earnings yet',
-                    message:
-                        'Payouts appear here after your first completed visit. '
-                        'Monthly statements and payslips will be available once you have earnings.',
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+    return PartnerEarningsView(
+      title: 'Earnings',
+      onBack: onBack,
+      emptyIcon: Icons.payments_outlined,
+      emptyTitle: 'No earnings yet',
+      emptyMessage:
+          'Your share of each visit appears here once it is completed. '
+          'Payouts go to the bank account you add in Bank Payout.',
     );
   }
 }

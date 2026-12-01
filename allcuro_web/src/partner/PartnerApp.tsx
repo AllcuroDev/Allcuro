@@ -10,6 +10,7 @@ import {
   usesNurseShell,
   type PartnerSession,
 } from './session'
+import { NotificationsSync } from './notifications'
 import { PartnerShell } from './Shell'
 import {
   BankAccountPage,
@@ -130,7 +131,9 @@ export default function PartnerApp() {
       ) : (
         <main className="p-main">{page}</main>
       )}
+      <NotificationsSync />
       {usesNurseShell(session.role) && <Nurse.VisitsSync />}
+      {session.role === 'centre' && <Centre.CentreInventorySync />}
       <Toaster />
     </div>
   )

@@ -212,7 +212,8 @@ async function priceVisit(b: Json, asUser: SupabaseClient): Promise<Priced> {
   }
   if (!(base > 0)) throw new HttpError(400, 'This service has no price yet.');
 
-  const d = await discountFor(asUser, b, base, 'nurse');
+  // Coupons are scoped per visit kind: 'nurse', 'doctor' or 'physiotherapist'.
+  const d = await discountFor(asUser, b, base, kind ?? 'nurse');
   const discount = d?.amount ?? 0;
   const gst = Math.floor((base - discount + PLATFORM_FEE) * GST_RATE);
   const lines: Line[] = [

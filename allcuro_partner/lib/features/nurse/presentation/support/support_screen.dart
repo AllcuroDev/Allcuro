@@ -3,44 +3,15 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/screen_header.dart';
 import '../../../../core/ui/surface.dart';
+import '../../../sos/presentation/sos_sheet.dart';
 
-/// Nurse's support & SOS screen — a demo-only escalation surface pushed
-/// from the "More tools" grid. There's no real telephony or chat backend
-/// wired up yet; every action here just confirms the interaction via a
-/// dialog and/or a SnackBar.
+/// Nurse's support & SOS screen, pushed from the "More tools" grid. The SOS
+/// button raises a real alert (`raise_sos`) and offers 112 / the care desk;
+/// chat is not wired up yet.
 class SupportScreen extends StatelessWidget {
   final VoidCallback onBack;
 
   const SupportScreen({super.key, required this.onBack});
-
-  Future<void> _confirmSos(BuildContext context) async {
-    final shouldCall = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Call ALLCURO Ops?'),
-        content: const Text(
-          'This is for genuine emergencies during an active shift.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.destructive),
-            child: const Text('Call'),
-          ),
-        ],
-      ),
-    );
-
-    if (shouldCall == true && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Calling ALLCURO Ops... (demo)')),
-      );
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +29,7 @@ class SupportScreen extends StatelessWidget {
                     color: AppColors.destructive,
                     borderRadius: BorderRadius.circular(AppRadius.xxl),
                     child: InkWell(
-                      onTap: () => _confirmSos(context),
+                      onTap: () => showSosSheet(context),
                       borderRadius: BorderRadius.circular(AppRadius.xxl),
                       child: const Padding(
                         padding: EdgeInsets.symmetric(vertical: 18, horizontal: 16),
@@ -71,7 +42,7 @@ class SupportScreen extends StatelessWidget {
                             ),
                             SizedBox(width: 10),
                             Text(
-                              'Emergency SOS — Call ALLCURO Ops',
+                              'Emergency SOS — Alert ALLCURO',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: AppColors.destructiveForeground,

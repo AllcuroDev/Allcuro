@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
+import '../../auth/presentation/auth_view_model.dart';
+import '../data/addresses_source.dart';
 import '../data/models/user_address.dart';
 
 class LocationState {
@@ -39,27 +41,152 @@ const _unsetAddress = UserAddress(
 );
 
 class LocationViewModel extends StateNotifier<LocationState> {
-  LocationViewModel()
+  final AddressesSource _source;
+  late final Future<void> _ready;
+  Future<void>? _syncing;
+
+  LocationViewModel([this._source = const AddressesSource()])
     : super(
         LocationState(currentAddress: _unsetAddress, savedAddresses: const []),
-      );
+      ) {
+    _ready = _loadCache();
+  }
 
-  void selectAddress(UserAddress address) {
-    state = state.copyWith(currentAddress: address);
+  /// Resolves once the on-device copy has been read.
+  Future<void> get ready => _ready;
+
+  Future<void> _loadCache() async {
+    final cache = await _source.readCache();
+    if (!mounted || cache.saved.isEmpty) return;
+    // Anything added before the cache finished loading stays on top.
+    final fresh = state.savedAddresses;
+    final saved = [
+      ...fresh,
+      ...cache.saved.where((c) => !fresh.any((f) => f.id == c.id)),
+    ];
+    final current = state.currentAddress.id != _unsetAddress.id
+        ? state.currentAddress
+        : saved.firstWhere(
+            (a) => a.id == cache.currentId,
+            orElse: () => saved.firstWhere((a) => a.isDefault, orElse: () => saved.first),
+          );
+    state = state.copyWith(currentAddress: current, savedAddresses: saved);
+  }
+
+  void _persist() {
+    _source.writeCache(state.savedAddresses, state.currentAddress.id);
+  }
+
+  /// Called when the auth state settles or changes: signed in → pull the
+  /// customer's rows (uploading local-only ones once); signed out → forget
+  /// the account's server addresses, keeping the ones made on this phone.
+  Future<void> onAuthChanged({required bool signedIn}) async {
+    await _ready;
+    if (!mounted) return;
+    if (signedIn) {
+      await syncFromServer();
+      return;
+    }
+    final kept = state.savedAddresses.where((a) => !a.isRemote).toList();
+    if (kept.length == state.savedAddresses.length) return;
+    final current = state.currentAddress.isRemote
+        ? (kept.where((a) => a.id != 'gps').firstOrNull ?? _unsetAddress)
+        : state.currentAddress;
+    state = state.copyWith(currentAddress: current, savedAddresses: kept);
+    _persist();
+  }
+
+  /// Loads `customer_addresses` as the saved list; the default (else newest)
+  /// becomes the current address. Local-only addresses are uploaded once,
+  /// skipping any already on the server (same address line + locality).
+  Future<void> syncFromServer() => _syncing ??= _sync().whenComplete(() => _syncing = null);
+
+  Future<void> _sync() async {
+    if (!_source.canSync) return;
+    final List<UserAddress> remote;
+    try {
+      remote = await _source.fetchMine();
+    } catch (e) {
+      debugPrint('Addresses: not loaded — $e');
+      return;
+    }
+    if (!mounted) return;
+
+    final remoteKeys = {for (final r in remote) r.dedupeKey};
+    final uploaded = <UserAddress>[];
+    final pending = <UserAddress>[];
+    final renamed = <String, String>{}; // local id → server id
+    for (final local in state.savedAddresses.where((a) => a.isLocalOnly)) {
+      final match = remote.where((r) => r.dedupeKey == local.dedupeKey).firstOrNull;
+      if (match != null) {
+        renamed[local.id] = match.id;
+        continue;
+      }
+      if (remoteKeys.contains(local.dedupeKey)) continue;
+      try {
+        final row = await _source.insert(
+          local,
+          // With nothing on the server yet, the address in use becomes the default.
+          isDefault: remote.isEmpty && uploaded.isEmpty && local.id == state.currentAddress.id,
+        );
+        uploaded.add(row);
+        remoteKeys.add(row.dedupeKey);
+        renamed[local.id] = row.id;
+      } catch (e) {
+        debugPrint('Addresses: "${local.title}" not uploaded — $e');
+        pending.add(local);
+      }
+    }
+    if (!mounted) return;
+
+    final merged = sortSavedAddresses([...remote, ...uploaded]);
+    final gps = state.savedAddresses.where((a) => a.id == 'gps');
+    final saved = [...gps, ...merged, ...pending];
+    final currentId = renamed[state.currentAddress.id] ?? state.currentAddress.id;
+    final UserAddress current;
+    if (merged.isNotEmpty) {
+      current = merged.first;
+    } else {
+      current = saved.where((a) => a.id == currentId).firstOrNull ?? state.currentAddress;
+    }
+    state = state.copyWith(currentAddress: current, savedAddresses: saved);
+    _persist();
+  }
+
+  /// Picks the address bookings start with. Signed in, it also becomes the
+  /// default on the server. Returns false when that write failed.
+  Future<bool> selectAddress(UserAddress address) async {
+    state = state.copyWith(
+      currentAddress: address,
+      savedAddresses: [
+        for (final a in state.savedAddresses)
+          address.isRemote && a.isRemote ? a.copyWith(isDefault: a.id == address.id) : a,
+      ],
+    );
+    _persist();
+    if (!address.isRemote || !_source.canSync) return true;
+    try {
+      await _source.makeDefault(address.id);
+      return true;
+    } catch (e) {
+      debugPrint('Addresses: default not saved — $e');
+      return false;
+    }
   }
 
   /// Detects the phone's location as soon as the app opens, unless the member
   /// already picked an address. Fails quietly: they can still set it by hand.
   Future<void> autoDetect() async {
-    if (state.currentAddress.id != _unsetAddress.id) return;
+    await _ready;
+    if (!mounted || state.currentAddress.id != _unsetAddress.id) return;
     try {
-      await useCurrentGpsLocation(requestPermission: true);
+      await useCurrentGpsLocation(requestPermission: true, onlyIfUnset: true);
     } catch (_) {}
   }
 
   /// Reads the real GPS position and turns it into a locality name.
   /// Throws a readable message when location is off or denied.
-  Future<void> useCurrentGpsLocation({bool requestPermission = true}) async {
+  Future<void> useCurrentGpsLocation({bool requestPermission = true, bool onlyIfUnset = false}) async {
     state = state.copyWith(isGpsDetecting: true);
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
@@ -119,8 +246,10 @@ class LocationViewModel extends StateNotifier<LocationState> {
         lat: pos.latitude,
         lng: pos.longitude,
       );
+      // Auto-detection never overrides an address picked (or synced) meanwhile.
+      final keepCurrent = onlyIfUnset && state.currentAddress.id != _unsetAddress.id;
       state = state.copyWith(
-        currentAddress: gpsAddress,
+        currentAddress: keepCurrent ? state.currentAddress : gpsAddress,
         savedAddresses: [
           gpsAddress,
           ...state.savedAddresses.where((a) => a.id != gpsAddress.id),
@@ -154,31 +283,44 @@ class LocationViewModel extends StateNotifier<LocationState> {
     }
   }
 
-  void addNewAddress({
+  static UserAddress _compose({
+    required String id,
     required String houseNo,
     required String landmark,
     required String locality,
     required AddressTag tag,
+    bool isDefault = false,
+    DateTime? createdAt,
   }) {
-    final title = tag == AddressTag.home
-        ? 'Home'
-        : tag == AddressTag.work
-        ? 'Work'
-        : tag == AddressTag.parents
-        ? "Parents' Home"
-        : 'Other';
-
-    final cleanLocality = locality.trim();
-    final cleanAddressLine = landmark.trim().isEmpty
-        ? houseNo.trim()
-        : '${houseNo.trim()}, ${landmark.trim()}';
-
-    final newAddr = UserAddress(
-      id: 'addr-${DateTime.now().millisecondsSinceEpoch}',
-      title: title,
+    final cleanAddressLine = landmark.trim().isEmpty ? houseNo.trim() : '${houseNo.trim()}, ${landmark.trim()}';
+    return UserAddress(
+      id: id,
+      title: UserAddress.titleFor(tag),
       addressLine: cleanAddressLine,
-      locality: cleanLocality,
+      locality: locality.trim(),
       arrivalTime: '',
+      tag: tag,
+      isDefault: isDefault,
+      houseNo: houseNo.trim(),
+      landmark: landmark.trim(),
+      createdAt: createdAt,
+    );
+  }
+
+  /// Adds an address and selects it. Signed in, it is saved to the account
+  /// (as the default). Returns false when that write failed — the address is
+  /// then kept on this phone and uploaded on the next sync.
+  Future<bool> addNewAddress({
+    required String houseNo,
+    required String landmark,
+    required String locality,
+    required AddressTag tag,
+  }) async {
+    final newAddr = _compose(
+      id: 'addr-${DateTime.now().millisecondsSinceEpoch}',
+      houseNo: houseNo,
+      landmark: landmark,
+      locality: locality,
       tag: tag,
     );
 
@@ -186,12 +328,98 @@ class LocationViewModel extends StateNotifier<LocationState> {
       currentAddress: newAddr,
       savedAddresses: [newAddr, ...state.savedAddresses],
     );
+    _persist();
+    if (!_source.canSync) return true;
+    try {
+      final row = await _source.insert(newAddr, isDefault: true);
+      if (!mounted) return true;
+      _replace(newAddr.id, row, clearOtherDefaults: true);
+      return true;
+    } catch (e) {
+      debugPrint('Addresses: not saved to the account — $e');
+      return false;
+    }
+  }
+
+  /// Edits a saved address in place. Returns false when the server write failed.
+  Future<bool> updateAddress(
+    UserAddress original, {
+    required String houseNo,
+    required String landmark,
+    required String locality,
+    required AddressTag tag,
+  }) async {
+    // A new address text drops the old coordinates: they'd point elsewhere.
+    final edited = _compose(
+      id: original.id,
+      houseNo: houseNo,
+      landmark: landmark,
+      locality: locality,
+      tag: tag,
+      isDefault: original.isDefault,
+      createdAt: original.createdAt,
+    );
+    _replace(original.id, edited);
+    if (!_source.canSync || original.id == 'gps') return true;
+    try {
+      final row = original.isRemote
+          ? await _source.update(edited)
+          : await _source.insert(edited, isDefault: state.currentAddress.id == original.id);
+      if (!mounted) return true;
+      _replace(original.id, row);
+      return true;
+    } catch (e) {
+      debugPrint('Addresses: edit not saved — $e');
+      return false;
+    }
+  }
+
+  /// Removes a saved address. If it was in use, the next one takes over.
+  Future<bool> deleteAddress(UserAddress address) async {
+    final remaining = state.savedAddresses.where((a) => a.id != address.id).toList();
+    final wasCurrent = state.currentAddress.id == address.id;
+    final next = wasCurrent
+        ? (remaining.where((a) => a.id != 'gps').firstOrNull ?? remaining.firstOrNull ?? _unsetAddress)
+        : state.currentAddress;
+    state = state.copyWith(currentAddress: next, savedAddresses: remaining);
+    _persist();
+    if (!address.isRemote || !_source.canSync) return true;
+    try {
+      await _source.delete(address.id);
+      if (wasCurrent && next.isRemote) await selectAddress(next);
+      return true;
+    } catch (e) {
+      debugPrint('Addresses: delete not saved — $e');
+      return false;
+    }
+  }
+
+  void _replace(String id, UserAddress next, {bool clearOtherDefaults = false}) {
+    state = state.copyWith(
+      currentAddress: state.currentAddress.id == id ? next : state.currentAddress,
+      savedAddresses: [
+        for (final a in state.savedAddresses)
+          if (a.id == id) next else if (clearOtherDefaults && next.isDefault) a.copyWith(isDefault: false) else a,
+      ],
+    );
+    _persist();
   }
 }
 
 final locationViewModelProvider =
     StateNotifierProvider<LocationViewModel, LocationState>((ref) {
-      final vm = LocationViewModel();
+      final vm = LocationViewModel(ref.watch(addressesSourceProvider));
+      // Follow sign-in / sign-out: pull the account's saved addresses.
+      ref.listen<AuthStatus>(
+        authViewModelProvider.select((s) => s.status),
+        (_, status) {
+          if (status == AuthStatus.unknown) return;
+          vm.onAuthChanged(
+            signedIn: status == AuthStatus.authenticated || status == AuthStatus.onboarded,
+          );
+        },
+        fireImmediately: true,
+      );
       // Auto-detect location as soon as the app opens.
       vm.autoDetect();
       return vm;

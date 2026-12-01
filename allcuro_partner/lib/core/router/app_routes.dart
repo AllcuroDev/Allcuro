@@ -24,6 +24,7 @@ class AppRoutes {
   static const nurseDocuments = '/nurse/documents';
   static const nurseReferral = '/nurse/referral';
   static const nurseSupport = '/nurse/support';
+  static const nurseNotifications = '/nurse/notifications';
 
   static const clinicianSignup = '/clinician/signup';
 
@@ -39,4 +40,5 @@ class AppRoutes {
   static const centreEquipment = '/centre/equipment';
   static const centreStaff = '/centre/staff';
   static const centrePromotions = '/centre/promotions';
+  static const centreNotifications = '/centre/notifications';
 }

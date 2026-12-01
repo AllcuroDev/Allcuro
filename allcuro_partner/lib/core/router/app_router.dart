@@ -22,6 +22,8 @@ import '../../features/centre/presentation/signup/centre_signup_screen.dart';
 import '../../features/centre/presentation/staff/staff_management_screen.dart';
 import '../../features/clinician/presentation/signup/clinician_signup_screen.dart';
 import '../../features/identity/presentation/identity_verification_screen.dart';
+import '../../features/notifications/presentation/notifications_listener.dart';
+import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/nurse/presentation/availability/availability_screen.dart';
 import '../../features/nurse/presentation/documents/document_vault_screen.dart';
 import '../../features/nurse/presentation/earnings/earnings_screen.dart';
@@ -241,6 +243,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => SupportScreen(onBack: () => context.pop()),
       ),
       GoRoute(
+        path: AppRoutes.nurseNotifications,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => NotificationsScreen(
+          onBack: () => context.pop(),
+          onOpen: (route) => context.push(route),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.centreNotifications,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => NotificationsScreen(
+          onBack: () => context.pop(),
+          onOpen: (route) => context.push(route),
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.centreListing,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => ListingManagementScreen(onBack: () => context.pop()),
@@ -276,9 +294,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => PromotionsScreen(onBack: () => context.pop()),
       ),
       StatefulShellRoute.indexedStack(
-        builder: (context, state, navigationShell) => VisitAssignmentListener(
-          onOpenVisit: (id) => context.push(AppRoutes.nurseVisit(id)),
-          child: ShellNavigation(navigationShell: navigationShell, child: navigationShell),
+        builder: (context, state, navigationShell) => PartnerNotificationsListener(
+          onOpen: (route) => context.push(route),
+          child: VisitAssignmentListener(
+            onOpenVisit: (id) => context.push(AppRoutes.nurseVisit(id)),
+            child: ShellNavigation(navigationShell: navigationShell, child: navigationShell),
+          ),
         ),
         branches: [
           StatefulShellBranch(
@@ -341,8 +362,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ],
       ),
       StatefulShellRoute.indexedStack(
-        builder: (context, state, navigationShell) =>
-            ShellNavigation(navigationShell: navigationShell, child: navigationShell),
+        builder: (context, state, navigationShell) => PartnerNotificationsListener(
+          onOpen: (route) => context.push(route),
+          child: ShellNavigation(navigationShell: navigationShell, child: navigationShell),
+        ),
         branches: [
           StatefulShellBranch(
             routes: [

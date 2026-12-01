@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, MapPinned, RefreshCw, Siren, UserPlus } from 'lucide-react';
+import { AlertTriangle, MapPinned, RefreshCw, UserPlus } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
   ACTIVE_VISIT_STATUSES,
@@ -17,16 +17,21 @@ import { useOrderHomes, usePartnerLocations } from '../lib/useOrderMaps';
 import { OpsMap, type MapPin } from './orders/OpsMap';
 import { OrderBadge, OrderDetail } from './orders/OrderDetail';
 import { EmptyState } from './EmptyState';
+import { useSosAlerts } from '../lib/useSos';
+import { SosPanel } from './sos/SosPanel';
 
 // Home visits happening now: assigned / on the way / arrived / in progress,
 // on a live map (patient addresses + partners' GPS from partner_locations),
-// plus paid visits still waiting for a partner. SOS alerts have no backend yet.
+// plus paid visits still waiting for a partner, and SOS alerts
+// (public.sos_alerts, live; the App plays the alarm / desktop notification).
 
 export const LiveOperationsView: React.FC = () => {
   const [rows, setRows] = useState<OrderRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [focusSos, setFocusSos] = useState<string | null>(null);
+  const sos = useSosAlerts();
 
   const load = useCallback(async () => {
     const { data, error: err } = await supabase
@@ -63,6 +68,11 @@ export const LiveOperationsView: React.FC = () => {
   const { pins, lines } = useMemo(() => {
     const pins: MapPin[] = [];
     const lines: [LatLng, LatLng][] = [];
+    for (const a of sos.alerts ?? []) {
+      if (a.status === 'resolved' || a.lat == null || a.lng == null) continue;
+      const code = a.order_id ? sos.orders[a.order_id]?.code : null;
+      pins.push({ id: `sos:${a.id}`, at: { lat: a.lat, lng: a.lng }, kind: 'sos', title: `SOS (${a.raised_as})${code ? ` · ${code}` : ''}` });
+    }
     for (const o of active) {
       const home = homes[o.id];
       const loc = locations[o.id];
@@ -74,7 +84,15 @@ export const LiveOperationsView: React.FC = () => {
       }
     }
     return { pins, lines };
-  }, [active, homes, locations]);
+  }, [active, homes, locations, sos.alerts, sos.orders]);
+
+  const onPin = (id: string) => {
+    if (!id.startsWith('sos:')) return setOpenId(id);
+    const alertId = id.slice(4);
+    setFocusSos(alertId);
+    document.getElementById(`sos-${alertId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  const sosOnMap = pins.some((p) => p.kind === 'sos');
 
   const overrun = (o: OrderRecord) => o.status === 'in_progress' && !!o.ends_at && Date.parse(o.ends_at) < now;
 
@@ -83,16 +101,27 @@ export const LiveOperationsView: React.FC = () => {
       <div className="view-header-row">
         <div>
           <h1 className="view-title">Live Shifts &amp; SOS</h1>
-          <p className="view-subtitle">Home visits happening now, with partners’ live GPS. Updates in real time.</p>
+          <p className="view-subtitle">SOS alerts and home visits happening now, with partners’ live GPS. Updates in real time.</p>
         </div>
         <div className="catalog-header-actions">
-          <button className="btn-sm-outline" onClick={() => void load()}>
+          <button className="btn-sm-outline" onClick={() => void Promise.all([load(), sos.reload()])}>
             <RefreshCw size={13} /> Refresh
           </button>
         </div>
       </div>
 
       {error && <div className="catalog-notice is-error">{error}</div>}
+
+      <SosPanel
+        alerts={sos.alerts}
+        orders={sos.orders}
+        partners={sos.partners}
+        error={sos.error}
+        now={now}
+        focusId={focusSos}
+        onOpenOrder={setOpenId}
+        onChanged={sos.patch}
+      />
 
       <div className="payouts-metric-cards-grid">
         <div className="payout-metric-card highlight-green">
@@ -117,7 +146,7 @@ export const LiveOperationsView: React.FC = () => {
         </div>
       </div>
 
-      {rows && rows.length === 0 ? (
+      {rows && rows.length === 0 && !sosOnMap ? (
         <EmptyState icon={MapPinned} title="No live visits right now">
           Paid home visits appear here to assign, then stay on the map while the partner travels and the visit runs.
         </EmptyState>
@@ -129,9 +158,9 @@ export const LiveOperationsView: React.FC = () => {
                 <MapPinned size={16} className="title-icon" />
                 <span className="box-title">Live map</span>
               </div>
-              <span className="date-sub">🏠 patient · ● partner</span>
+              <span className="date-sub">🏠 patient · ● partner{sosOnMap ? ' · 🔴 SOS' : ''}</span>
             </div>
-            <OpsMap pins={pins} lines={lines} onPinClick={setOpenId} className="is-tall" />
+            <OpsMap pins={pins} lines={lines} onPinClick={onPin} className="is-tall" />
           </div>
 
           <div className="white-card-box live-ops-list">
@@ -205,13 +234,6 @@ export const LiveOperationsView: React.FC = () => {
           </div>
         </div>
       )}
-
-      <div className="overview-bookings">
-        <EmptyState icon={Siren} title="SOS alerts aren’t connected yet">
-          Emergency alerts from the partner and customer apps will appear here with one-tap call once that backend exists.
-          Until then, use the phone numbers on each visit.
-        </EmptyState>
-      </div>
 
       {openId && <OrderDetail orderId={openId} onClose={() => setOpenId(null)} />}
     </div>

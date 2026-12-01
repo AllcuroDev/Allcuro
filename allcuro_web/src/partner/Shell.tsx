@@ -1,10 +1,11 @@
-import { toast } from '../lib/toast'
 import type { ReactNode } from 'react'
 import { Link } from '../components/Link'
 import { initials } from '../lib/format'
+import { NotificationsBell } from './NotificationsBell'
 import { PR } from './routes'
 import { partnerLogout, statusBadge, usePartnerSession, usesNurseShell, type PartnerSession } from './session'
 import { PIcon, type PIconName } from './ui'
+import { isFullTime } from './nurse/freelanceSchedule'
 
 // Role-aware partner shell — the app's ProviderShell (core/ui/app_shell.dart).
 //
@@ -78,7 +79,16 @@ export function PartnerShell({ path, tabbed, title, children }: { path: string; 
   const s = usePartnerSession()
   const nurse = usesNurseShell(s.role)
   const tabs = nurse ? NURSE_TABS : CENTRE_TABS
-  const tools = nurse ? NURSE_TOOLS : CENTRE_TOOLS
+  // Full-time partners are rostered by ALLCURO: no date picker, just skills.
+  const tools = nurse
+    ? NURSE_TOOLS.map((t) =>
+        t.to === PR.nurseAvailability
+          ? isFullTime(s)
+            ? { ...t, label: 'Skills & roster', icon: 'star' as const }
+            : { ...t, label: 'My availability', icon: 'calendar' as const }
+          : t,
+      )
+    : CENTRE_TOOLS
   const badge = statusBadge(s)
   const area = (s.signup.city as string | undefined) || (s.signup.address as string | undefined) || 'Set your service area'
   const avatar = s.name ? initials(s.name) : <PIcon name="user" size={18} />
@@ -89,7 +99,7 @@ export function PartnerShell({ path, tabbed, title, children }: { path: string; 
       <aside className="p-side" aria-label="Partner navigation">
         <Link to={tabs[0].to} className="p-brand" aria-label="Partner home">
           <span className="p-brand-mark">
-            <PIcon name="heart" size={20} />
+            <img src="/logo.svg" alt="" width={36} height={36} />
           </span>
           <span className="p-brand-text">{brandFor(s)}</span>
         </Link>
@@ -121,9 +131,7 @@ export function PartnerShell({ path, tabbed, title, children }: { path: string; 
         <div className="p-topbar">
           <h1 className="p-topbar-title">{title}</h1>
           <div className="p-header-actions">
-            <button type="button" className="p-round p-round-light" aria-label="Notifications" onClick={() => toast('No notifications yet.', 'info')}>
-              <PIcon name="bell" size={19} />
-            </button>
+            <NotificationsBell light />
             <Link to={PR.profile} className="p-topbar-user" aria-label="Profile">
               <span className="p-avatar is-solid">{avatar}</span>
               <span className="p-topbar-name">
@@ -140,14 +148,12 @@ export function PartnerShell({ path, tabbed, title, children }: { path: string; 
             <div className="p-wrap p-header-top">
               <Link to={tabs[0].to} className="p-brand" aria-label="Partner home">
                 <span className="p-brand-mark">
-                  <PIcon name="heart" size={20} />
+                  <img src="/logo.svg" alt="" width={36} height={36} />
                 </span>
                 <span className="p-brand-text">{brandFor(s)}</span>
               </Link>
               <div className="p-header-actions">
-                <button type="button" className="p-round" aria-label="Notifications" onClick={() => toast('No notifications yet.', 'info')}>
-                  <PIcon name="bell" size={19} />
-                    </button>
+                <NotificationsBell />
                 <Link to={PR.profile} className="p-avatar" aria-label="Profile">
                   {avatar}
                 </Link>

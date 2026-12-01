@@ -11,7 +11,9 @@ import { equipment, equipmentById, equipmentCategories, type Equipment } from '.
 import { inr } from '../lib/format'
 import { navigate } from '../router'
 import { requireLogin, useAuth } from '../state/auth'
-import { createBooking, type Payment } from '../state/bookings'
+import { checkoutPlace, hasAddress } from '../state/orders'
+import type { CheckoutRequest } from '../lib/cashfree'
+import { toast } from '../lib/toast'
 import { fullAddress, useLocation } from '../state/location'
 import { NotFound } from './CategoryPage'
 
@@ -83,7 +85,7 @@ export function EquipmentPage() {
   )
 }
 
-const PLANS = [
+const PLANS: { id: 'week' | 'month' | 'quarter'; label: string; days: number }[] = [
   { id: 'week', label: '1 week', days: 7 },
   { id: 'month', label: '1 month', days: 30 },
   { id: 'quarter', label: '3 months', days: 90 },
@@ -102,7 +104,7 @@ export function EquipmentCheckoutPage({ id }: { id: string }) {
   const item = equipmentById(id)
   const { current } = useLocation()
   const { profile } = useAuth()
-  const [plan, setPlan] = useState(PLANS[1].id)
+  const [plan, setPlan] = useState<(typeof PLANS)[number]['id']>(PLANS[1].id)
   const [slot, setSlot] = useState(deliverySlots[0])
   const [pickingAddress, setPickingAddress] = useState(false)
   const [paying, setPaying] = useState(false)
@@ -122,28 +124,26 @@ export function EquipmentCheckoutPage({ id }: { id: string }) {
     { label: 'Refundable security deposit', amount: item.deposit },
   ]
 
-  const onPaid = async (payment: Payment) => {
-    // Records the coupon use (and re-checks its limits) before the booking exists.
-    await discounts.redeem()
-    const booking = await createBooking({
-      type: 'equipment',
-      title: item.name,
-      when: `${p.label} rental · Delivery ${slot}`,
-      amount: billTotal(lines),
-      liveStatus: 'assigned',
-      patientName: profile?.name ?? '',
-      patientAge: 0,
-      patientGender: '',
-      address: fullAddress(current),
-      locality: current.locality,
-      providerName: 'ALLCURO Equipment Desk',
-      providerPhone: '+91 80 4120 5500',
-      providerRating: 0,
-      providerQualifications: `${item.condition} · Sanitised & demonstrated on delivery`,
-      formalities: [],
-      payment,
+  const checkoutRequest = (): CheckoutRequest => ({
+    type: 'equipment',
+    equipmentId: item.id,
+    plan: p.id,
+    slot,
+    patient: { name: profile?.name ?? '' },
+    contactName: profile?.name || undefined,
+    ...checkoutPlace(current, profile?.city),
+    couponCode: discounts.applied?.code ?? undefined,
+  })
+
+  const pay = () => {
+    if (!hasAddress(current)) {
+      toast('Please add the delivery address first.', 'danger')
+      return setPickingAddress(true)
+    }
+    requireLogin(() => setPaying(true), {
+      title: 'Login to Rent',
+      subtitle: 'Verify your mobile number to place the rental order',
     })
-    navigate(`/bookings/${booking.id}`, { replace: true })
   }
 
   return (
@@ -227,12 +227,7 @@ export function EquipmentCheckoutPage({ id }: { id: string }) {
         <button
           type="button"
           className="btn btn-primary btn-lg"
-          onClick={() =>
-            requireLogin(() => setPaying(true), {
-              title: 'Login to Rent',
-              subtitle: 'Verify your mobile number to place the rental order',
-            })
-          }
+          onClick={pay}
         >
           Pay securely
         </button>
@@ -243,8 +238,9 @@ export function EquipmentCheckoutPage({ id }: { id: string }) {
         <PaymentDialog
           title={`${item.name} · ${p.label} rental`}
           lines={lines}
+          request={checkoutRequest}
           onClose={() => setPaying(false)}
-          onPaid={onPaid}
+          onPaid={(id) => navigate(`/bookings/${id}`, { replace: true })}
         />
       )}
     </>

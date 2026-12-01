@@ -1,218 +1,259 @@
 import 'package:flutter/foundation.dart';
 
+import 'visit_report.dart';
+
+export 'visit_report.dart';
+
+/// Where an assigned home visit is (`orders.status`, visits only — see
+/// `supabase/BOOKING_FLOW.md`). The admin assigns; the partner moves it along
+/// through the RPCs: en route → arrived → (patient OTP) in progress → completed.
 enum VisitStatus {
-  assigned,
-  enRoute,
-  reached,
-  inProgress,
-  completed,
-}
+  assigned('assigned', 'Assigned'),
+  enRoute('en_route', 'En route'),
+  arrived('arrived', 'Arrived'),
+  inProgress('in_progress', 'In progress'),
+  completed('completed', 'Completed'),
+  cancelled('cancelled', 'Cancelled');
 
-@immutable
-class VitalSignsLog {
-  final String bloodPressure; // e.g. "120/80"
-  final int pulse; // bpm
-  final int bloodSugar; // mg/dL
-  final double temperature; // °F
-  final int? spO2; // %
-  final DateTime loggedAt;
+  final String db;
+  final String label;
 
-  const VitalSignsLog({
-    required this.bloodPressure,
-    required this.pulse,
-    required this.bloodSugar,
-    required this.temperature,
-    this.spO2 = 98,
-    required this.loggedAt,
-  });
+  const VisitStatus(this.db, this.label);
 
-  VitalSignsLog copyWith({
-    String? bloodPressure,
-    int? pulse,
-    int? bloodSugar,
-    double? temperature,
-    int? spO2,
-    DateTime? loggedAt,
-  }) {
-    return VitalSignsLog(
-      bloodPressure: bloodPressure ?? this.bloodPressure,
-      pulse: pulse ?? this.pulse,
-      bloodSugar: bloodSugar ?? this.bloodSugar,
-      temperature: temperature ?? this.temperature,
-      spO2: spO2 ?? this.spO2,
-      loggedAt: loggedAt ?? this.loggedAt,
-    );
-  }
-}
-
-@immutable
-class ClinicalChecklist {
-  final bool vitalsLogged;
-  final bool ivAntibioticsAdministered;
-  final String? ivAntibioticsNotes;
-  final bool surgicalWoundDressed;
-  final String? surgicalWoundNotes;
-  final bool toiletCareAssisted;
-  final bool injectionsGiven;
-  final bool ivDripMonitored;
-  final bool exerciseMobilitySupported;
-
-  const ClinicalChecklist({
-    this.vitalsLogged = false,
-    this.ivAntibioticsAdministered = false,
-    this.ivAntibioticsNotes,
-    this.surgicalWoundDressed = false,
-    this.surgicalWoundNotes,
-    this.toiletCareAssisted = false,
-    this.injectionsGiven = false,
-    this.ivDripMonitored = false,
-    this.exerciseMobilitySupported = false,
-  });
-
-  ClinicalChecklist copyWith({
-    bool? vitalsLogged,
-    bool? ivAntibioticsAdministered,
-    String? ivAntibioticsNotes,
-    bool? surgicalWoundDressed,
-    String? surgicalWoundNotes,
-    bool? toiletCareAssisted,
-    bool? injectionsGiven,
-    bool? ivDripMonitored,
-    bool? exerciseMobilitySupported,
-  }) {
-    return ClinicalChecklist(
-      vitalsLogged: vitalsLogged ?? this.vitalsLogged,
-      ivAntibioticsAdministered: ivAntibioticsAdministered ?? this.ivAntibioticsAdministered,
-      ivAntibioticsNotes: ivAntibioticsNotes ?? this.ivAntibioticsNotes,
-      surgicalWoundDressed: surgicalWoundDressed ?? this.surgicalWoundDressed,
-      surgicalWoundNotes: surgicalWoundNotes ?? this.surgicalWoundNotes,
-      toiletCareAssisted: toiletCareAssisted ?? this.toiletCareAssisted,
-      injectionsGiven: injectionsGiven ?? this.injectionsGiven,
-      ivDripMonitored: ivDripMonitored ?? this.ivDripMonitored,
-      exerciseMobilitySupported: exerciseMobilitySupported ?? this.exerciseMobilitySupported,
-    );
+  /// Null for order statuses a partner never sees (awaiting payment…).
+  static VisitStatus? fromDb(Object? value) {
+    final s = '${value ?? ''}';
+    if (s == 'paid') return VisitStatus.assigned; // only reachable with a partner_id mid-reassignment
+    for (final v in values) {
+      if (v.db == s) return v;
+    }
+    return null;
   }
 
-  int get completedCount {
-    int count = 0;
-    if (vitalsLogged) count++;
-    if (ivAntibioticsAdministered) count++;
-    if (surgicalWoundDressed) count++;
-    if (toiletCareAssisted) count++;
-    if (injectionsGiven) count++;
-    if (ivDripMonitored) count++;
-    if (exerciseMobilitySupported) count++;
-    return count;
-  }
+  /// Not started yet (the "Upcoming" bucket).
+  bool get isUpcoming => this == assigned || this == enRoute || this == arrived;
 
-  int get totalCount => 7;
+  bool get isFinished => this == completed || this == cancelled;
+
+  /// While the partner's live GPS is shared with the customer. The server also
+  /// accepts fixes while `assigned`, but tracking only starts on "Start travel".
+  bool get sharesLocation => this == enRoute || this == arrived || this == inProgress;
 }
 
+/// A home visit assigned to this partner — one `orders` row (`type = 'visit'`).
 @immutable
 class NurseVisit {
   final String id;
-  final String bookingId;
-  final String serviceType;
+
+  /// 'ALC-NUR-48213', shown to everyone.
+  final String code;
+  final String title;
+
+  /// nurse | doctor | physiotherapist
+  final String visitKind;
+  final String slot;
+  final bool isInstant;
+
+  /// Booked length of the visit; the timer runs from the OTP.
+  final int durationMinutes;
+
   final String patientName;
-  final int patientAge;
+  final int? patientAge;
   final String patientGender;
+  final String patientNotes;
+  final String contactName;
+  final String contactPhone;
   final String address;
   final String locality;
-  final String patientPhone;
-  final String emergencyPhone;
-  final String medicalCondition;
-  final List<String> instructions;
-  final String payAmount;
-  final String timing;
-  final String expectedOtp;
+  final String city;
+  final double? lat;
+  final double? lng;
+
   final VisitStatus status;
-  final bool isGpsVerified;
-  final bool isSelfieVerified;
-  final DateTime? checkInTime;
-  final DateTime? checkOutTime;
-  final VitalSignsLog? vitalsLog;
-  final ClinicalChecklist checklist;
-  final double? rating;
-  final String? customerReview;
+  final DateTime? createdAt;
+  final DateTime? assignedAt;
+  final DateTime? enRouteAt;
+  final DateTime? arrivedAt;
+  final DateTime? startedAt;
+  final DateTime? endsAt;
+  final DateTime? completedAt;
+  final String? earlyFinishReason;
+
+  /// Vital signs & visit report, filled in after the start OTP.
+  final VisitReport report;
+  final int? rating;
+  final String review;
 
   const NurseVisit({
     required this.id,
-    required this.bookingId,
-    required this.serviceType,
-    required this.patientName,
-    required this.patientAge,
-    required this.patientGender,
-    required this.address,
-    required this.locality,
-    required this.patientPhone,
-    this.emergencyPhone = '+91 80 4718 9000',
-    required this.medicalCondition,
-    this.instructions = const [],
-    required this.payAmount,
-    required this.timing,
-    required this.expectedOtp,
+    required this.code,
+    required this.title,
+    this.visitKind = 'nurse',
+    this.slot = '',
+    this.isInstant = false,
+    this.durationMinutes = 60,
+    this.patientName = '',
+    this.patientAge,
+    this.patientGender = '',
+    this.patientNotes = '',
+    this.contactName = '',
+    this.contactPhone = '',
+    this.address = '',
+    this.locality = '',
+    this.city = '',
+    this.lat,
+    this.lng,
     this.status = VisitStatus.assigned,
-    this.isGpsVerified = false,
-    this.isSelfieVerified = false,
-    this.checkInTime,
-    this.checkOutTime,
-    this.vitalsLog,
-    this.checklist = const ClinicalChecklist(),
+    this.createdAt,
+    this.assignedAt,
+    this.enRouteAt,
+    this.arrivedAt,
+    this.startedAt,
+    this.endsAt,
+    this.completedAt,
+    this.earlyFinishReason,
+    this.report = const VisitReport(),
     this.rating,
-    this.customerReview,
+    this.review = '',
   });
 
-  NurseVisit copyWith({
-    String? id,
-    String? bookingId,
-    String? serviceType,
-    String? patientName,
-    int? patientAge,
-    String? patientGender,
-    String? address,
-    String? locality,
-    String? patientPhone,
-    String? emergencyPhone,
-    String? medicalCondition,
-    List<String>? instructions,
-    String? payAmount,
-    String? timing,
-    String? expectedOtp,
-    VisitStatus? status,
-    bool? isGpsVerified,
-    bool? isSelfieVerified,
-    DateTime? checkInTime,
-    DateTime? checkOutTime,
-    VitalSignsLog? vitalsLog,
-    ClinicalChecklist? checklist,
-    double? rating,
-    String? customerReview,
-  }) {
+  /// Maps an `orders` row (as selected, returned by an RPC or sent by
+  /// realtime). Null when it isn't a visit this app can show.
+  static NurseVisit? tryFromOrder(Map<String, dynamic> row) {
+    final id = row['id'];
+    final status = VisitStatus.fromDb(row['status']);
+    if (id is! String || status == null) return null;
+    if (row['type'] != null && row['type'] != 'visit') return null;
+    final patient = row['patient'] is Map ? Map<String, dynamic>.from(row['patient'] as Map) : const {};
     return NurseVisit(
-      id: id ?? this.id,
-      bookingId: bookingId ?? this.bookingId,
-      serviceType: serviceType ?? this.serviceType,
-      patientName: patientName ?? this.patientName,
-      patientAge: patientAge ?? this.patientAge,
-      patientGender: patientGender ?? this.patientGender,
-      address: address ?? this.address,
-      locality: locality ?? this.locality,
-      patientPhone: patientPhone ?? this.patientPhone,
-      emergencyPhone: emergencyPhone ?? this.emergencyPhone,
-      medicalCondition: medicalCondition ?? this.medicalCondition,
-      instructions: instructions ?? this.instructions,
-      payAmount: payAmount ?? this.payAmount,
-      timing: timing ?? this.timing,
-      expectedOtp: expectedOtp ?? this.expectedOtp,
+      id: id,
+      code: _str(row['code']),
+      title: _str(row['title'], 'Home visit'),
+      visitKind: _str(row['visit_kind'], 'nurse'),
+      slot: _str(row['slot']),
+      isInstant: row['is_instant'] == true,
+      durationMinutes: _int(row['duration_minutes']) ?? 60,
+      patientName: _str(patient['name']),
+      patientAge: _int(patient['age']),
+      patientGender: _str(patient['gender']),
+      patientNotes: _str(patient['notes']),
+      contactName: _str(row['contact_name']),
+      contactPhone: _str(row['contact_phone']),
+      address: _str(row['address']),
+      locality: _str(row['locality']),
+      city: _str(row['city']),
+      lat: _double(row['lat']),
+      lng: _double(row['lng']),
+      status: status,
+      createdAt: _date(row['created_at']),
+      assignedAt: _date(row['assigned_at']),
+      enRouteAt: _date(row['en_route_at']),
+      arrivedAt: _date(row['arrived_at']),
+      startedAt: _date(row['started_at']),
+      endsAt: _date(row['ends_at']),
+      completedAt: _date(row['completed_at']),
+      earlyFinishReason: row['early_finish_reason'] as String?,
+      report: VisitReport.fromJson(row['report']),
+      rating: _int(row['rating']),
+      review: _str(row['review']),
+    );
+  }
+
+  String get displayPatientName => patientName.trim().isEmpty ? 'Patient' : patientName.trim();
+
+  /// "62 yrs · Female", or '' when neither is known.
+  String get patientSummary => [
+    if (patientAge != null) '$patientAge yrs',
+    if (patientGender.trim().isNotEmpty) patientGender.trim(),
+  ].join(' · ');
+
+  /// Address, locality and city, without repeats or blanks.
+  String get fullAddress {
+    final parts = <String>[];
+    for (final p in [address, locality, city]) {
+      final t = p.trim();
+      if (t.isNotEmpty && !parts.any((x) => x.toLowerCase().contains(t.toLowerCase()))) parts.add(t);
+    }
+    return parts.join(', ');
+  }
+
+  String get area => locality.trim().isNotEmpty ? locality.trim() : city.trim();
+
+  String get durationLabel {
+    final h = durationMinutes ~/ 60;
+    final m = durationMinutes % 60;
+    if (h == 0) return '$m min';
+    return m == 0 ? '$h hr${h == 1 ? '' : 's'}' : '$h hr $m min';
+  }
+
+  bool get hasCoordinates => lat != null && lng != null;
+
+  /// The day it sits on in the schedule: when it started, else when it was
+  /// assigned / booked (orders keep the slot as text, not a date).
+  DateTime? get scheduleDate => (startedAt ?? assignedAt ?? createdAt)?.toLocal();
+
+  /// Finishing before [endsAt] needs a reason (flagged to the admin).
+  bool isEarlyAt(DateTime now) => endsAt != null && now.isBefore(endsAt!);
+
+  static const minEarlyReasonLength = 10;
+
+  static bool isValidEarlyReason(String? reason) => (reason ?? '').trim().length >= minEarlyReasonLength;
+
+  /// Why "Complete visit" can't go through right now ([earlyReason] is what the
+  /// partner typed, if anything), or null when it can. Same rules as the
+  /// `complete_visit` RPC.
+  String? completionBlocker(DateTime now, {String? earlyReason}) {
+    if (status != VisitStatus.inProgress) return "Start the visit with the patient's OTP first.";
+    if (!report.isComplete) return 'Complete the visit report first.';
+    if (isEarlyAt(now) && !isValidEarlyReason(earlyReason)) {
+      return 'The booked time isn’t over yet. Give a reason (at least $minEarlyReasonLength characters) to finish early.';
+    }
+    return null;
+  }
+
+  NurseVisit copyWith({VisitStatus? status, VisitReport? report}) {
+    return NurseVisit(
+      id: id,
+      code: code,
+      title: title,
+      visitKind: visitKind,
+      slot: slot,
+      isInstant: isInstant,
+      durationMinutes: durationMinutes,
+      patientName: patientName,
+      patientAge: patientAge,
+      patientGender: patientGender,
+      patientNotes: patientNotes,
+      contactName: contactName,
+      contactPhone: contactPhone,
+      address: address,
+      locality: locality,
+      city: city,
+      lat: lat,
+      lng: lng,
       status: status ?? this.status,
-      isGpsVerified: isGpsVerified ?? this.isGpsVerified,
-      isSelfieVerified: isSelfieVerified ?? this.isSelfieVerified,
-      checkInTime: checkInTime ?? this.checkInTime,
-      checkOutTime: checkOutTime ?? this.checkOutTime,
-      vitalsLog: vitalsLog ?? this.vitalsLog,
-      checklist: checklist ?? this.checklist,
-      rating: rating ?? this.rating,
-      customerReview: customerReview ?? this.customerReview,
+      createdAt: createdAt,
+      assignedAt: assignedAt,
+      enRouteAt: enRouteAt,
+      arrivedAt: arrivedAt,
+      startedAt: startedAt,
+      endsAt: endsAt,
+      completedAt: completedAt,
+      earlyFinishReason: earlyFinishReason,
+      report: report ?? this.report,
+      rating: rating,
+      review: review,
     );
   }
 }
+
+String _str(Object? v, [String fallback = '']) {
+  final s = v == null ? '' : '$v'.trim();
+  return s.isEmpty ? fallback : s;
+}
+
+int? _int(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}'.trim());
+
+double? _double(Object? v) => v is num ? v.toDouble() : double.tryParse('${v ?? ''}'.trim());
+
+DateTime? _date(Object? v) => v == null ? null : DateTime.tryParse('$v');

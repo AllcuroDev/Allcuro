@@ -46,3 +46,6 @@ app.*.map.json
 
 # Supabase keys (see supabase.example.json)
 supabase.json
+
+# Google Maps SDK key for iOS (see ios/Flutter/Maps.xcconfig.example)
+ios/Flutter/Maps.xcconfig

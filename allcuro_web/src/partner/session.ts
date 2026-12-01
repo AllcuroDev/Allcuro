@@ -16,6 +16,22 @@ import type { RegistryRecord } from './auth/data'
 
 export type ProviderRole = 'nurse' | 'clinician' | 'centre'
 
+/** A clinician is a doctor (NMC register) or a physiotherapist (certificate only). Also partners.kind. */
+export type ClinicianProfession = 'doctor' | 'physiotherapist'
+
+export const PROFESSION_LABEL: Record<ClinicianProfession, string> = { doctor: 'Doctor', physiotherapist: 'Physiotherapist' }
+
+/** Freelance or full-time — picked by nurses, doctors and physios right after the role, before KYC. */
+export type Engagement = 'freelance' | 'fullTime'
+
+/** Also the value stored in partners.employment_type. */
+export const ENGAGEMENT_LABEL: Record<Engagement, string> = { freelance: 'Freelance', fullTime: 'Full-time' }
+
+const engagementFrom = (v: unknown): Engagement | null => {
+  const n = typeof v === 'string' ? v.trim().toLowerCase() : ''
+  return n === 'freelance' ? 'freelance' : n === 'fulltime' || n === 'full-time' ? 'fullTime' : null
+}
+
 /** incomplete → onboarding (setup hub) → underReview → verified (live, approved by admin). */
 export type NurseVerificationStatus = 'incomplete' | 'onboarding' | 'underReview' | 'verified' | 'rejected' | 'suspended'
 
@@ -50,6 +66,10 @@ export interface PartnerSession {
   isLoggedIn: boolean
   phone: string
   role: ProviderRole | null
+  /** Doctor or physiotherapist, for the clinician role (picked on the role screen). */
+  clinicianProfession: ClinicianProfession | null
+  /** Freelance / full-time per visit-based role; missing until picked. */
+  engagement: Partial<Record<ProviderRole, Engagement>>
   nurseStatus: NurseVerificationStatus
   clinicianStatus: NurseVerificationStatus
   centreStatus: CentreVerificationStatus
@@ -77,6 +97,8 @@ const initial: PartnerSession = {
   isLoggedIn: false,
   phone: '',
   role: null,
+  clinicianProfession: null,
+  engagement: {},
   nurseStatus: 'incomplete',
   clinicianStatus: 'incomplete',
   centreStatus: 'incomplete',
@@ -104,6 +126,18 @@ export const practitionerStatus = (s: PartnerSession): NurseVerificationStatus =
 
 export const practitionerIdentity = (s: PartnerSession): VerifiedIdentity | null =>
   s.role === 'clinician' ? s.clinicianIdentity : s.nurseIdentity
+
+export const activeEngagement = (s: PartnerSession): Engagement | null => (s.role ? (s.engagement?.[s.role] ?? null) : null)
+
+/** Doctor unless the partner picked physiotherapist (older sessions predate the choice). */
+export const activeProfession = (s: PartnerSession): ClinicianProfession => s.clinicianProfession ?? 'doctor'
+
+/** Nurses, doctors and physios pick freelance / full-time before KYC. Partners who finished KYC before this step existed skip it. */
+export const engagementPending = (s: PartnerSession) => usesNurseShell(s.role) && !activeEngagement(s) && practitionerIdentity(s) == null
+
+/** "Nurse", "Doctor", "Physiotherapist" or "Care centre". */
+export const roleLabel = (s: PartnerSession) =>
+  s.role === 'nurse' ? 'Nurse' : s.role === 'clinician' ? PROFESSION_LABEL[activeProfession(s)] : s.role === 'centre' ? 'Care centre' : 'Partner'
 
 export const identityPending = (s: PartnerSession) =>
   usesNurseShell(s.role) && practitionerIdentity(s) == null
@@ -153,6 +187,7 @@ function fromDbStatus(st: DbStatus, centre: boolean): NurseVerificationStatus | 
 interface PartnerRow {
   id: string
   role: ProviderRole
+  kind?: string
   status: DbStatus
   display_name: string
   admin_note: string
@@ -165,7 +200,7 @@ interface PartnerRow {
   site_visit_at?: string | null
 }
 
-const ROW_COLUMNS = 'id, role, status, display_name, admin_note, identity, bank, details, photo_url, rating, review_count, site_visit_at'
+const ROW_COLUMNS = 'id, role, kind, status, display_name, admin_note, identity, bank, details, photo_url, rating, review_count, site_visit_at'
 
 /** The admin-maintained, read-only bits of a row. */
 const rowExtras = (r: PartnerRow) => ({
@@ -175,14 +210,12 @@ const rowExtras = (r: PartnerRow) => ({
   siteVisitAt: r.site_visit_at ?? null,
 })
 
-const kindFor = (role: ProviderRole, identity: VerifiedIdentity | null) =>
+const kindFor = (s: PartnerSession, role: ProviderRole, identity: VerifiedIdentity | null) =>
   role === 'centre'
     ? 'centre'
     : role === 'nurse'
       ? 'nurse'
-      : identity?.profession?.toLowerCase() === 'physiotherapist'
-        ? 'physiotherapist'
-        : 'doctor'
+      : (s.clinicianProfession ?? (identity?.profession?.toLowerCase() === 'physiotherapist' ? 'physiotherapist' : 'doctor'))
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
@@ -198,10 +231,11 @@ function beds(g: Record<string, unknown>) {
 function rowFor(s: PartnerSession, role: ProviderRole) {
   const identity = role === 'clinician' ? s.clinicianIdentity : role === 'nurse' ? s.nurseIdentity : null
   const status = role === 'centre' ? s.centreStatus : role === 'clinician' ? s.clinicianStatus : s.nurseStatus
-  const g = s.signup
+  const engagement = role === 'centre' ? null : (s.engagement?.[role] ?? null)
+  const g = engagement ? { ...s.signup, engagement } : s.signup
   const base = {
     role,
-    kind: kindFor(role, identity),
+    kind: kindFor(s, role, identity),
     status: toDbStatus(status),
     display_name: s.name,
     phone: s.phone ? toE164(s.phone) : '',
@@ -221,6 +255,7 @@ function rowFor(s: PartnerSession, role: ProviderRole) {
       food_menu: str(g.sampleFoodMenu),
       services_included: strs(g.servicesIncluded),
       room_types: strs(g.roomTypes),
+      experience_years: Number(g.experienceYears) || 0,
       total_beds: beds(g).total,
       beds_available: beds(g).free,
       is_available: g.acceptingPlacements !== false,
@@ -233,7 +268,7 @@ function rowFor(s: PartnerSession, role: ProviderRole) {
     council: identity?.council ?? str(g.council),
     experience_years: Number(g.experienceYears) || 0,
     previous_employer: str(g.previousEmployer),
-    employment_type: str(g.employmentType) || 'Full-time',
+    employment_type: engagement ? ENGAGEMENT_LABEL[engagement] : str(g.employmentType) || 'Full-time',
     specialisations: strs(g.specialisations),
     skills: strs(g.skills),
     // Only the last 4 Aadhaar digits are stored; the card photo is in details.documents.
@@ -310,8 +345,12 @@ export async function refreshPartner() {
     if (!has('clinician')) next.clinicianStatus = 'incomplete'
     if (!has('centre')) next.centreStatus = 'incomplete'
     next.partnerIds = {}
+    next.engagement = { ...(next.engagement ?? {}) }
     for (const r of rows) {
       next.partnerIds = { ...next.partnerIds, [r.role]: r.id }
+      const engagement = engagementFrom(r.details?.engagement)
+      if (engagement) next.engagement[r.role] = engagement
+      if (r.role === 'clinician' && (r.kind === 'doctor' || r.kind === 'physiotherapist')) next.clinicianProfession = r.kind
       if (r.role === 'centre') next.centreStatus = fromDbStatus(r.status, true)
       else if (r.role === 'clinician') next.clinicianStatus = fromDbStatus(r.status, false)
       else next.nurseStatus = fromDbStatus(r.status, false)
@@ -369,10 +408,21 @@ export async function partnerVerifyOtp(phone: string, otp: string) {
   await refreshPartner()
 }
 
-export const selectRole = (role: ProviderRole) => {
-  partnerSession.set((s) => ({ ...s, role }))
+/** `profession` is set when the role is clinician (doctor / physiotherapist). */
+export const selectRole = (role: ProviderRole, profession?: ClinicianProfession) => {
+  partnerSession.set((s) => ({ ...s, role, clinicianProfession: profession ?? s.clinicianProfession ?? null }))
   void refreshPartner()
 }
+
+/** Freelance / full-time for the active role; null goes back to that choice (from identity verification). Saved with the row at KYC. */
+export const setEngagement = (engagement: Engagement | null) =>
+  partnerSession.set((s) => {
+    if (!s.role) return s
+    const next = { ...(s.engagement ?? {}) }
+    if (engagement) next[s.role] = engagement
+    else delete next[s.role]
+    return { ...s, engagement: next }
+  })
 
 /** Switch role from the profile screen (the app sends you back to role select). */
 export const clearRole = () => partnerSession.set((s) => ({ ...s, role: null }))

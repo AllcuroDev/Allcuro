@@ -17,6 +17,7 @@ import {
   Pill,
   FileText,
   TicketPercent,
+  ReceiptText,
 } from 'lucide-react';
 import type { NavSection } from '../types/admin';
 
@@ -24,6 +25,8 @@ interface SidebarProps {
   currentSection: NavSection;
   onSelectSection: (section: NavSection) => void;
   pendingVerifications: number;
+  /** Paid home visits with no partner yet. */
+  needsAssignment: number;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
 }
@@ -32,6 +35,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentSection,
   onSelectSection,
   pendingVerifications,
+  needsAssignment,
   isCollapsed,
   onToggleCollapse,
 }) => {
@@ -62,6 +66,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <LayoutDashboard size={18} className="item-icon" />
             {!isCollapsed && <span className="item-label">Marketplace Overview</span>}
+          </button>
+
+          <button
+            className={`nav-menu-item ${currentSection === 'orders' ? 'active' : ''}`}
+            onClick={() => onSelectSection('orders')}
+            title={isCollapsed ? `Bookings & Orders (${needsAssignment} need a partner)` : undefined}
+          >
+            <ReceiptText size={18} className="item-icon" />
+            {!isCollapsed && <span className="item-label">Bookings &amp; Orders</span>}
+            {needsAssignment > 0 && (
+              <span
+                className={`pill-badge alert-badge ${isCollapsed ? 'dot-badge' : ''}`}
+                title={`${needsAssignment} paid visit${needsAssignment === 1 ? '' : 's'} need a partner`}
+              >
+                {isCollapsed ? '' : needsAssignment}
+              </span>
+            )}
           </button>
 
           <button

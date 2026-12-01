@@ -467,7 +467,7 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
                 {field(
                   'Employment',
                   <select value={p.employment_type} onChange={(e) => set('employment_type', e.target.value)}>
-                    {['Full-time', 'Part-time', 'Live-in'].map((x) => (
+                    {['Freelance', 'Full-time', 'Part-time', 'Live-in'].map((x) => (
                       <option key={x}>{x}</option>
                     ))}
                   </select>,
@@ -699,6 +699,7 @@ const DOC_LABELS: Record<string, string> = {
   aadhaar_front: 'Aadhaar (front)',
   aadhaar_back: 'Aadhaar (back)',
   nursing_registration_certificate: 'Nursing council certificate',
+  physio_registration_certificate: 'Physiotherapy registration certificate',
   'nd-hpr': 'HPR / ABHA ID',
   'nd-3': 'Degree / diploma',
   'nd-med': 'Medical fitness',
@@ -719,9 +720,18 @@ interface RegistryInfo {
   verifyUrl?: string | null;
 }
 
-/** Nurses without an NUID: State Nursing Council registration, checked by hand against the certificate. */
-const STATE_COUNCIL_SOURCE = 'State Nursing Council';
-const CERTIFICATE_DOC_ID = 'nursing_registration_certificate';
+/** Registrations with no online register: checked by hand against the uploaded certificate.
+ * Nurses without an NUID (State Nursing Council) and physiotherapists (certificate only). */
+const CERTIFICATE_SOURCES: Record<string, { docId: string; badge: string }> = {
+  'State Nursing Council': {
+    docId: 'nursing_registration_certificate',
+    badge: 'State Nursing Council registration — check the certificate by hand',
+  },
+  'Physiotherapy registration certificate': {
+    docId: 'physio_registration_certificate',
+    badge: 'Physiotherapist — check the registration certificate by hand',
+  },
+};
 
 /** Opens a kyc-documents file through a short-lived signed URL. */
 const CertificateLink: React.FC<{ path: string; fileName?: string }> = ({ path, fileName }) => {
@@ -743,11 +753,11 @@ const CertificateLink: React.FC<{ path: string; fileName?: string }> = ({ path, 
 };
 
 /** What the INC NRTS / NMC register returned when the partner verified (partners.identity.registry),
- * or — for nurses without an NUID — the State Nursing Council details they entered. */
+ * or — for State Council nurses and physiotherapists — what they entered plus their certificate. */
 const RegistryCheck: React.FC<{ identity: Record<string, unknown>; details: Record<string, unknown> | null }> = ({ identity, details }) => {
   const r = (identity.registry ?? null) as RegistryInfo | null;
-  const stateCouncil = r?.source === STATE_COUNCIL_SOURCE;
-  const certificate = asDocs(details)[CERTIFICATE_DOC_ID];
+  const byCertificate = r?.source ? CERTIFICATE_SOURCES[r.source] : undefined;
+  const certificate = byCertificate ? asDocs(details)[byCertificate.docId] : undefined;
   return (
     <section>
       <h3>Council register check</h3>
@@ -760,8 +770,8 @@ const RegistryCheck: React.FC<{ identity: Record<string, unknown>; details: Reco
           <p className={`registry-badge ${r.autoVerified ? 'is-ok' : 'is-warn'}`}>
             {r.autoVerified
               ? `Verified with ${r.source ?? 'register'}`
-              : stateCouncil
-                ? 'State Nursing Council registration — check the certificate by hand'
+              : byCertificate
+                ? byCertificate.badge
                 : `Not auto-verified — ${r.source ?? 'register'} was unavailable`}
             {r.checkedAt && <span className="date-sub"> · {fmtDate(r.checkedAt)}</span>}
           </p>
@@ -778,7 +788,7 @@ const RegistryCheck: React.FC<{ identity: Record<string, unknown>; details: Reco
               Open the official NRTS record
             </a>
           )}
-          {stateCouncil &&
+          {byCertificate &&
             (certificate?.path ? (
               <CertificateLink path={certificate.path} fileName={certificate.fileName} />
             ) : (

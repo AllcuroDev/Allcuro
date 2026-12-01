@@ -55,6 +55,7 @@ Nurse nurseFromRow(Map<String, dynamic> p, List<Map<String, dynamic>> offers) {
     employment: switch (rowText(p, 'employment_type').toLowerCase()) {
       'part-time' => Employment.partTime,
       'live-in' => Employment.liveIn,
+      'freelance' => Employment.freelance,
       _ => Employment.fullTime,
     },
   );

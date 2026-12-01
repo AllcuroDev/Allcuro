@@ -167,6 +167,29 @@ class IdentityService {
   /// [RegistryRecord.source] for State Nursing Council registrations.
   static const stateCouncilSource = 'State Nursing Council';
 
+  /// Physiotherapist: no register lookup and no number — just the name and
+  /// the uploaded registration certificate, which ALLCURO checks by hand.
+  RegistryRecord physioCertificateRecord({required String name}) {
+    final cleanName = name.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (cleanName.length < 2) {
+      throw const VerificationException('Enter your full name exactly as on your registration certificate.');
+    }
+    return RegistryRecord(
+      registeredName: cleanName,
+      council: '',
+      qualification: '',
+      source: physioCertificateSource,
+      autoVerified: false,
+      fields: _rows([
+        ('Name (entered)', cleanName),
+        ('Check', 'Registration certificate uploaded — to be verified by ALLCURO'),
+      ]),
+    );
+  }
+
+  /// [RegistryRecord.source] for physiotherapists (certificate only).
+  static const physioCertificateSource = 'Physiotherapy registration certificate';
+
   Future<List<MedicalCouncil>> doctorCouncils() => VerificationApi.doctorStates();
 
   Future<List<int>> doctorYears() => VerificationApi.doctorYears();

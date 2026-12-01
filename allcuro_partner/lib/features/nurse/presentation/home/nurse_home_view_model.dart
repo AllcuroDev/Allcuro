@@ -1,63 +1,52 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/models/job_request_summary.dart';
 import '../../data/models/nurse_visit_model.dart';
-import '../../data/models/shift.dart';
 import '../../data/nurse_repository.dart';
 import '../nurse_providers.dart';
+import '../visits/assigned_visits_provider.dart';
 
-/// Aggregated view of everything `NurseHomeScreen` shows — computed from
-/// the same pending-requests, shifts, and live visit data.
+/// Aggregated view of everything `NurseHomeScreen` shows — derived from the
+/// live assigned-visits list plus the local duty toggle.
 class NurseHomeSummary {
-  final int pendingRequestCount;
-  final int shiftsThisWeek;
-  final Shift? nextShift;
-  final NurseVisit? activeVisit;
-  final List<JobRequestSummary> previewRequests;
+  /// Assigned visits not started yet.
+  final int upcomingCount;
+  final int completedCount;
+
+  /// The visit to act on now (in progress, else furthest along, else next).
+  final NurseVisit? currentVisit;
+
+  /// A few upcoming visits for the "Assigned to you" preview.
+  final List<NurseVisit> previewVisits;
   final bool isOnDuty;
   final String shiftTiming;
 
   const NurseHomeSummary({
-    required this.pendingRequestCount,
-    required this.shiftsThisWeek,
-    required this.nextShift,
-    required this.activeVisit,
-    required this.previewRequests,
+    required this.upcomingCount,
+    required this.completedCount,
+    required this.currentVisit,
+    required this.previewVisits,
     required this.isOnDuty,
     required this.shiftTiming,
   });
 }
 
-final nurseHomeViewModelProvider =
-    AsyncNotifierProvider<NurseHomeViewModel, NurseHomeSummary>(
-      NurseHomeViewModel.new,
-    );
+final nurseHomeViewModelProvider = AsyncNotifierProvider<NurseHomeViewModel, NurseHomeSummary>(
+  NurseHomeViewModel.new,
+);
 
 class NurseHomeViewModel extends AsyncNotifier<NurseHomeSummary> {
   NurseRepository get _repository => ref.read(nurseRepositoryProvider);
 
   @override
   Future<NurseHomeSummary> build() async {
-    final requests = await _repository.pendingRequests();
-    final shifts = await _repository.shifts();
-    final activeVisit = await _repository.getActiveVisit();
-    final active = shifts.where((s) => s.status != ShiftStatus.completed);
-
-    Shift? nextShift;
-    for (final shift in shifts) {
-      if (shift.status == ShiftStatus.ongoing ||
-          shift.status == ShiftStatus.upcoming) {
-        nextShift = shift;
-        break;
-      }
-    }
-
+    final visits = await ref.watch(assignedVisitsProvider.future);
+    final current = currentVisitOf(visits);
+    final upcoming = visits.where((v) => v.status.isUpcoming).toList();
     return NurseHomeSummary(
-      pendingRequestCount: requests.length,
-      shiftsThisWeek: active.length,
-      nextShift: nextShift,
-      activeVisit: activeVisit,
-      previewRequests: requests.take(2).toList(),
+      upcomingCount: upcoming.length,
+      completedCount: visits.where((v) => v.status == VisitStatus.completed).length,
+      currentVisit: current,
+      previewVisits: upcoming.where((v) => v.id != current?.id).take(2).toList(),
       isOnDuty: _repository.isOnDuty,
       shiftTiming: _repository.currentShiftTiming,
     );

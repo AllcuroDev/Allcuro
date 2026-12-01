@@ -9,7 +9,7 @@ import { site } from '../data/site'
 import { inr } from '../lib/format'
 import { navigate } from '../router'
 import { requireLogin, useAuth } from '../state/auth'
-import { createBooking, type Payment } from '../state/bookings'
+import type { CheckoutRequest } from '../lib/cashfree'
 import { contentReady } from '../state/content'
 import { NotFound } from './CategoryPage'
 
@@ -205,29 +205,14 @@ export function CentreBookingPage({ id }: { id: string }) {
     })
   }
 
-  const onPaid = async (payment: Payment) => {
-    const booking = await createBooking({
-      type: 'centre',
-      title: `${c.name} · ${r.title}`,
-      when: `Check-in: Tomorrow, 10:00 AM · ${d.days} Days`,
-      amount: billTotal(lines),
-      liveStatus: 'assigned',
-      patientName: patient.name.trim(),
-      patientAge: parseInt(patient.age, 10),
-      patientGender: patient.gender,
-      address: `${c.name}, ${c.locality}, ${c.city}`,
-      locality: `${c.locality}, ${c.city}`,
-      providerName: c.name,
-      providerPhone: c.phone,
-      providerRating: c.rating ?? 0,
-      providerQualifications: `Field Audited · ${c.staffRatio} Staff Ratio · Licence ${c.licence}`,
-      roomType: r.title,
-      condition: patient.notes.trim() || undefined,
-      formalities: centreFormalities,
-      payment,
-    })
-    navigate(`/bookings/${booking.id}`, { replace: true })
-  }
+  const checkoutRequest = (): CheckoutRequest => ({
+    type: 'centre',
+    partnerId: c.partnerId,
+    roomType: r.title,
+    days: d.days,
+    patient: { name: patient.name.trim(), age: parseInt(patient.age, 10), gender: patient.gender, notes: patient.notes.trim() },
+    contactName: profile?.name || undefined,
+  })
 
   return (
     <>
@@ -306,7 +291,7 @@ export function CentreBookingPage({ id }: { id: string }) {
           <StepTitle n={4}>Bring these to the centre desk</StepTitle>
           <ul className="panel list-yes">
             <li>
-              <CheckIcon size={16} /> <span>Share your check-in OTP with the receptionist</span>
+              <CheckIcon size={16} /> <span>Show your booking code from My Bookings at the reception desk</span>
             </li>
             {centreFormalities
               .filter((f) => !f.includes('OTP'))
@@ -341,8 +326,9 @@ export function CentreBookingPage({ id }: { id: string }) {
         <PaymentDialog
           title={`${c.name} · ${r.title} · ${d.days} days`}
           lines={lines}
+          request={checkoutRequest}
           onClose={() => setPaying(false)}
-          onPaid={onPaid}
+          onPaid={(id) => navigate(`/bookings/${id}`, { replace: true })}
         />
       )}
     </>

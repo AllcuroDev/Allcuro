@@ -5,7 +5,10 @@ import { toast } from '../../lib/toast'
 import { PR } from '../routes'
 import { practitionerIdentity, practitionerStatus, setPractitionerStatus, usePartnerSession } from '../session'
 import { PBody, PCard, PIcon, PSectionTitle, Toggle, ToolTile, type PIconName } from '../ui'
-import { SOS_LOCATION_NOTE, type JobRequestSummary, type NurseVisit } from './data'
+import { SOS_LOCATION_NOTE } from './data'
+import { directionsUrl } from '../../lib/googleMaps'
+import { currentVisit, destinationOf, durationLabel, fullAddress, isOpen, patientLine, useVisits, type PartnerOrder } from './orders'
+import { AssignedCard, VisitsEmpty } from './RequestsPages'
 import { ProgressBar, SosButton } from './parts'
 import {
   availabilityStore,
@@ -14,14 +17,10 @@ import {
   greeting,
   hasPoliceConsent,
   nurseDocs,
-  mapsUrl,
-  requestsStore,
   setDutyStatus,
   setupProgress,
-  shiftsStore,
   telUrl,
   timingHours,
-  visitStore,
 } from './state'
 
 // Partner home for nurses and clinicians — features/nurse/presentation/home/nurse_home_screen.dart.
@@ -104,136 +103,105 @@ function DutyStatusBar() {
 // ---------------------------------------------------------------- verified dashboard
 
 function LiveDashboard() {
-  const requests = requestsStore.use()
-  const shifts = shiftsStore.use()
-  const visit = visitStore.use()
-  const active = shifts.filter((s) => s.status !== 'completed')
-  const nextShift = shifts.find((s) => s.status === 'ongoing' || s.status === 'upcoming')
+  const visits = useVisits()
+  const current = currentVisit(visits.orders)
+  const open = visits.orders.filter(isOpen)
+  const completed = visits.orders.filter((o) => o.status === 'completed').length
+  const others = open.filter((o) => o.id !== current?.id)
 
   return (
     <>
-      {visit && visit.status !== 'completed' && <ActiveVisitCard visit={visit} />}
+      {current && <ActiveVisitCard order={current} />}
 
       <div className="pn-stat-row">
         <div className="pn-stat is-coral">
           <div className="pn-stat-top">
-            <strong>{requests.length}</strong>
-            <span>Action Required</span>
+            <strong>{open.length}</strong>
+            <span>Open</span>
           </div>
-          <span className="pn-stat-label">Pending requests</span>
+          <span className="pn-stat-label">Assigned visits</span>
         </div>
         <div className="pn-stat is-primary">
           <div className="pn-stat-top">
-            <strong>{active.length}</strong>
-            <span>Scheduled</span>
+            <strong>{completed}</strong>
+            <span>Done</span>
           </div>
-          <span className="pn-stat-label">Upcoming shifts</span>
+          <span className="pn-stat-label">Completed visits</span>
         </div>
       </div>
 
-      <section className="pn-stack" aria-labelledby="pn-upcoming">
+      <section className="pn-stack" aria-labelledby="pn-assigned">
         <PSectionTitle action={<Link to={PR.nurseSchedule}>View schedule</Link>}>
-          <span id="pn-upcoming">Upcoming Schedule</span>
+          <span id="pn-assigned">Assigned to you</span>
         </PSectionTitle>
-        {nextShift ? (
-          <PCard className="pn-rowcard">
-            <span className="pn-circle">
-              <PIcon name="calendar" size={20} />
-            </span>
-            <div className="p-row-grow">
-              <strong className="pn-title">{nextShift.timing}</strong>
-              <span className="p-muted pn-small">
-                {nextShift.serviceType} · {nextShift.patientName} · {nextShift.locality}
-              </span>
-            </div>
-          </PCard>
-        ) : (
-          <PCard>
-            <span className="p-muted">No upcoming shifts yet. Shifts you accept will show up here.</span>
-          </PCard>
-        )}
-      </section>
-
-      <section className="pn-stack" aria-labelledby="pn-newreq">
-        <PSectionTitle action={<Link to={PR.nurseRequests}>See all</Link>}>
-          <span id="pn-newreq">New Patient Requests</span>
-        </PSectionTitle>
-        {requests.length === 0 ? (
-          <p className="p-muted pn-pad">No visit requests yet. You’ll see them here once families start booking.</p>
-        ) : (
+        {others.length > 0 ? (
           <ul className="p-list">
-            {requests.slice(0, 2).map((r) => (
-              <li key={r.id}>
-                <RequestPreview request={r} />
+            {others.slice(0, 3).map((o) => (
+              <li key={o.id}>
+                <AssignedCard order={o} />
               </li>
             ))}
           </ul>
+        ) : current ? (
+          <p className="p-muted pn-pad">No other visits assigned right now.</p>
+        ) : (
+          <PCard>
+            <VisitsEmpty visits={visits} />
+          </PCard>
         )}
       </section>
     </>
   )
 }
 
-function ActiveVisitCard({ visit }: { visit: NurseVisit }) {
-  const isReached = visit.status === 'reached'
-  const isInProgress = visit.status === 'inProgress'
+function ActiveVisitCard({ order }: { order: PartnerOrder }) {
+  const address = fullAddress(order)
+  const destination = destinationOf(order)
+  const phone = order.contact_phone.trim()
+  const pill =
+    order.status === 'in_progress'
+      ? 'VISIT IN PROGRESS'
+      : order.status === 'arrived'
+        ? 'ARRIVED AT LOCATION'
+        : order.status === 'en_route'
+          ? 'ON THE WAY'
+          : 'NEXT ASSIGNED VISIT'
   return (
     <section className="pn-active" aria-label="Current visit">
       <div className="pn-active-top">
         <span className="pn-live-pill">
           <span aria-hidden="true" />
-          {isInProgress ? 'ACTIVE IN-PROGRESS VISIT' : isReached ? 'ARRIVED AT LOCATION' : 'CURRENT BOOKING ACTION'}
+          {pill}
         </span>
-        <span className="pn-ref">{visit.bookingId}</span>
+        <span className="pn-ref">{order.code}</span>
       </div>
       <div className="pn-active-body">
         <span className="pn-circle">
           <PIcon name="pin" size={22} />
         </span>
-        <div className="p-row-grow">
-          <strong className="pn-title pn-lg">
-            {visit.patientName} ({visit.patientAge}y, {visit.patientGender})
-          </strong>
-          <span className="pn-coral pn-small">{visit.medicalCondition}</span>
-          <span className="p-muted pn-small">{visit.locality}</span>
+        <div className="p-row-grow pn-ellipsis-col">
+          <strong className="pn-title pn-lg">{patientLine(order)}</strong>
+          <span className="pn-coral pn-small">{order.title}</span>
+          <span className="p-muted pn-small">
+            {order.is_instant ? 'Instant' : order.slot || 'Slot not set'} · {durationLabel(order.duration_minutes)}
+          </span>
+          <span className="p-muted pn-small">{order.locality || address}</span>
         </div>
       </div>
       <div className="pn-active-actions">
-        <a
-          className="p-btn p-btn-outline pn-btn-primary-text"
-          href={mapsUrl(visit.address)}
-          target="_blank"
-          rel="noreferrer"
-          onClick={() => toast(`Navigating to ${visit.address}…`, 'info')}
-        >
+        <a className="p-btn p-btn-outline pn-btn-primary-text" href={directionsUrl(destination ?? address)} target="_blank" rel="noreferrer">
           <PIcon name="navigate" size={16} /> Maps
         </a>
-        <a className="p-btn p-btn-outline" href={telUrl(visit.patientPhone)} onClick={() => toast(`Dialing ${visit.patientPhone}…`)}>
-          <PIcon name="phone" size={16} /> Call
-        </a>
-        <Link to={PR.nurseVisitExecution} className="p-btn p-btn-primary pn-grow2">
-          <PIcon name="play" size={16} /> {isInProgress ? 'Clinical Log' : 'Start Visit'}
+        {phone && (
+          <a className="p-btn p-btn-outline" href={telUrl(phone)}>
+            <PIcon name="phone" size={16} /> Call
+          </a>
+        )}
+        <Link to={PR.nurseVisit(order.id)} className="p-btn p-btn-primary pn-grow2">
+          <PIcon name="play" size={16} /> {order.status === 'in_progress' ? 'Visit report' : order.status === 'assigned' ? 'Open visit' : 'Continue'}
         </Link>
       </div>
     </section>
-  )
-}
-
-function RequestPreview({ request: r }: { request: JobRequestSummary }) {
-  return (
-    <Link to={PR.nurseRequestDetail(r.id)} className="p-card pn-rowcard pn-tap">
-      <span className="pn-circle is-coral">
-        <PIcon name="bolt" size={18} />
-      </span>
-      <span className="p-row-grow pn-ellipsis-col">
-        <strong className="pn-title pn-ellipsis">{r.serviceType}</strong>
-        <span className="p-muted pn-small pn-ellipsis">
-          {r.patientName} · {r.locality}
-        </span>
-      </span>
-      <strong className="pn-pay">{r.pay}</strong>
-      <PIcon name="chevron" size={18} />
-    </Link>
   )
 }
 

@@ -9,7 +9,8 @@ import '../../../core/theme/app_theme.dart';
 /// this screen is here for the case where one account can act as either
 /// (or for onboarding a brand-new partner account).
 class RoleSelectScreen extends StatelessWidget {
-  final ValueChanged<ProviderRole> onSelect;
+  /// The role, plus doctor / physiotherapist for [ProviderRole.clinician].
+  final void Function(ProviderRole role, ClinicianProfession? profession) onSelect;
 
   const RoleSelectScreen({super.key, required this.onSelect});
 
@@ -72,23 +73,35 @@ class RoleSelectScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 32),
-                _RoleCard(
+                BrandChoiceCard(
                   icon: Icons.medical_services_outlined,
                   title: "I'm a Nurse",
                   description:
-                      'Verify your NUID or State Nursing Council registration, then accept shift requests.',
-                  onTap: () => onSelect(ProviderRole.nurse),
+                      'Verify your NUID or State Nursing Council registration, then accept home-care requests.',
+                  onTap: () => onSelect(ProviderRole.nurse, null),
                 ),
                 const SizedBox(height: 16),
-                _RoleCard(
+                BrandChoiceCard(
                   icon: Icons.medical_information_outlined,
                   title: "I'm a Doctor",
                   description:
                       'Verify your NMC registration and take home-visit consultations on your schedule.',
-                  onTap: () => onSelect(ProviderRole.clinician),
+                  onTap: () => onSelect(ProviderRole.clinician, ClinicianProfession.doctor),
                 ),
-                // Homecare centres, physiotherapists and caregivers will sign up
-                // here later — their onboarding isn't open yet.
+                const SizedBox(height: 16),
+                BrandChoiceCard(
+                  icon: Icons.accessibility_new_rounded,
+                  title: "I'm a Physiotherapist",
+                  description: 'Upload your registration certificate and take home physiotherapy sessions.',
+                  onTap: () => onSelect(ProviderRole.clinician, ClinicianProfession.physiotherapist),
+                ),
+                const SizedBox(height: 16),
+                BrandChoiceCard(
+                  icon: Icons.apartment_rounded,
+                  title: 'I run a Care Centre',
+                  description: 'List your elder-care or rehab centre, rooms and beds for family placements.',
+                  onTap: () => onSelect(ProviderRole.centre, null),
+                ),
               ],
             ),
           ),
@@ -98,13 +111,15 @@ class RoleSelectScreen extends StatelessWidget {
   }
 }
 
-class _RoleCard extends StatelessWidget {
+/// A tappable option on the dark brand screens (role, freelance / full-time).
+class BrandChoiceCard extends StatelessWidget {
   final IconData icon;
   final String title;
   final String description;
   final VoidCallback onTap;
 
-  const _RoleCard({
+  const BrandChoiceCard({
+    super.key,
     required this.icon,
     required this.title,
     required this.description,

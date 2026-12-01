@@ -42,8 +42,22 @@ class AuthViewModel extends AsyncNotifier<AuthSession> {
     state = AsyncData(session);
   }
 
-  Future<void> selectRole(ProviderRole role) async {
-    state = await AsyncValue.guard(() => _repository.selectRole(role));
+  /// [profession] is set when the role is [ProviderRole.clinician].
+  Future<void> selectRole(ProviderRole role, {ClinicianProfession? profession}) async {
+    state = await AsyncValue.guard(() => _repository.selectRole(role, profession: profession));
+  }
+
+  /// Back to the role screen from the freelance / full-time step.
+  Future<void> clearRole() async {
+    state = await AsyncValue.guard(_repository.clearRole);
+  }
+
+  /// Freelance / full-time for the active visit-based role; null goes back
+  /// to that choice (from identity verification).
+  Future<void> setEngagement(PartnerEngagement? engagement) async {
+    final role = state.valueOrNull?.role;
+    if (role == null) return;
+    state = await AsyncValue.guard(() => _repository.setEngagement(role, engagement));
   }
 
   /// Called once registration + Aadhaar verification succeed for the active

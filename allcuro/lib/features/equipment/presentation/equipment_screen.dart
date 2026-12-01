@@ -221,11 +221,9 @@ class _EquipmentCard extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       ElevatedButton(
-                        onPressed: !e.inStock ? null : () => context.push(
-                          '/checkout?item=${Uri.encodeComponent(e.name)}'
-                          '&price=${e.perMonth > 0 ? e.perMonth : e.perDay}'
-                          '&unit=${e.perMonth > 0 ? 'month' : 'day'}',
-                        ),
+                        onPressed: !e.inStock
+                            ? null
+                            : () => context.push('/checkout?equipment=${Uri.encodeComponent(e.id)}'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.primary,
                           foregroundColor: AppColors.primaryForeground,

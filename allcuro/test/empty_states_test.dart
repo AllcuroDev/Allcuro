@@ -79,12 +79,29 @@ void main() {
     expectNoDemoNames();
   });
 
-  testWidgets('a booking awaiting assignment shows a generic care-desk nurse', (tester) async {
-    await _pump(tester, '/nurse-tracker/${awaitingNurseBooking.id}', overrides: seededOverrides());
-    expect(find.textContaining('assigned by our care desk'), findsWidgets);
-    expect(find.text('Awaiting nurse'), findsOneWidget);
-    expect(find.text('Rate Nurse'), findsNothing);
+  testWidgets('a paid visit awaiting assignment shows the OTP and no partner yet', (tester) async {
+    await _pump(tester, '/bookings/${awaitingVisitOrder.id}', overrides: seededOverrides());
+    expect(find.text('Finding your nurse'), findsOneWidget);
+    expect(find.text('1234'), findsOneWidget);
+    expect(find.textContaining('Share with your nurse when they arrive'), findsOneWidget);
+    expect(find.text('Rate your visit'), findsNothing);
     expectNoDemoNames();
+  });
+
+  testWidgets('a completed visit shows the report and asks for a rating', (tester) async {
+    await _pump(tester, '/bookings/${completedVisitOrder.id}', overrides: seededOverrides());
+    expect(find.text('1234'), findsNothing, reason: 'no OTP after the visit');
+    await tester.scrollUntilVisible(find.text('Vital signs & visit report'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('130/85 mmHg'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Rate your visit'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Rate your visit'), findsOneWidget);
+  });
+
+  testWidgets('bookings list shows live Supabase orders', (tester) async {
+    await _pump(tester, '/bookings', overrides: seededOverrides());
+    expect(find.text('Wound Dressing'), findsOneWidget);
+    expect(find.text('FINDING YOUR NURSE'), findsOneWidget);
+    expect(find.text('Track visit & view OTP'), findsOneWidget);
   });
 
   testWidgets('seeded partners render with initials instead of stock photos', (tester) async {

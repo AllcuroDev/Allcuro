@@ -2,17 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/content/site_contact.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/app_shell.dart';
 import '../../../../core/ui/care_icon.dart';
 import '../../../../core/ui/screen_header.dart';
 import '../../../../core/ui/surface.dart';
 import '../../../../core/utils/currency.dart';
-import '../../../bookings/data/bookings_service.dart';
-import '../../../bookings/data/models/booking.dart';
+import '../../../checkout/presentation/checkout_runner.dart';
 import '../../../location/presentation/location_view_model.dart';
-import '../../../bookings/presentation/bookings_view_model.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 import '../../../auth/presentation/quick_login_sheet.dart';
 import '../../../services/data/master_services_catalog.dart';
@@ -53,6 +50,7 @@ class _NurseQuickBookingScreenState
   final _ageController = TextEditingController();
   final _addressController = TextEditingController();
   final _notesController = TextEditingController();
+  final _couponController = TextEditingController();
   String _gender = 'Male';
   bool _isBooking = false;
 
@@ -62,7 +60,18 @@ class _NurseQuickBookingScreenState
     _ageController.dispose();
     _addressController.dispose();
     _notesController.dispose();
+    _couponController.dispose();
     super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Start from the address picked in the header (GPS or saved), if any.
+    final current = ref.read(locationViewModelProvider).currentAddress;
+    if (current.id != 'unset' && current.addressLine.trim().isNotEmpty) {
+      _addressController.text = current.fullAddress;
+    }
   }
 
   void _submitBooking() async {
@@ -84,44 +93,50 @@ class _NurseQuickBookingScreenState
     if (all.isEmpty) return;
     final patientName = _nameController.text.trim();
     final address = _addressController.text.trim();
-    if (patientName.isEmpty || address.isEmpty) {
+    final age = int.tryParse(_ageController.text.trim());
+    if (patientName.length < 2 || address.length < 5 || age == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please add the patient\'s name and visit address.')),
+        const SnackBar(content: Text('Please add the patient\'s name, age and the visit address.')),
       );
       return;
     }
     final selectedService = all.firstWhere((s) => s.id == _selectedId, orElse: () => _topFive(all).first);
     setState(() => _isBooking = true);
-    final selectedTiming = _timeSlots[_selectedSlotIdx];
+    final location = ref.read(locationViewModelProvider.notifier);
+    final current = ref.read(locationViewModelProvider).currentAddress;
+    // Coordinates only describe the typed address while it is still the one
+    // picked in the header; otherwise the tracker geocodes the address.
+    final sameAddress = address == current.fullAddress;
+    final coords = sameAddress || current.lat == null ? await location.visitCoordinates() : null;
+    final coupon = _couponController.text.trim();
 
-    // No partner is picked here: the care desk assigns a verified nurse and
-    // shares their details once confirmed.
-    final newBooking = Booking(
-      id: newBookingId('NUR'),
-      type: BookingType.nurse,
-      title: selectedService.name,
-      when: selectedTiming,
-      status: 'Confirmed',
-      amount: selectedService.finalPrice! + 149, // + platform fee
-      otp: newVisitOtp(),
-      liveStatus: BookingLiveStatus.assigned,
-      patientName: patientName,
-      patientAge: int.tryParse(_ageController.text.trim()) ?? 0,
-      patientGender: _gender,
-      address: address,
-      locality: ref.read(locationViewModelProvider).currentAddress.locality,
-      providerName: kAssignedNurseLabel,
-      providerPhone: ref.read(careDeskPhoneProvider),
-      providerQualifications: 'Assigned by our care desk',
-      condition: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
-    );
+    // The care desk assigns a verified nurse once paid; the price is worked
+    // out by the payments function from the catalog.
+    final paid = mounted
+        ? await runCheckout(context, ref, {
+            'type': 'visit',
+            'serviceId': selectedService.id,
+            'slot': _timeSlots[_selectedSlotIdx],
+            'instant': _selectedSlotIdx == 0,
+            'patient': {
+              'name': patientName,
+              'age': age,
+              'gender': _gender,
+              'notes': _notesController.text.trim(),
+            },
+            'contactName': ref.read(authViewModelProvider).userProfile['name'] ?? patientName,
+            'address': address,
+            'locality': sameAddress ? current.locality : '',
+            'city': ref.read(authViewModelProvider).userProfile['city'] ?? '',
+            if (coords != null) 'lat': coords.lat,
+            if (coords != null) 'lng': coords.lng,
+            if (coupon.isNotEmpty) 'couponCode': coupon,
+          })
+        : null;
 
-    await ref.read(bookingsViewModelProvider.notifier).createBooking(newBooking);
-
-    if (mounted) {
-      setState(() => _isBooking = false);
-      context.push('/nurse-tracker/${newBooking.id}');
-    }
+    if (!mounted) return;
+    setState(() => _isBooking = false);
+    if (paid != null) context.go('/bookings/${paid.order.id}');
   }
 
   /// "Other": every nursing service outside the top five, in a sheet.
@@ -245,7 +260,7 @@ class _NurseQuickBookingScreenState
                       child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                     )
                   : const Text(
-                      'Book Nurse Now',
+                      'Pay & Book Nurse',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
                     ),
             ),
@@ -487,6 +502,10 @@ class _NurseQuickBookingScreenState
                         amount: inr(totalPrice),
                         isBold: true,
                       ),
+                      const SizedBox(height: 14),
+                      CouponField(controller: _couponController),
+                      const SizedBox(height: 12),
+                      const SecurePaymentNote(),
                     ],
                   ),
                 ),

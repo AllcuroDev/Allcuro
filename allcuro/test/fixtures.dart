@@ -2,9 +2,8 @@
 // partner, equipment, medicine or booking data — these exist so tests can
 // exercise populated screens alongside the empty states.
 
-import 'package:allcuro/features/bookings/data/bookings_repository.dart';
-import 'package:allcuro/features/bookings/data/bookings_service.dart';
-import 'package:allcuro/features/bookings/data/models/booking.dart';
+import 'package:allcuro/features/bookings/data/models/order.dart';
+import 'package:allcuro/features/bookings/data/orders_source.dart';
 import 'package:allcuro/features/equipment/data/equipment_repository.dart';
 import 'package:allcuro/features/equipment/data/equipment_service.dart';
 import 'package:allcuro/features/equipment/data/models/equipment.dart';
@@ -121,51 +120,137 @@ const testMedicines = <Medicine>[
   Medicine(id: 'test-vitamin', name: 'Test Multivitamin', pack: 'Bottle of 30 tablets', mrp: 320, price: 272, rx: false, category: 'Vitamins'),
 ];
 
-const awaitingNurseBooking = Booking(
-  id: 'ALC-NUR-10001',
-  type: BookingType.nurse,
-  title: 'Wound Dressing',
-  when: 'Today · Afternoon',
-  status: 'Confirmed',
-  amount: 749,
-  otp: '1234',
-  patientName: 'Test Patient',
-  patientAge: 70,
-  patientGender: 'Female',
-  address: '1 Test Street, Test City',
-  providerName: kAssignedNurseLabel,
-);
+const _visitBase = <String, dynamic>{
+  'customer_id': 'u1',
+  'type': 'visit',
+  'visit_kind': 'nurse',
+  'slot': 'Today · Afternoon (02:00 PM – 08:00 PM)',
+  'duration_minutes': 60,
+  'patient': {'name': 'Test Patient', 'age': 70, 'gender': 'Female', 'notes': 'Post-op dressing'},
+  'contact_name': 'Test Customer',
+  'contact_phone': '+910000000000',
+  'address': '1 Test Street',
+  'locality': 'Test Locality',
+  'city': 'Test City',
+  'lines': [
+    {'label': 'Wound Dressing', 'amount': 650},
+    {'label': 'ALLCURO Quality & Safety Fee', 'amount': 99},
+    {'label': 'GST (18%)', 'amount': 134},
+  ],
+  'subtotal': 650,
+  'discount': 0,
+  'amount': 883,
+  'payment_status': 'paid',
+  'payment_method': 'upi',
+  'paid_at': '2026-11-30T10:00:00Z',
+  'created_at': '2026-11-30T09:59:00Z',
+};
 
-const completedNurseBooking = Booking(
-  id: 'ALC-NUR-10002',
-  type: BookingType.nurse,
-  title: 'Injection visit',
-  when: 'Completed',
-  status: 'Completed',
-  amount: 499,
-  otp: '5678',
-  liveStatus: BookingLiveStatus.completed,
-  patientName: 'Test Patient',
-  address: '1 Test Street, Test City',
-  providerName: 'Test Nurse',
-  providerPhone: '+91 00000 00000',
-  providerRating: 4.5,
-  providerQualifications: 'GNM',
-);
+/// Paid, waiting for the care desk to assign a nurse.
+final awaitingVisitOrder = Order.fromRow({
+  ..._visitBase,
+  'id': '10000000-0000-0000-0000-000000000001',
+  'code': 'ALC-NUR-10001',
+  'title': 'Wound Dressing',
+  'status': 'paid',
+});
 
-const centreBooking = Booking(
-  id: 'ALC-CTR-10003',
-  type: BookingType.careCentre,
-  title: 'Test Care Centre · Private room',
-  when: 'Check-in date confirmed by the centre · 30 Days',
-  status: 'Requested',
-  amount: 45000,
-  otp: '9012',
-  patientName: 'Test Patient',
-  address: 'Test Locality, Test City',
-  providerName: 'Test Care Centre',
-  roomType: 'Private room',
-);
+/// Completed with a visit report, not yet rated.
+final completedVisitOrder = Order.fromRow({
+  ..._visitBase,
+  'id': '10000000-0000-0000-0000-000000000002',
+  'code': 'ALC-NUR-10002',
+  'title': 'Injection visit',
+  'status': 'completed',
+  'partner_id': testNurseRow['id'],
+  'started_at': '2026-11-30T11:00:00Z',
+  'ends_at': '2026-11-30T12:00:00Z',
+  'completed_at': '2026-11-30T12:02:00Z',
+  'report': {
+    'vitals': {
+      'arrival': {'bloodPressure': '130/85', 'pulse': '78', 'pulseRhythm': 'Regular', 'spo2': '97', 'temperature': '98.4', 'tempUnit': 'F'},
+      'mid': {},
+      'departure': {'bloodPressure': '126/82', 'pulse': '74', 'spo2': '98', 'temperature': '98.2', 'tempUnit': 'F'},
+    },
+    'services': ['Wound care & dressing'],
+    'conditions': ['Stable & comfortable'],
+    'notes': 'Dressing changed, wound healing well.',
+    'partnerSignature': 'Test Nurse',
+    'partnerSignedAt': 1764504000000,
+    'patientSignature': 'Test Patient',
+    'patientSignedAt': 1764504060000,
+  },
+});
+
+final centreOrder = Order.fromRow({
+  'id': '10000000-0000-0000-0000-000000000003',
+  'code': 'ALC-CTR-10003',
+  'customer_id': 'u1',
+  'type': 'centre',
+  'title': 'Test Care Centre · Private room',
+  'item': {'centreName': 'Test Care Centre', 'roomType': 'Private room', 'days': 30},
+  'slot': 'Check-in: Tomorrow, 10:00 AM · 30 Days',
+  'patient': {'name': 'Test Patient', 'age': 70, 'gender': 'Female'},
+  'address': 'Test Care Centre, Test Locality, Test City',
+  'lines': [
+    {'label': 'Private room (30 days)', 'amount': 54000},
+    {'label': 'Refundable security deposit (held in escrow)', 'amount': 5000},
+  ],
+  'amount': 59000,
+  'payment_status': 'paid',
+  'status': 'confirmed',
+  'created_at': '2026-11-29T09:00:00Z',
+});
+
+final medicineOrder = Order.fromRow({
+  'id': '10000000-0000-0000-0000-000000000004',
+  'code': 'ALC-MED-10004',
+  'customer_id': 'u1',
+  'type': 'medicine',
+  'title': 'Medicine order · 2 items',
+  'item': {
+    'items': [
+      {'id': 'test-vitamin', 'name': 'Test Multivitamin', 'pack': 'Bottle of 30 tablets', 'qty': 2, 'price': 272, 'mrp': 320},
+    ],
+  },
+  'slot': 'Delivery today, within 3 hrs',
+  'address': '1 Test Street',
+  'lines': [
+    {'label': 'Item total (MRP)', 'amount': 640},
+    {'label': 'Discount on MRP', 'amount': -96},
+    {'label': 'Delivery fee (free above ₹499)', 'amount': 0},
+  ],
+  'amount': 544,
+  'payment_status': 'paid',
+  'status': 'paid',
+  'created_at': '2026-11-28T09:00:00Z',
+});
+
+/// Bookings as Supabase would stream them to the signed-in customer.
+class FixtureOrdersSource extends OrdersSource {
+  final List<Order> orders;
+
+  const FixtureOrdersSource(this.orders);
+
+  @override
+  Stream<List<Order>> watchMine() => Stream.value(orders);
+
+  @override
+  Stream<Order?> watchOrder(String id) => Stream.value(orders.where((o) => o.id == id).firstOrNull);
+
+  @override
+  Stream<PartnerLocation?> watchPartnerLocation(String orderId) => Stream.value(null);
+
+  @override
+  Future<PartnerInfo?> fetchPartner(String partnerId) async =>
+      partnerId == testNurseRow['id'] ? PartnerInfo.fromRow(testNurseRow) : null;
+
+  @override
+  Future<String?> fetchOtp(String orderId) async => '1234';
+
+  @override
+  Future<void> rate(String orderId, int stars, String review) async {}
+}
 
 class FixturePartnersSource extends PartnersSource {
   const FixturePartnersSource();
@@ -188,8 +273,8 @@ class FixtureEquipmentService extends EquipmentService {
 List<Override> seededOverrides() => [
       partnersSourceProvider.overrideWithValue(const FixturePartnersSource()),
       equipmentServiceProvider.overrideWithValue(const FixtureEquipmentService()),
-      bookingsServiceProvider.overrideWithValue(
-        BookingsService([awaitingNurseBooking, completedNurseBooking, centreBooking]),
+      ordersSourceProvider.overrideWithValue(
+        FixtureOrdersSource([awaitingVisitOrder, completedVisitOrder, centreOrder, medicineOrder]),
       ),
       medicineCatalogProvider.overrideWith((ref) async {
         MedicineCatalog.replaceAll(testMedicines);

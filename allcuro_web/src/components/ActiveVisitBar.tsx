@@ -1,23 +1,26 @@
-import { useNow } from '../lib/format'
-import { isActive, statusLabel, useBookings } from '../state/bookings'
+import { isActive, statusLabel, useOrderOtp, useOrders, usePartner } from '../state/orders'
 import { ArrowIcon, NurseIcon } from './Icons'
 import { Link } from './Link'
 
-/** Docked card for a nurse visit that's under way — the app's home-screen "live visit" popup. */
+/** Docked card for a home visit that's under way — the app's home-screen "live visit" popup. */
 export function ActiveVisitBar() {
-  const now = useNow(5000)
-  const visit = useBookings().find((b) => b.type === 'nurse' && isActive(b))
+  const { orders } = useOrders()
+  const visit = orders.find((o) => o.type === 'visit' && isActive(o)) ?? null
+  const partner = usePartner(visit?.partner_id)
+  const otp = useOrderOtp(visit)
   if (!visit) return null
+  const who = partner?.display_name ?? 'your visit'
 
   return (
-    <Link to={`/bookings/${visit.id}`} className="visit-bar" aria-label={`Track your visit with ${visit.providerName}`}>
+    <Link to={`/bookings/${visit.id}`} className="visit-bar" aria-label={`Track ${who}`}>
       <span className="booking-icon">
         <NurseIcon />
       </span>
       <span className="visit-bar-text">
-        <strong>{visit.providerName}</strong>
+        <strong>{partner?.display_name ?? visit.title}</strong>
         <small>
-          Live Nurse Visit · {statusLabel(visit, now)} · OTP {visit.otp}
+          Live visit · {statusLabel(visit, partner?.display_name)}
+          {otp && ` · OTP ${otp}`}
         </small>
       </span>
       <span className="visit-bar-cta">

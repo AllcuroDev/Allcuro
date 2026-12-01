@@ -8,15 +8,17 @@ import '../../../core/ui/empty_state.dart';
 import '../../../core/ui/screen_header.dart';
 import '../../../core/ui/surface.dart';
 import '../../../core/utils/currency.dart';
-import '../data/models/booking.dart';
-import 'bookings_view_model.dart';
+import '../data/models/order.dart';
+import 'order_widgets.dart';
+import 'orders_providers.dart';
 
+/// The signed-in customer's bookings from Supabase `orders`, updating live.
 class BookingsScreen extends ConsumerWidget {
   const BookingsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final bookingsAsync = ref.watch(bookingsViewModelProvider);
+    final ordersAsync = ref.watch(myOrdersProvider);
 
     return AppShell(
       currentPath: '/bookings',
@@ -26,16 +28,21 @@ class BookingsScreen extends ConsumerWidget {
           const ScreenHeader(title: 'My Bookings', subtitle: 'Nurses, centres, equipment & medicines'),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-            child: bookingsAsync.when(
+            child: ordersAsync.when(
               loading: () => const Padding(
                 padding: EdgeInsets.symmetric(vertical: 40),
                 child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
               ),
-              error: (error, _) => const Padding(
-                padding: EdgeInsets.symmetric(vertical: 40),
-                child: Center(child: Text('Could not load bookings', style: TextStyle(color: AppColors.mutedForeground))),
+              error: (error, _) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 40),
+                child: Column(
+                  children: [
+                    const Text('Could not load bookings', style: TextStyle(color: AppColors.mutedForeground)),
+                    TextButton(onPressed: () => ref.invalidate(myOrdersProvider), child: const Text('Try again')),
+                  ],
+                ),
               ),
-              data: (bookings) => bookings.isEmpty
+              data: (orders) => orders.isEmpty
                   ? EmptyState(
                       icon: Icons.event_note_outlined,
                       title: 'No bookings yet',
@@ -46,9 +53,7 @@ class BookingsScreen extends ConsumerWidget {
                         child: const Text('Explore services'),
                       ),
                     )
-                  : Column(
-                      children: bookings.map((b) => _BookingCard(booking: b)).toList(),
-                    ),
+                  : Column(children: [for (final o in orders) _OrderCard(order: o)]),
             ),
           ),
         ],
@@ -57,23 +62,26 @@ class BookingsScreen extends ConsumerWidget {
   }
 }
 
-class _BookingCard extends StatelessWidget {
-  final Booking booking;
+class _OrderCard extends ConsumerWidget {
+  final Order order;
 
-  const _BookingCard({required this.booking});
+  const _OrderCard({required this.order});
 
   @override
-  Widget build(BuildContext context) {
-    final b = booking;
-    final isNurse = b.type == BookingType.nurse;
-    final isCentre = b.type == BookingType.careCentre;
-    final isMedicine = b.type == BookingType.medicine;
-    final isCompleted = b.status == 'Completed';
+  Widget build(BuildContext context, WidgetRef ref) {
+    final o = order;
+    final partner = o.isVisit && o.partnerId != null ? ref.watch(partnerInfoProvider(o.partnerId!)).valueOrNull : null;
+    final live = o.isVisit && o.isPaid && !o.isClosed;
+    final when = [
+      if (o.slot.isNotEmpty) o.slot,
+      if (o.createdAt != null) 'Booked ${formatWhen(o.createdAt!)}',
+    ].join(' · ');
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Surface(
         padding: const EdgeInsets.all(16),
+        onTap: () => context.push('/bookings/${o.id}'),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -83,22 +91,10 @@ class _BookingCard extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: isNurse
-                        ? AppColors.primarySoft
-                        : (isCentre ? AppColors.secondary : AppColors.secondary),
+                    color: o.isVisit ? AppColors.primarySoft : AppColors.secondary,
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(
-                    isNurse
-                        ? Icons.medical_services_outlined
-                        : isCentre
-                            ? Icons.apartment_outlined
-                            : isMedicine
-                                ? Icons.medication_outlined
-                                : Icons.inventory_2_outlined,
-                    color: AppColors.primary,
-                    size: 20,
-                  ),
+                  child: Icon(orderIcon(o), color: AppColors.primary, size: 20),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -106,123 +102,60 @@ class _BookingCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        b.title,
+                        o.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: AppColors.ink),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        b.when,
+                        when.isEmpty ? orderTypeLabel(o) : when,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
                       ),
-                      if (isMedicine && b.items.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          b.items.map((i) => i.split(' · ').first).join(', '),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5, height: 1.35, color: AppColors.ink),
-                        ),
-                      ],
                     ],
                   ),
                 ),
                 const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isCompleted ? AppColors.secondary : AppColors.primarySoft,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                  child: Text(
-                    b.status.toUpperCase(),
-                    style: TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.5,
-                      color: isCompleted ? AppColors.mutedForeground : AppColors.primary,
-                    ),
-                  ),
-                ),
+                Flexible(child: OrderStatusPill(order: o, partnerName: partner?.name)),
               ],
             ),
             const SizedBox(height: 12),
             const Divider(height: 1, color: AppColors.border),
             const SizedBox(height: 10),
-
-            // OTP Badge & Price Row
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                if (!isCompleted)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary,
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.pin_outlined, size: 13, color: AppColors.primary),
-                        const SizedBox(width: 4),
-                        Text(
-                          'OTP: ${b.otp}',
-                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.primary),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  Text(
-                    b.id,
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: AppColors.mutedForeground),
+                Expanded(
+                  child: Text(
+                    o.code,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.mutedForeground),
                   ),
+                ),
                 Text(
-                  b.amount > 0 ? inr(b.amount) : 'To be confirmed',
+                  inr(o.amount),
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.ink),
                 ),
               ],
             ),
-
-            if (!isCompleted) ...[
+            if (live) ...[
               const SizedBox(height: 12),
-              if (isNurse)
-                ElevatedButton.icon(
-                  onPressed: () => context.push('/nurse-tracker/${b.id}'),
-                  icon: const Icon(Icons.radar_rounded, size: 16),
-                  label: const Text('Live Track Nurse & View OTP', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
-                  ),
-                )
-              else if (isMedicine)
-                ElevatedButton.icon(
-                  onPressed: () => context.push('/medicine-order/${b.id}'),
-                  icon: const Icon(Icons.local_shipping_outlined, size: 16),
-                  label: const Text('Track Order & View OTP', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
-                  ),
-                )
-              else if (isCentre)
-                ElevatedButton.icon(
-                  onPressed: () => context.push('/centre-pass/${b.id}'),
-                  icon: const Icon(Icons.badge_outlined, size: 16),
-                  label: const Text('View Digital Admission Pass & OTP', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
-                  ),
+              ElevatedButton.icon(
+                onPressed: () => context.push('/bookings/${o.id}'),
+                icon: const Icon(Icons.radar_rounded, size: 16),
+                label: Text(
+                  o.status == OrderStatus.inProgress ? 'View visit' : 'Track visit & view OTP',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
                 ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
+                ),
+              ),
             ],
           ],
         ),

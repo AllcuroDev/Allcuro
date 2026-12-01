@@ -9,6 +9,7 @@ import 'package:allcuro_partner/features/auth/presentation/onboarding_view_model
 import 'package:allcuro_partner/features/centre/presentation/revenue/revenue_screen.dart';
 import 'package:allcuro_partner/features/centre/presentation/reviews/reviews_screen.dart';
 import 'package:allcuro_partner/features/nurse/data/nurse_service.dart';
+import 'package:allcuro_partner/features/nurse/data/visits_remote.dart';
 import 'package:allcuro_partner/features/centre/data/centre_service.dart';
 import 'package:allcuro_partner/features/nurse/presentation/earnings/earnings_screen.dart';
 import 'package:allcuro_partner/features/nurse/presentation/ratings/performance_screen.dart';
@@ -56,9 +57,8 @@ final _nurseIdentity = jsonEncode({
 void main() {
   test('services return no seeded data', () async {
     final nurse = NurseService();
-    expect(await nurse.fetchPendingRequests(), isEmpty);
-    expect(await nurse.fetchShifts(), isEmpty);
-    expect(await nurse.fetchActiveVisit(), isNull);
+    expect(VisitsRemote.isAvailable, isFalse);
+    expect(await VisitsRemote.fetchOne('any'), isNull);
     final perf = await nurse.fetchPerformance();
     expect(perf.hasActivity, isFalse);
     expect(perf.feedbacks, isEmpty);
@@ -92,8 +92,8 @@ void main() {
     });
 
     expect(find.text('Anita Desai'), findsOneWidget);
-    expect(find.textContaining('No visit requests yet'), findsOneWidget);
-    expect(find.textContaining('No upcoming shifts yet'), findsOneWidget);
+    expect(find.textContaining('No visits assigned yet'), findsOneWidget);
+    expect(find.text('Upcoming visits'), findsOneWidget);
     _expectNoFabricatedNames();
   });
 
@@ -144,7 +144,7 @@ void main() {
       RatingsScreen(onBack: back): 'No reviews yet',
       PerformanceScreen(onBack: back): 'No performance data yet',
       ReferralScreen(onBack: back): 'No referrals yet',
-      NurseVisitExecutionScreen(onBack: back): 'No active visit',
+      NurseVisitExecutionScreen(visitId: 'missing', onBack: back): 'Visit not available',
       RevenueScreen(onBack: back): 'No revenue yet',
       ReviewsScreen(onBack: back): 'No reviews yet',
     };

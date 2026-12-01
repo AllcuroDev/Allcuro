@@ -4,6 +4,8 @@
 // public.partner_offerings_public (admin-set prices) and public.equipment.
 
 export interface ShiftOption {
+  /** public.partner_offerings_public id — what checkout sends as `offeringId`. */
+  offeringId: string
   label: string
   /** 'per visit', 'per shift', 'per day', 'per month' */
   unit: string
@@ -40,7 +42,7 @@ export interface Nurse {
   shifts: ShiftOption[]
   /** Catalog services this partner offers. */
   serviceIds: string[]
-  employment: 'Full-time' | 'Part-time' | 'Live-in'
+  employment: 'Freelance' | 'Full-time' | 'Part-time' | 'Live-in'
   available: boolean
 }
 

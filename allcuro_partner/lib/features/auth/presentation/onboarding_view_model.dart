@@ -437,7 +437,9 @@ class PartnerOnboardingNotifier extends StateNotifier<PartnerOnboardingState> {
   }
 
   // Submit Centre for review — ALLCURO schedules the site visit afterwards.
+  // Throws [PartnerSaveException] if it couldn't be saved.
   Future<void> submitCentreForReview() async {
+    await PartnerRemote.save(ProviderRole.centre, fields: {'status': 'under_review'});
     await ref
         .read(authViewModelProvider.notifier)
         .setCentreVerificationStatus(CentreVerificationStatus.pendingReview);

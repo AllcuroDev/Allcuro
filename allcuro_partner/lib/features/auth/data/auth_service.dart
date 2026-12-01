@@ -38,6 +38,9 @@ class AuthService {
   static const _clinicianIdentityKey = 'auth.clinician_identity';
   static const _centreNameKey = 'auth.centre_display_name';
   static const _centreSiteVisitKey = 'auth.centre_site_visit_at';
+  static const _clinicianProfessionKey = 'auth.clinician_profession';
+  static const _nurseEngagementKey = 'auth.nurse_engagement';
+  static const _clinicianEngagementKey = 'auth.clinician_engagement';
 
   static const demoOtp = PhoneAuth.demoOtp;
   static bool get isDemo => PhoneAuth.isDemo;
@@ -87,7 +90,7 @@ class AuthService {
     try {
       rows = await client
           .from('partners')
-          .select('role, status, display_name, site_visit_at, identity')
+          .select('role, kind, status, display_name, site_visit_at, identity, details')
           .eq('user_id', userId);
     } catch (_) {
       return; // Offline — keep the cached statuses.
@@ -102,12 +105,16 @@ class AuthService {
           await _setCentreSiteVisitAt(DateTime.tryParse(row['site_visit_at'] as String? ?? ''));
         case 'clinician':
           await setClinicianVerificationStatus(_nurseStatusFromDb(status));
+          final profession = ClinicianProfessionX.fromName(row['kind'] as String?);
+          if (profession != null) await setClinicianProfession(profession);
+          await _restoreEngagement(ProviderRole.clinician, row);
           if (await getClinicianIdentity() == null) {
             final restored = _identityFromRow(row);
             if (restored != null) await setClinicianIdentity(restored);
           }
         case 'nurse':
           await setNurseVerificationStatus(_nurseStatusFromDb(status));
+          await _restoreEngagement(ProviderRole.nurse, row);
           if (await getNurseIdentity() == null) {
             final restored = _identityFromRow(row);
             if (restored != null) await setNurseIdentity(restored);
@@ -120,6 +127,13 @@ class AuthService {
         if (role.name == only) await saveRole(role);
       }
     }
+  }
+
+  /// Freelance / full-time as picked at sign-up (`details.engagement`).
+  Future<void> _restoreEngagement(ProviderRole role, Map<String, dynamic> row) async {
+    final details = row['details'];
+    final engagement = PartnerEngagementX.fromName(details is Map ? details['engagement'] as String? : null);
+    if (engagement != null) await setEngagement(role, engagement);
   }
 
   /// The identity saved with the row at KYC time (signing in on a new
@@ -239,6 +253,43 @@ class AuthService {
     }
   }
 
+  /// Doctor or physiotherapist, picked on the role screen.
+  Future<ClinicianProfession?> getClinicianProfession() async {
+    final prefs = await SharedPreferences.getInstance();
+    return ClinicianProfessionX.fromName(prefs.getString(_clinicianProfessionKey));
+  }
+
+  Future<void> setClinicianProfession(ClinicianProfession profession) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_clinicianProfessionKey, profession.name);
+  }
+
+  static String _engagementKey(ProviderRole role) =>
+      role == ProviderRole.clinician ? _clinicianEngagementKey : _nurseEngagementKey;
+
+  /// Freelance / full-time for a visit-based role; null until picked.
+  Future<PartnerEngagement?> getEngagement(ProviderRole role) async {
+    if (!role.usesNurseShell) return null;
+    final prefs = await SharedPreferences.getInstance();
+    return PartnerEngagementX.fromName(prefs.getString(_engagementKey(role)));
+  }
+
+  Future<void> setEngagement(ProviderRole role, PartnerEngagement? engagement) async {
+    if (!role.usesNurseShell) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (engagement == null) {
+      await prefs.remove(_engagementKey(role));
+    } else {
+      await prefs.setString(_engagementKey(role), engagement.name);
+    }
+  }
+
+  /// Back to the role screen (only offered before KYC is done).
+  Future<void> clearRole() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_roleKey);
+  }
+
   Future<VerifiedIdentity?> getNurseIdentity() => _readIdentity(_nurseIdentityKey);
 
   Future<void> setNurseIdentity(VerifiedIdentity identity) => _writeIdentity(_nurseIdentityKey, identity);
@@ -282,5 +333,8 @@ class AuthService {
     await prefs.remove(_clinicianIdentityKey);
     await prefs.remove(_centreNameKey);
     await prefs.remove(_centreSiteVisitKey);
+    await prefs.remove(_clinicianProfessionKey);
+    await prefs.remove(_nurseEngagementKey);
+    await prefs.remove(_clinicianEngagementKey);
   }
 }

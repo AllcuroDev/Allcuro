@@ -12,8 +12,9 @@ import '../../../auth/data/auth_service.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 import '../../../auth/presentation/onboarding_view_model.dart';
 import '../../../identity/data/verified_identity.dart';
-import '../../data/models/job_request_summary.dart';
 import '../../data/models/nurse_visit_model.dart';
+import '../visits/visit_card.dart';
+import '../requests/visit_map_card.dart';
 import 'nurse_home_view_model.dart';
 
 class NurseHomeScreen extends ConsumerWidget {
@@ -21,7 +22,7 @@ class NurseHomeScreen extends ConsumerWidget {
   final VoidCallback onProfileTap;
   final VoidCallback onSeeAllRequests;
   final VoidCallback onSeeSchedule;
-  final void Function(String requestId) onOpenRequest;
+  final void Function(String visitId) onOpenRequest;
   final VoidCallback onOpenAvailability;
   final VoidCallback onOpenEarnings;
   final VoidCallback onOpenTraining;
@@ -30,7 +31,6 @@ class NurseHomeScreen extends ConsumerWidget {
   final VoidCallback onOpenReferral;
   final VoidCallback onOpenSupport;
   final VoidCallback onOpenBankAccount;
-  final VoidCallback onOpenActiveVisit;
 
   const NurseHomeScreen({
     super.key,
@@ -47,7 +47,6 @@ class NurseHomeScreen extends ConsumerWidget {
     required this.onOpenReferral,
     required this.onOpenSupport,
     required this.onOpenBankAccount,
-    required this.onOpenActiveVisit,
   });
 
   @override
@@ -83,8 +82,8 @@ class NurseHomeScreen extends ConsumerWidget {
           onOpenReferral: onOpenReferral,
           onOpenSupport: onOpenSupport,
           onOpenBankAccount: onOpenBankAccount,
-          onOpenActiveVisit: onOpenActiveVisit,
         ),
+        skipLoadingOnReload: true,
         loading: () => const Center(child: CircularProgressIndicator(color: AppColors.primary)),
         error: (error, _) => Center(child: Text('Could not load dashboard: $error')),
       ),
@@ -100,7 +99,7 @@ class _NurseHomeContent extends ConsumerWidget {
   final NurseHomeSummary summary;
   final VoidCallback onSeeAllRequests;
   final VoidCallback onSeeSchedule;
-  final void Function(String requestId) onOpenRequest;
+  final void Function(String visitId) onOpenRequest;
   final VoidCallback onOpenAvailability;
   final VoidCallback onOpenEarnings;
   final VoidCallback onOpenTraining;
@@ -109,7 +108,6 @@ class _NurseHomeContent extends ConsumerWidget {
   final VoidCallback onOpenReferral;
   final VoidCallback onOpenSupport;
   final VoidCallback onOpenBankAccount;
-  final VoidCallback onOpenActiveVisit;
 
   const _NurseHomeContent({
     required this.status,
@@ -128,7 +126,6 @@ class _NurseHomeContent extends ConsumerWidget {
     required this.onOpenReferral,
     required this.onOpenSupport,
     required this.onOpenBankAccount,
-    required this.onOpenActiveVisit,
   });
 
   void _showEmergencySosDialog(BuildContext context) {
@@ -246,8 +243,7 @@ class _NurseHomeContent extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isVerified = status == NurseVerificationStatus.verified;
     final isUnderReview = status == NurseVerificationStatus.underReview;
-    final nextShift = summary.nextShift;
-    final activeVisit = summary.activeVisit;
+    final activeVisit = summary.currentVisit;
 
     return ListView(
       padding: EdgeInsets.zero,
@@ -389,12 +385,12 @@ class _NurseHomeContent extends ConsumerWidget {
         // ========================================================
         if (isVerified) ...[
           // Priority Actionable Task Card (Urban Clap style)
-          if (activeVisit != null && activeVisit.status != VisitStatus.completed)
+          if (activeVisit != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
               child: _ActiveVisitActionCard(
                 visit: activeVisit,
-                onOpenExecution: onOpenActiveVisit,
+                onOpenExecution: () => onOpenRequest(activeVisit.id),
               ),
             ),
 
@@ -405,28 +401,28 @@ class _NurseHomeContent extends ConsumerWidget {
               children: [
                 Expanded(
                   child: _StatCard(
-                    label: 'Pending requests',
-                    value: '${summary.pendingRequestCount}',
+                    label: 'Upcoming visits',
+                    value: '${summary.upcomingCount}',
                     color: AppColors.coral,
                     bg: AppColors.coralSoft,
-                    badge: summary.pendingRequestCount > 0 ? 'Action Required' : 'None yet',
+                    badge: summary.upcomingCount > 0 ? 'Assigned' : 'None yet',
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: _StatCard(
-                    label: 'Shifts this week',
-                    value: '${summary.shiftsThisWeek}',
+                    label: 'Visits completed',
+                    value: '${summary.completedCount}',
                     color: AppColors.primary,
                     bg: AppColors.primarySoft,
-                    badge: summary.shiftsThisWeek > 0 ? 'Scheduled' : 'None yet',
+                    badge: summary.completedCount > 0 ? 'Done' : 'None yet',
                   ),
                 ),
               ],
             ),
           ),
 
-          // Next Shift Card
+          // Assigned visits
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
             child: Row(
@@ -434,7 +430,7 @@ class _NurseHomeContent extends ConsumerWidget {
               children: [
                 const Expanded(
                   child: Text(
-                    'Upcoming Schedule',
+                    'Assigned to you',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.ink),
@@ -456,99 +452,28 @@ class _NurseHomeContent extends ConsumerWidget {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-            child: nextShift == null
-                ? const Surface(
-                    padding: EdgeInsets.all(16),
-                    child: Text(
-                      'No upcoming shifts yet. Accepted bookings will appear here.',
-                      style: TextStyle(color: AppColors.mutedForeground),
-                    ),
-                  )
-                : Surface(
+            child: summary.previewVisits.isEmpty
+                ? Surface(
                     padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          alignment: Alignment.center,
-                          decoration: const BoxDecoration(
-                            color: AppColors.primarySoft,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.event_available_outlined, size: 20, color: AppColors.primary),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                nextShift.timing,
-                                style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.ink),
-                              ),
-                              Text(
-                                '${nextShift.serviceType} · ${nextShift.patientName} · ${nextShift.locality}',
-                                style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-          ),
-
-          // New Patient Shift Requests
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Expanded(
-                  child: Text(
-                    'New Patient Requests',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.ink),
-                  ),
-                ),
-                Tappable(
-                  onTap: onSeeAllRequests,
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                     child: Text(
-                      'See all',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primary),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-            child: summary.previewRequests.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Text(
-                      "No visit requests yet. You'll see them here once families start booking.",
-                      style: TextStyle(color: AppColors.mutedForeground),
+                      activeVisit == null
+                          ? 'No visits assigned yet. When ALLCURO assigns you a visit it appears here right away.'
+                          : 'No other visits assigned right now.',
+                      style: const TextStyle(color: AppColors.mutedForeground),
                     ),
                   )
                 : Column(
-                    children: summary.previewRequests
-                        .map(
-                          (r) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: _RequestPreviewCard(
-                              request: r,
-                              onTap: () => onOpenRequest(r.id),
-                            ),
-                          ),
-                        )
-                        .toList(),
+                    children: [
+                      for (final v in summary.previewVisits)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: VisitCard(visit: v, onTap: () => onOpenRequest(v.id)),
+                        ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(onPressed: onSeeAllRequests, child: const Text('See all')),
+                      ),
+                    ],
                   ),
           ),
         ],
@@ -673,8 +598,12 @@ class _ActiveVisitActionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isReached = visit.status == VisitStatus.reached;
-    final isInProgress = visit.status == VisitStatus.inProgress;
+    final badge = switch (visit.status) {
+      VisitStatus.inProgress => 'VISIT IN PROGRESS',
+      VisitStatus.arrived => 'ARRIVED AT LOCATION',
+      VisitStatus.enRoute => 'ON THE WAY',
+      _ => 'NEXT ASSIGNED VISIT',
+    };
 
     return Container(
       decoration: BoxDecoration(
@@ -713,7 +642,7 @@ class _ActiveVisitActionCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      isInProgress ? 'ACTIVE IN-PROGRESS VISIT' : (isReached ? 'ARRIVED AT LOCATION' : 'CURRENT BOOKING ACTION'),
+                      badge,
                       style: const TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
@@ -726,7 +655,7 @@ class _ActiveVisitActionCard extends StatelessWidget {
               ),
               const Spacer(),
               Text(
-                visit.bookingId,
+                visit.code,
                 style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.mutedForeground),
               ),
             ],
@@ -751,16 +680,16 @@ class _ActiveVisitActionCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${visit.patientName} (${visit.patientAge}y, ${visit.patientGender})',
+                      [visit.displayPatientName, if (visit.patientSummary.isNotEmpty) '(${visit.patientSummary})'].join(' '),
                       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.ink),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      visit.medicalCondition,
+                      visit.title,
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.coral),
                     ),
                     Text(
-                      visit.locality,
+                      [if (visit.area.isNotEmpty) visit.area, if (visit.slot.isNotEmpty) visit.slot].join(' · '),
                       style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
                     ),
                   ],
@@ -773,14 +702,7 @@ class _ActiveVisitActionCard extends StatelessWidget {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('🗺️ Navigating to ${visit.address}...'),
-                        backgroundColor: AppColors.primary,
-                      ),
-                    );
-                  },
+                  onPressed: () => openDirections(context, visit),
                   icon: const Icon(Icons.navigation_outlined, size: 14),
                   label: const Text('Maps', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                   style: OutlinedButton.styleFrom(
@@ -793,14 +715,7 @@ class _ActiveVisitActionCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('📞 Dialing ${visit.patientPhone}...'),
-                        backgroundColor: AppColors.success,
-                      ),
-                    );
-                  },
+                  onPressed: visit.contactPhone.isEmpty ? null : () => callNumber(context, visit.contactPhone),
                   icon: const Icon(Icons.phone_in_talk, size: 14),
                   label: const Text('Call', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                   style: OutlinedButton.styleFrom(
@@ -817,7 +732,11 @@ class _ActiveVisitActionCard extends StatelessWidget {
                   onPressed: onOpenExecution,
                   icon: const Icon(Icons.play_arrow_rounded, size: 18),
                   label: Text(
-                    isInProgress ? 'Clinical Log' : 'Start Visit',
+                    switch (visit.status) {
+                      VisitStatus.inProgress => 'Visit report',
+                      VisitStatus.assigned => 'Start travel',
+                      _ => 'Open visit',
+                    },
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
                   ),
                   style: ElevatedButton.styleFrom(
@@ -890,63 +809,6 @@ class _StatCard extends StatelessWidget {
               color: AppColors.ink,
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RequestPreviewCard extends StatelessWidget {
-  final JobRequestSummary request;
-  final VoidCallback onTap;
-
-  const _RequestPreviewCard({required this.request, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Surface(
-      onTap: onTap,
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: const BoxDecoration(
-              color: AppColors.coralSoft,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.bolt, color: AppColors.coral, size: 18),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  request.serviceType,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink),
-                ),
-                Text(
-                  '${request.patientName} · ${request.locality}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            request.pay,
-            style: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-              color: AppColors.ink,
-            ),
-          ),
-          const Icon(Icons.chevron_right_rounded, color: AppColors.mutedForeground, size: 18),
         ],
       ),
     );

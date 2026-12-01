@@ -1,8 +1,23 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Google Maps SDK key for the visit tracker. Never commit a real key: put
+// `MAPS_API_KEY=...` in android/local.properties (git-ignored), in
+// ~/.gradle/gradle.properties, or pass `-PMAPS_API_KEY=...` to the build.
+// It reaches AndroidManifest.xml (com.google.android.geo.API_KEY) through
+// manifestPlaceholders; empty means the map shows no tiles.
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+val mapsApiKey: String = (project.findProperty("MAPS_API_KEY") as String?)
+    ?: localProperties.getProperty("MAPS_API_KEY")
+    ?: ""
 
 android {
     namespace = "com.example.allcuro"
@@ -23,6 +38,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
     }
 
     buildTypes {

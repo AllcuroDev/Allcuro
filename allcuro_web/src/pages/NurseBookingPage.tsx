@@ -7,16 +7,17 @@ import { ActionBar, Bill, Field, OptionCard, PageHead, Select, StepTitle, TextAr
 import { useCheckoutDiscount } from '../lib/coupons'
 import { CouponBox } from '../components/CouponBox'
 import { billTotal, INSTANT_SLOT, servicePrice, timeSlots, visitBill, type QuickService } from '../data/booking'
-import { nurseById } from '../data/providers'
+import { kindLabel, nurseById } from '../data/providers'
 import { site } from '../data/site'
 import { categories, categoryById, isCompanionService } from '../data/categories'
 import type { Service } from '../data/types'
+import type { CheckoutRequest } from '../lib/cashfree'
 import { useServices } from '../state/catalog'
 import { inr } from '../lib/format'
 import { navigate, useQuery } from '../router'
 import { requireLogin, useAuth } from '../state/auth'
-import { createBooking, type Payment } from '../state/bookings'
 import { fullAddress, useLocation } from '../state/location'
+import { checkoutPlace, hasAddress, visitCoords } from '../state/orders'
 
 const GENDERS = ['Male', 'Female', 'Other']
 
@@ -33,20 +34,53 @@ export function NurseBookingPage() {
   const nurse = nurseById(nurseId) ?? null
 
   // Every nursing service with a price (plus the one picked on the site, e.g. a
-  // companion service). A chosen nurse's own rate wins over the catalog price.
-  const options = useMemo<(QuickService & { service: Service })[]>(() => {
+  // companion service). A chosen nurse's own rate wins over the catalog price,
+  // and is booked as that partner's offering.
+  const options = useMemo<BookOption[]>(() => {
     const isNursing = (x: (typeof services)[number]) =>
       x.category === 'Nursing Care' || (x.alsoIn ?? []).includes('Nursing Care') || x.id === serviceId
-    const out: (QuickService & { service: Service })[] = []
+    const out: BookOption[] = []
     for (const x of services) {
-      if (!isNursing(x)) continue
-      const price = nurse?.shifts.find((sh) => sh.serviceId === x.id)?.price ?? servicePrice(x)
+      const shift = nurse?.shifts.find((sh) => sh.serviceId === x.id)
+      if (!isNursing(x) && !shift) continue
+      const price = shift?.price ?? servicePrice(x)
       if (price == null) continue
-      out.push({ id: x.id, title: x.name, duration: x.duration, price, icon: x.icon, description: x.description, service: x })
+      out.push({
+        id: x.id,
+        title: x.name,
+        duration: x.duration,
+        price,
+        icon: x.icon,
+        description: x.description,
+        service: x,
+        offeringId: shift?.offeringId,
+      })
     }
     // The admin's "Quick Book Nurse" picks lead, then the rest in catalog order.
     const rank = (o: (typeof out)[number]) => o.service.quickBookRank ?? Number.MAX_SAFE_INTEGER
-    return out.sort((a, b) => rank(a) - rank(b))
+    out.sort((a, b) => rank(a) - rank(b))
+    // A partner's own rates that aren't tied to a catalog service ("rate-2" from their profile).
+    nurse?.shifts.forEach((sh, i) => {
+      if (sh.serviceId && services.some((x) => x.id === sh.serviceId)) return
+      const id = `rate-${i}`
+      const service: Service = {
+        id,
+        name: sh.label,
+        category: 'Nursing Care',
+        subcategory: '',
+        description: `${nurse.name} · ${sh.unit}`,
+        includes: '',
+        notIncluded: '',
+        duration: sh.unit,
+        professional: kindLabel[nurse.kind],
+        price: '',
+        notes: '',
+        badge: '',
+        icon: 'nursing',
+      }
+      out.unshift({ id, title: sh.label, duration: sh.unit, price: sh.price, icon: 'nursing', description: service.description, service, offeringId: sh.offeringId })
+    })
+    return out
   }, [services, serviceId, nurse])
 
   const slots = useMemo(() => {
@@ -90,6 +124,10 @@ export function NurseBookingPage() {
     if (!patient.name.trim()) return setError('Please enter the patient’s name.')
     const age = parseInt(patient.age, 10)
     if (!age || age < 0 || age > 120) return setError('Please enter the patient’s age.')
+    if (!hasAddress(current)) {
+      setError('Please add the address for the visit.')
+      return setPickingAddress(true)
+    }
     setError('')
     requireLogin(() => setPaying(true), {
       title: 'Quick Login to Confirm',
@@ -97,51 +135,22 @@ export function NurseBookingPage() {
     })
   }
 
-  const onPaid = async (payment: Payment) => {
-    // Records the coupon use (and re-checks its limits) before the booking exists.
-    await discounts.redeem()
-    const instant = slot === INSTANT_SLOT
-    const booking = await createBooking({
-      type: 'nurse',
-      title: companion
-        ? `Hospital Companion · ${option.title}`
-        : nurse
-          ? `${nurse.name} (${nurse.level}) · ${option.title}`
-          : option.title,
-      when: slot,
-      amount: total,
-      liveStatus: 'assigned',
-      startTrip: instant,
-      patientName: patient.name.trim(),
-      patientAge: parseInt(patient.age, 10),
-      patientGender: patient.gender,
-      address: fullAddress(current),
-      locality: current.locality,
-      ...(companion
-        ? {
-            providerName: 'ALLCURO Hospital Companion',
-            providerPhone: site.phoneDisplay,
-            providerRating: 0,
-            providerQualifications: 'Police-verified companion · Non-clinical support',
-          }
-        : nurse
-          ? {
-              providerName: nurse.name,
-              providerPhone: site.phoneDisplay,
-              providerRating: nurse.rating ?? 0,
-              providerQualifications: `${nurse.level} · ${nurse.experience} yrs exp · HPR Verified`,
-            }
-          : {
-              providerName: 'ALLCURO verified nurse',
-              providerPhone: site.phoneDisplay,
-              providerRating: 0,
-              providerQualifications: 'Assigned by the care desk',
-            }),
-      condition: patient.notes.trim() || option.title,
-      formalities: [],
-      payment,
-    })
-    navigate(`/bookings/${booking.id}`, { replace: true })
+  // The payments function prices this itself: a partner's offering when one was
+  // chosen on their profile, else the catalog service.
+  const checkoutRequest = async (): Promise<CheckoutRequest> => {
+    const coords = await visitCoords(current)
+    return {
+      type: 'visit',
+      ...(option.offeringId ? { offeringId: option.offeringId } : { serviceId: option.id }),
+      slot,
+      instant: slot === INSTANT_SLOT,
+      patient: { name: patient.name.trim(), age: parseInt(patient.age, 10), gender: patient.gender, notes: patient.notes.trim() },
+      contactName: profile?.name || undefined,
+      ...checkoutPlace(current, profile?.city),
+      lat: coords?.lat ?? null,
+      lng: coords?.lng ?? null,
+      couponCode: discounts.applied?.code ?? undefined,
+    }
   }
 
   return (
@@ -271,16 +280,16 @@ export function NurseBookingPage() {
         <PaymentDialog
           title={companion ? `${option.title} · Hospital Companion` : nurse ? `${option.title} · ${nurse.name}` : option.title}
           lines={lines}
-          allowPayLater
+          request={checkoutRequest}
           onClose={() => setPaying(false)}
-          onPaid={onPaid}
+          onPaid={(id) => navigate(`/bookings/${id}`, { replace: true })}
         />
       )}
     </>
   )
 }
 
-type BookOption = QuickService & { service: Service }
+type BookOption = QuickService & { service: Service; offeringId?: string }
 
 /** Every nursing service with its icon, like /services/nursing: sub-type pills, search, then cards. */
 function ServicePicker({

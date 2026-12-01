@@ -32,7 +32,8 @@ class NurseSignupData {
   bool genderVerified = false;
   bool addressVerified = false;
 
-  String? employmentType = 'Full-time';
+  /// Freelance / Full-time — chosen before KYC (`AuthSession.engagement`).
+  String? employmentType;
 
   String? qualification;
 
@@ -135,7 +136,9 @@ class NurseSignupViewModel extends AutoDisposeNotifier<NurseSignupState> {
   @override
   NurseSignupState build() {
     final data = NurseSignupData();
-    final identity = ref.read(authViewModelProvider).valueOrNull?.practitionerIdentity;
+    final session = ref.read(authViewModelProvider).valueOrNull;
+    data.employmentType = session?.engagement?.label;
+    final identity = session?.practitionerIdentity;
     if (identity != null) data.applyIdentity(identity);
     return NurseSignupState(stepIndex: 0, data: data);
   }
@@ -181,7 +184,7 @@ class NurseSignupViewModel extends AutoDisposeNotifier<NurseSignupState> {
           if (d.qualification != null) ...{'qualification': d.qualification, 'headline': d.qualification},
           'experience_years': int.tryParse(d.experienceYears.trim()) ?? 0,
           'previous_employer': d.previousEmployer.trim(),
-          'employment_type': d.employmentType ?? 'Full-time',
+          'employment_type': ?d.employmentType,
           if (identity != null)
             'identity': {
               ...identity.toJson(),
@@ -193,6 +196,7 @@ class NurseSignupViewModel extends AutoDisposeNotifier<NurseSignupState> {
           'city': d.city.trim(),
           'experienceYears': d.experienceYears.trim(),
           'employmentType': d.employmentType,
+          'engagement': ?PartnerEngagementX.fromName(d.employmentType)?.name,
           'previousEmployer': d.previousEmployer.trim(),
           'dob': d.dob?.toIso8601String().substring(0, 10),
           'gender': d.gender,

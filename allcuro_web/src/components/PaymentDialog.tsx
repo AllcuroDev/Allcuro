@@ -1,94 +1,95 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { billTotal, type BillLine } from '../data/booking'
-import { CouponError } from '../lib/coupons'
-import { digitsOnly, inr } from '../lib/format'
-import { delay } from '../lib/store'
-import type { Payment } from '../state/bookings'
-import { CardIcon, CheckIcon, LockIcon, ShieldIcon } from './Icons'
+import { site } from '../data/site'
+import { createCheckout, openCashfreeCheckout, PaymentError, verifyCheckout, type CheckoutRequest } from '../lib/cashfree'
+import { inr } from '../lib/format'
+import { bookingsAvailable, NO_BACKEND, rememberOrder, type Order } from '../state/orders'
+import { AlertIcon, CheckIcon, LockIcon, ShieldIcon } from './Icons'
+import { Link } from './Link'
 import { Bill, Modal, Spinner } from './ui'
 
-// Payment step. The app simulates the Razorpay hand-off (checkout_screen.dart);
-// the website does the same until a payment gateway and backend order API
-// exist — nothing is charged. Swap `processPayment` for Razorpay Checkout then.
+// Checkout: confirm → Cashfree's secure payment popup → confirm the result
+// with the `payments` Edge Function → done. The function prices the booking
+// itself; `lines` here is only the preview the page showed.
 
-type Method = 'upi' | 'card' | 'netbanking' | 'later'
-
-const METHODS: { id: Method; label: string; hint: string }[] = [
-  { id: 'upi', label: 'UPI', hint: 'Google Pay, PhonePe, Paytm or any UPI app' },
-  { id: 'card', label: 'Credit / Debit Card', hint: 'Visa, Mastercard, RuPay' },
-  { id: 'netbanking', label: 'Net Banking', hint: 'All major Indian banks' },
-  { id: 'later', label: 'Pay after visit', hint: 'Cash or UPI to the ALLCURO desk once the visit is done' },
-]
-
-const BANKS = ['State Bank of India', 'HDFC Bank', 'ICICI Bank', 'Axis Bank', 'Kotak Mahindra Bank']
-
-async function processPayment(method: Method): Promise<Pick<Payment, 'method' | 'reference' | 'payLater'>> {
-  await delay(method === 'later' ? 500 : 1400)
-  const label = METHODS.find((m) => m.id === method)!.label
-  return { method: label, reference: `pay_${Math.random().toString(36).slice(2, 12)}`, payLater: method === 'later' }
-}
+type Phase = 'confirm' | 'starting' | 'checkout' | 'verifying' | 'done' | 'failed'
 
 interface Props {
   title: string
+  /** Bill preview as shown on the page (the server's amount is what's charged). */
   lines: BillLine[]
-  /** Offer "Pay after visit" (home visits only). */
-  allowPayLater?: boolean
+  /** Builds the request when the customer taps Pay (may upload / ask for location first). */
+  request: () => CheckoutRequest | Promise<CheckoutRequest>
   onClose: () => void
-  /** Called once the payment succeeds; should create the booking and move on. */
-  onPaid: (payment: Payment) => Promise<void>
+  /** Called with the new order id once Cashfree reports it paid. */
+  onPaid: (orderId: string) => void
 }
 
-export function PaymentDialog({ title, lines, allowPayLater = false, onClose, onPaid }: Props) {
-  const [method, setMethod] = useState<Method>('upi')
-  const [upiId, setUpiId] = useState('')
-  const [card, setCard] = useState({ number: '', expiry: '', cvv: '', name: '' })
-  const [bank, setBank] = useState(BANKS[0])
-  const [phase, setPhase] = useState<'choose' | 'processing' | 'done'>('choose')
+const message = (e: unknown) =>
+  e instanceof PaymentError || e instanceof Error ? e.message : 'Payment could not be started. Please try again.'
+
+export function PaymentDialog({ title, lines, request, onClose, onPaid }: Props) {
+  const [phase, setPhase] = useState<Phase>('confirm')
   const [error, setError] = useState('')
-  const total = billTotal(lines)
+  const [amount, setAmount] = useState(billTotal(lines))
+  // Set once an order exists, so a failed check can still point to it.
+  const [orderId, setOrderId] = useState<string | null>(null)
 
-  const validate = () => {
-    if (method === 'upi' && !/^[\w.-]{2,}@[a-z]{2,}$/i.test(upiId.trim())) return 'Enter a valid UPI ID, e.g. name@okaxis'
-    if (method === 'card') {
-      if (digitsOnly(card.number).length < 15) return 'Enter the full card number'
-      if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(card.expiry)) return 'Enter expiry as MM/YY'
-      if (digitsOnly(card.cvv).length < 3) return 'Enter the 3-digit CVV'
-    }
-    return ''
-  }
-
-  const pay = async (e: FormEvent) => {
-    e.preventDefault()
-    const problem = validate()
-    setError(problem)
-    if (problem) return
-    setPhase('processing')
+  const pay = async () => {
+    setError('')
+    setOrderId(null)
+    setPhase('starting')
+    let created: Awaited<ReturnType<typeof createCheckout>>
     try {
-      const result = await processPayment(method)
-      setPhase('done')
-      await delay(900)
-      await onPaid({ ...result, paidAt: Date.now(), lines })
+      created = await createCheckout(await request())
     } catch (e) {
-      setPhase('choose')
+      setError(message(e))
+      setPhase('failed')
+      return
+    }
+    setOrderId(created.orderId)
+    setAmount(created.amount)
+    // Our <dialog> sits in the browser's top layer, above Cashfree's popup — step aside while it's open.
+    setPhase('checkout')
+    try {
+      await openCashfreeCheckout(created)
+    } catch (e) {
+      setError(`${message(e)} No money was taken — you can try again.`)
+      setPhase('failed')
+      return
+    }
+    setPhase('verifying')
+    try {
+      const { order } = await verifyCheckout(created.orderId)
+      rememberOrder(order as unknown as Order)
+      if (order.payment_status !== 'paid') {
+        setError('Payment was not completed. No money was taken — you can try again.')
+        setPhase('failed')
+        return
+      }
+      setPhase('done')
+      setTimeout(() => onPaid(created.orderId), 900)
+    } catch (e) {
       setError(
-        e instanceof CouponError
-          ? `${e.message} Remove the coupon and try again — no money was taken.`
-          : 'Payment could not be completed. No money was taken — please try again.',
+        `${message(e)} If money was deducted, your booking will update on its own within a few minutes — check My Bookings.`,
       )
+      setPhase('failed')
     }
   }
 
-  const methods = METHODS.filter((m) => allowPayLater || m.id !== 'later')
+  if (phase === 'checkout') return null
+
+  const busy = phase === 'starting' || phase === 'verifying' || phase === 'done'
 
   return (
-    <Modal onClose={onClose} labelledBy="pay-title" dismissable={phase === 'choose'} className="pay-dialog">
-      {phase === 'choose' && (
-        <form onSubmit={pay} noValidate>
+    <Modal onClose={onClose} labelledBy="pay-title" dismissable={!busy} className="pay-dialog">
+      {phase === 'confirm' && (
+        <div>
           <span className="eyebrow">
             <LockIcon size={14} /> SECURE CHECKOUT
           </span>
           <h2 id="pay-title" className="login-title">
-            Pay {inr(total)}
+            Pay {inr(amount)}
           </h2>
           <p className="login-sub">{title}</p>
 
@@ -97,128 +98,72 @@ export function PaymentDialog({ title, lines, allowPayLater = false, onClose, on
             <Bill lines={lines} />
           </details>
 
-          <fieldset className="pay-methods">
-            <legend className="field-label">Choose payment method</legend>
-            {methods.map((m) => (
-              <label key={m.id} className={`pay-method ${method === m.id ? 'is-checked' : ''}`}>
-                <input
-                  type="radio"
-                  name="pay-method"
-                  checked={method === m.id}
-                  onChange={() => {
-                    setMethod(m.id)
-                    setError('')
-                  }}
-                />
-                <span>
-                  <strong>{m.label}</strong>
-                  <small>{m.hint}</small>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-
-          {method === 'upi' && (
-            <label className="field">
-              <span className="field-label">UPI ID</span>
-              <input
-                className="input"
-                placeholder="yourname@okaxis"
-                value={upiId}
-                onChange={(e) => setUpiId(e.target.value)}
-                autoComplete="off"
-              />
-            </label>
-          )}
-          {method === 'card' && (
-            <div className="card-fields">
-              <label className="field card-number">
-                <span className="field-label">Card number</span>
-                <span className="input-icon">
-                  <CardIcon />
-                  <input
-                    className="input"
-                    inputMode="numeric"
-                    autoComplete="cc-number"
-                    placeholder="1234 5678 9012 3456"
-                    value={card.number}
-                    onChange={(e) =>
-                      setCard({ ...card, number: digitsOnly(e.target.value).slice(0, 16).replace(/(\d{4})(?=\d)/g, '$1 ') })
-                    }
-                  />
-                </span>
-              </label>
-              <label className="field">
-                <span className="field-label">Expiry</span>
-                <input
-                  className="input"
-                  inputMode="numeric"
-                  autoComplete="cc-exp"
-                  placeholder="MM/YY"
-                  value={card.expiry}
-                  onChange={(e) => {
-                    const d = digitsOnly(e.target.value).slice(0, 4)
-                    setCard({ ...card, expiry: d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d })
-                  }}
-                />
-              </label>
-              <label className="field">
-                <span className="field-label">CVV</span>
-                <input
-                  className="input"
-                  inputMode="numeric"
-                  autoComplete="cc-csc"
-                  type="password"
-                  placeholder="•••"
-                  value={card.cvv}
-                  onChange={(e) => setCard({ ...card, cvv: digitsOnly(e.target.value).slice(0, 4) })}
-                />
-              </label>
-            </div>
-          )}
-          {method === 'netbanking' && (
-            <label className="field">
-              <span className="field-label">Your bank</span>
-              <select className="input" value={bank} onChange={(e) => setBank(e.target.value)}>
-                {BANKS.map((b) => (
-                  <option key={b}>{b}</option>
-                ))}
-              </select>
-            </label>
-          )}
-
-          {error && <p className="form-error">{error}</p>}
-
-          <button type="submit" className="btn btn-primary btn-lg btn-block">
-            {method === 'later' ? 'Confirm Booking' : `Pay ${inr(total)} securely`}
-          </button>
-          <p className="login-fine">
-            <ShieldIcon size={16} /> Demo checkout — no money is charged. Payments will run through Razorpay.
-          </p>
-        </form>
-      )}
-
-      {phase !== 'choose' && (
-        <div className="pay-status" role="status">
-          {phase === 'processing' ? (
+          {bookingsAvailable ? (
             <>
-              <span className="pay-status-icon">
-                <Spinner />
-              </span>
-              <h2 id="pay-title" className="login-title">
-                {method === 'later' ? 'Confirming your booking…' : 'Processing payment…'}
-              </h2>
-              <p className="login-sub">Please don’t close this window.</p>
+              <button type="button" className="btn btn-primary btn-lg btn-block" onClick={() => void pay()}>
+                Pay {inr(amount)} securely
+              </button>
+              <p className="login-fine">
+                <ShieldIcon size={16} /> UPI, cards, net banking & wallets on Cashfree’s secure page. The final amount is
+                confirmed before you pay.
+              </p>
             </>
           ) : (
+            <>
+              <p className="form-error" role="alert">
+                {NO_BACKEND} Call {site.phoneDisplay} to book.
+              </p>
+              <a className="btn btn-primary btn-lg btn-block" href={site.phoneHref}>
+                Call {site.phoneDisplay}
+              </a>
+            </>
+          )}
+        </div>
+      )}
+
+      {phase === 'failed' && (
+        <div className="pay-status" role="alert">
+          <span className="pay-status-icon is-failed">
+            <AlertIcon size={34} />
+          </span>
+          <h2 id="pay-title" className="login-title">
+            Payment not completed
+          </h2>
+          <p className="login-sub">{error}</p>
+          <div className="row-actions pay-actions">
+            {orderId && (
+              <Link to={`/bookings/${orderId}`} className="btn btn-outline">
+                View booking
+              </Link>
+            )}
+            <button type="button" className="btn btn-primary" onClick={() => setPhase('confirm')}>
+              Try again
+            </button>
+          </div>
+        </div>
+      )}
+
+      {busy && (
+        <div className="pay-status" role="status">
+          {phase === 'done' ? (
             <>
               <span className="pay-status-icon is-done">
                 <CheckIcon size={34} />
               </span>
               <h2 id="pay-title" className="login-title">
-                {method === 'later' ? 'Booking confirmed' : `${inr(total)} paid`}
+                {inr(amount)} paid
               </h2>
-              <p className="login-sub">Setting up your booking…</p>
+              <p className="login-sub">Opening your booking…</p>
+            </>
+          ) : (
+            <>
+              <span className="pay-status-icon">
+                <Spinner />
+              </span>
+              <h2 id="pay-title" className="login-title">
+                {phase === 'starting' ? 'Starting secure payment…' : 'Confirming your payment…'}
+              </h2>
+              <p className="login-sub">Please don’t close this window.</p>
             </>
           )}
         </div>

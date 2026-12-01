@@ -23,8 +23,9 @@ class ClinicianSignupScreen extends ConsumerWidget {
             d.gender != null &&
             d.city.trim().isNotEmpty;
       case 1:
+        // Physiotherapists have no registration number — only the certificate.
         return (d.qualification?.trim().isNotEmpty ?? false) &&
-            d.registrationNumber.trim().isNotEmpty &&
+            (d.profession == ClinicianProfession.physiotherapist || d.registrationNumber.trim().isNotEmpty) &&
             d.experienceYears.trim().isNotEmpty;
       case 2:
         return d.backgroundConsent;

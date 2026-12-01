@@ -10,15 +10,22 @@ import 'package:allcuro_partner/main.dart';
 Finder _field(String key) =>
     find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(TextField));
 
-Future<void> _openIdentityStep(WidgetTester tester, String role) async {
+Future<void> _boot(WidgetTester tester, Map<String, Object> prefs) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.5;
   addTearDown(tester.view.reset);
-  SharedPreferences.setMockInitialValues({'auth.logged_in': true, 'auth.role': role});
+  SharedPreferences.setMockInitialValues({'auth.logged_in': true, ...prefs});
   await tester.pumpWidget(const ProviderScope(child: AllcuroPartnerApp()));
   await tester.pump(const Duration(seconds: 3));
   await tester.pumpAndSettle();
 }
+
+/// Signed in, role picked and freelance / full-time chosen: lands on identity verification.
+Future<void> _openIdentityStep(WidgetTester tester, String role, {String? profession}) => _boot(tester, {
+  'auth.role': role,
+  'auth.${role}_engagement': 'freelance',
+  'auth.clinician_profession': ?profession,
+});
 
 void main() {
   // Tests run without Supabase keys, so the NRTS / NMC edge functions are
@@ -80,8 +87,61 @@ void main() {
     expect(tester.widget<ElevatedButton>(next).onPressed, isNull);
   });
 
+  testWidgets('role select offers nurse, doctor, physiotherapist and care centre', (tester) async {
+    await _boot(tester, {});
+
+    expect(find.text("I'm a Nurse"), findsOneWidget);
+    expect(find.text("I'm a Doctor"), findsOneWidget);
+    expect(find.text("I'm a Physiotherapist"), findsOneWidget);
+    expect(find.text('I run a Care Centre'), findsOneWidget);
+  });
+
+  testWidgets('after the role, practitioners pick freelance or full-time before KYC', (tester) async {
+    await _boot(tester, {'auth.role': 'clinician', 'auth.clinician_profession': 'physiotherapist'});
+
+    expect(find.text('How do you want\nto work?'), findsOneWidget);
+    expect(find.text('SIGNING UP AS A PHYSIOTHERAPIST'), findsOneWidget);
+    await tester.tap(find.text('Full-time'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Upload your registration certificate'), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('auth.clinician_engagement'), 'fullTime');
+  });
+
+  testWidgets('a centre skips freelance / full-time and goes to its sign-up', (tester) async {
+    await _boot(tester, {'auth.role': 'centre'});
+
+    expect(find.text('How do you want\nto work?'), findsNothing);
+    expect(find.text('Tell us about your centre'), findsOneWidget);
+    expect(find.text('Years of experience in care'), findsOneWidget);
+  });
+
+  testWidgets('physiotherapist uploads the certificate instead of a registration number', (tester) async {
+    await _openIdentityStep(tester, 'clinician', profession: 'physiotherapist');
+
+    expect(find.text('Upload your registration certificate'), findsOneWidget);
+    expect(_field('registration-number'), findsNothing);
+    expect(find.text('Certificate photo (required)'), findsOneWidget);
+
+    final next = find.widgetWithText(ElevatedButton, 'Continue to Aadhaar KYC');
+    await tester.enterText(_field('physio-name'), 'Arjun Rao');
+    await tester.pump();
+    // Name alone isn't enough — the certificate is required.
+    expect(tester.widget<ElevatedButton>(next).onPressed, isNull);
+  });
+
+  test('physiotherapist registration is recorded from the certificate for a manual check', () {
+    final r = IdentityService().physioCertificateRecord(name: '  arjun   Rao ');
+    expect(r.autoVerified, isFalse);
+    expect(r.source, IdentityService.physioCertificateSource);
+    expect(r.registeredName, 'arjun Rao');
+    expect(r.fields, contains(('Name (entered)', 'arjun Rao')));
+    expect(() => IdentityService().physioCertificateRecord(name: 'A'), throwsA(isA<VerificationException>()));
+  });
+
   testWidgets('doctor verifies name + registration number with NMC', (tester) async {
-    await _openIdentityStep(tester, 'clinician');
+    await _openIdentityStep(tester, 'clinician', profession: 'doctor');
 
     expect(find.text('Verify your NMC registration'), findsOneWidget);
     expect(find.text('State Medical Council (optional)'), findsOneWidget);

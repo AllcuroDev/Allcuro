@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_theme.dart';
@@ -84,6 +85,7 @@ class EntityDetailsStep extends ConsumerStatefulWidget {
 class _EntityDetailsStepState extends ConsumerState<EntityDetailsStep> {
   late final _name = TextEditingController(text: _data.centreName);
   late final _year = TextEditingController(text: _data.yearEstablished);
+  late final _experience = TextEditingController(text: _data.experienceYears);
 
   CentreSignupData get _data => ref.read(centreSignupViewModelProvider).data;
 
@@ -91,6 +93,7 @@ class _EntityDetailsStepState extends ConsumerState<EntityDetailsStep> {
   void dispose() {
     _name.dispose();
     _year.dispose();
+    _experience.dispose();
     super.dispose();
   }
 
@@ -133,8 +136,22 @@ class _EntityDetailsStepState extends ConsumerState<EntityDetailsStep> {
           label: 'Year established',
           hint: 'e.g. 2018',
           keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
           onChanged: (v) {
             data.yearEstablished = v;
+            notifier.touch();
+          },
+        ),
+        const SizedBox(height: 16),
+        WizardTextField(
+          key: const ValueKey('centre-experience'),
+          controller: _experience,
+          label: 'Years of experience in care',
+          hint: 'Including before this centre, e.g. 8',
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(2)],
+          onChanged: (v) {
+            data.experienceYears = v;
             notifier.touch();
           },
         ),
@@ -695,6 +712,7 @@ class CentreReviewSubmitStep extends ConsumerWidget {
             children: [
               _SummaryRow(label: 'Centre name', value: data.centreName),
               _SummaryRow(label: 'Type', value: data.centreType ?? '—'),
+              _SummaryRow(label: 'Experience', value: '${data.experienceYears.trim()} years'),
               _SummaryRow(label: 'Ownership', value: data.ownershipType ?? '—'),
               _SummaryRow(label: 'Staff on payroll', value: '${data.staff.where((m) => m.isComplete).length}'),
               _SummaryRow(label: 'Site visit', value: data.siteVisitSlot ?? '—'),

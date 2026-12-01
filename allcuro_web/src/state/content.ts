@@ -197,6 +197,7 @@ function toNurse(p: PartnerRow, offers: OfferingRow[]): Nurse {
     highlights: p.highlights,
     bio: p.bio,
     shifts: offers.map((o) => ({
+      offeringId: o.id,
       label: o.label,
       unit: o.unit,
       serviceId: o.service_id ?? undefined,

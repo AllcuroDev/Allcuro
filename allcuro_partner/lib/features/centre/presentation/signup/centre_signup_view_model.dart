@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/network/partner_remote.dart';
+import '../../../../core/provider_role.dart';
 import '../../../../core/verification_status.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 
@@ -20,6 +22,9 @@ class CentreSignupData {
   String centreName = '';
   String? centreType;
   String yearEstablished = '';
+
+  /// Years the owner / team has run care services (`partners.experience_years`).
+  String experienceYears = '';
   String? ownershipType;
   String staffRatio = '';
   String sampleFoodMenu = '';
@@ -124,8 +129,37 @@ class CentreSignupViewModel extends AutoDisposeNotifier<CentreSignupState> {
     state = state.copyWith(uploadingIds: remaining);
   }
 
+  /// Saves the centre to `public.partners` (status → onboarding) so it shows
+  /// up for the admin, then opens the centre dashboard.
   Future<void> submit() async {
     state = state.copyWith(isSubmitting: true, clearError: true);
+    final d = state.data;
+    final years = int.tryParse(d.experienceYears.trim()) ?? 0;
+    try {
+      await PartnerRemote.save(
+        ProviderRole.centre,
+        fields: {
+          'status': 'onboarding',
+          'display_name': d.centreName.trim(),
+          'centre_type': ?d.centreType,
+          'headline': ?d.centreType,
+          'year_established': int.tryParse(d.yearEstablished.trim()),
+          'experience_years': years,
+          'email': d.businessEmail.trim(),
+        },
+        details: {
+          'centreName': d.centreName.trim(),
+          'centreType': d.centreType,
+          'yearEstablished': d.yearEstablished.trim(),
+          'experienceYears': d.experienceYears.trim(),
+          'ownershipType': d.ownershipType,
+          'businessEmail': d.businessEmail.trim(),
+        },
+      );
+    } on PartnerSaveException catch (e) {
+      state = state.copyWith(isSubmitting: false, error: e.message);
+      return;
+    }
     final auth = ref.read(authViewModelProvider.notifier);
     await auth.saveCentreName(state.data.centreName);
     await auth.setCentreVerificationStatus(CentreVerificationStatus.onboarding);

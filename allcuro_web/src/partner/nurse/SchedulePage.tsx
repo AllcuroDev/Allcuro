@@ -1,31 +1,58 @@
 import { useState } from 'react'
 import { Link } from '../../components/Link'
 import { PR } from '../routes'
-import { EmptyState, PBody, PCard, PIcon } from '../ui'
-import type { ShiftStatus } from './data'
+import { PBody, PCard, PIcon } from '../ui'
 import { PageIntro } from './parts'
-import { shiftsStore, visitStore } from './state'
+import { STATUS_LABEL, durationLabel, isActive, patientLine, useVisits, type PartnerOrder } from './orders'
+import { VisitsEmpty } from './RequestsPages'
 
-// Shift calendar filterable by status — schedule/nurse_schedule_screen.dart.
+// Assigned and past visits by date — schedule/nurse_schedule_screen.dart,
+// backed by public.orders.
 
-const FILTERS: { value: ShiftStatus; label: string }[] = [
-  { value: 'upcoming', label: 'Upcoming' },
+type Filter = 'upcoming' | 'ongoing' | 'past'
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: 'upcoming', label: 'Assigned' },
   { value: 'ongoing', label: 'Ongoing' },
-  { value: 'completed', label: 'Completed' },
+  { value: 'past', label: 'Completed' },
 ]
 
+const bucket = (o: PartnerOrder): Filter | null =>
+  o.status === 'assigned' ? 'upcoming' : isActive(o) ? 'ongoing' : o.status === 'completed' || o.status === 'cancelled' ? 'past' : null
+
+/** The date a visit is filed under: when it finished, started, or was assigned. */
+const dayOf = (o: PartnerOrder) => new Date(o.completed_at ?? o.started_at ?? o.assigned_at ?? o.created_at)
+
+const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+
+function dayLabel(d: Date) {
+  const today = new Date()
+  const yesterday = new Date(Date.now() - 864e5)
+  if (dayKey(d) === dayKey(today)) return 'Today'
+  if (dayKey(d) === dayKey(yesterday)) return 'Yesterday'
+  return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+}
+
 export function NurseSchedulePage() {
-  const shifts = shiftsStore.use()
-  const visit = visitStore.use()
-  const [filter, setFilter] = useState<ShiftStatus>('upcoming')
-  const filtered = shifts.filter((s) => s.status === filter)
+  const visits = useVisits()
+  const [filter, setFilter] = useState<Filter>('upcoming')
+  const filtered = visits.orders.filter((o) => bucket(o) === filter)
+
+  const groups: { key: string; label: string; items: PartnerOrder[] }[] = []
+  for (const o of filtered) {
+    const d = dayOf(o)
+    const key = dayKey(d)
+    const g = groups.find((x) => x.key === key)
+    if (g) g.items.push(o)
+    else groups.push({ key, label: dayLabel(d), items: [o] })
+  }
 
   return (
     <PBody>
-      <PageIntro title="Schedule" subtitle="Your confirmed and past shifts" />
-      <div className="pn-filters" role="tablist" aria-label="Filter shifts">
+      <PageIntro title="Schedule" subtitle="Your assigned and past visits" />
+      <div className="pn-filters" role="tablist" aria-label="Filter visits">
         {FILTERS.map((f) => {
-          const count = shifts.filter((s) => s.status === f.value).length
+          const count = visits.orders.filter((o) => bucket(o) === f.value).length
           return (
             <button
               key={f.value}
@@ -43,41 +70,53 @@ export function NurseSchedulePage() {
 
       {filtered.length === 0 ? (
         <PCard>
-          <EmptyState
-            icon="calendar"
-            title={shifts.length === 0 ? 'No shifts yet' : 'No shifts here yet'}
-            text={shifts.length === 0 ? 'Requests you accept will be added to your schedule.' : undefined}
+          <VisitsEmpty
+            visits={visits}
+            emptyTitle={visits.orders.length === 0 ? 'No visits yet' : 'Nothing here yet'}
+            emptyText={visits.orders.length === 0 ? 'Visits ALLCURO assigns to you will be added to your schedule.' : ''}
           />
         </PCard>
       ) : (
-        <ul className="p-list pn-grid2" role="tabpanel">
-          {filtered.map((s) => {
-            const isVisit = visit != null && s.id === visit.shiftId && s.status === 'ongoing'
-            return (
-              <li key={s.id}>
-                <PCard className="pn-rowcard pn-shift">
-                  <span className={`pn-circle ${s.status === 'ongoing' ? '' : 'is-muted'}`}>
-                    <PIcon name={s.status === 'completed' ? 'check' : 'calendar'} size={20} />
-                  </span>
-                  <div className="p-row-grow">
-                    <strong className="pn-title">
-                      {s.serviceType} · {s.patientName}
-                    </strong>
-                    <span className="p-muted pn-small">{s.timing}</span>
-                    <span className="p-muted pn-small">{s.locality}</span>
-                    {isVisit && (
-                      <Link to={PR.nurseVisitExecution} className="pn-link pn-mt">
-                        Open visit log <PIcon name="chevron" size={14} />
-                      </Link>
-                    )}
-                  </div>
-                  {s.status === 'ongoing' && <span className="pn-live">LIVE</span>}
-                </PCard>
-              </li>
-            )
-          })}
-        </ul>
+        <div className="pn-stack" role="tabpanel">
+          {groups.map((g) => (
+            <section key={g.key} className="pn-stack pn-gap8" aria-label={g.label}>
+              <h2 className="pn-overline">{g.label}</h2>
+              <ul className="p-list pn-grid2">
+                {g.items.map((o) => (
+                  <li key={o.id}>
+                    <ScheduleCard order={o} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
       )}
     </PBody>
+  )
+}
+
+function ScheduleCard({ order: o }: { order: PartnerOrder }) {
+  const live = isActive(o)
+  return (
+    <Link to={PR.nurseVisit(o.id)} className="p-card pn-rowcard pn-shift pn-tap">
+      <span className={`pn-circle ${live ? '' : 'is-muted'}`}>
+        <PIcon name={o.status === 'completed' ? 'check' : o.status === 'cancelled' ? 'close' : 'calendar'} size={20} />
+      </span>
+      <span className="p-row-grow pn-ellipsis-col">
+        <strong className="pn-title pn-ellipsis">
+          {o.title} · {patientLine(o)}
+        </strong>
+        <span className="p-muted pn-small pn-ellipsis">
+          {o.is_instant ? 'Instant' : o.slot || 'Slot not set'} · {durationLabel(o.duration_minutes)}
+        </span>
+        <span className="p-muted pn-small pn-ellipsis">
+          {o.code}
+          {o.locality ? ` · ${o.locality}` : ''}
+          {o.status === 'cancelled' || o.status === 'completed' ? ` · ${STATUS_LABEL[o.status]}` : ''}
+        </span>
+      </span>
+      {live ? <span className="pn-live">LIVE</span> : <PIcon name="chevron" size={18} />}
+    </Link>
   )
 }

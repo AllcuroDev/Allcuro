@@ -33,10 +33,7 @@ const qualificationOptions = {
   ClinicianProfession.physiotherapist: ['BPT', 'MPT'],
 };
 
-const registrationLabels = {
-  ClinicianProfession.doctor: 'NMC / State Medical Council reg. no.',
-  ClinicianProfession.physiotherapist: 'State Physiotherapy Council / IAP reg. no.',
-};
+const registrationLabels = {ClinicianProfession.doctor: 'NMC / State Medical Council reg. no.'};
 
 String _formatDate(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
@@ -74,8 +71,7 @@ class _ClinicianBasicDetailsStepState extends ConsumerState<ClinicianBasicDetail
         WizardVerifiedCard(
           title: 'Verified from Aadhaar',
           rows: [
-            if (data.profession != null)
-              ('I am a', data.profession == ClinicianProfession.doctor ? 'Doctor' : 'Physiotherapist'),
+            if (data.profession != null) ('I am a', data.profession!.label),
             ('Full name', data.fullName),
             if (data.dobVerified && data.dob != null) ('Date of birth', _formatDate(data.dob!)),
             if (data.genderVerified && data.gender != null) ('Gender', data.gender!),
@@ -142,13 +138,16 @@ class _ClinicianQualificationStepState extends ConsumerState<ClinicianQualificat
     final data = ref.watch(clinicianSignupViewModelProvider).data;
     final notifier = ref.read(clinicianSignupViewModelProvider.notifier);
     final profession = data.profession ?? ClinicianProfession.doctor;
+    final isPhysio = profession == ClinicianProfession.physiotherapist;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         WizardStepHeader(
-          title: 'Qualification & registration',
-          subtitle: data.council.isEmpty
+          title: isPhysio ? 'Qualification & experience' : 'Qualification & registration',
+          subtitle: isPhysio
+              ? 'ALLCURO verifies your qualification against the registration certificate you uploaded.'
+              : data.council.isEmpty
               ? "This decides which home-visit requests you're eligible for."
               : data.qualificationVerified
               ? 'Qualification and registration are as recorded with the ${data.council}.'
@@ -160,15 +159,17 @@ class _ClinicianQualificationStepState extends ConsumerState<ClinicianQualificat
           QualificationPicker(
             label: 'Highest qualification',
             options: qualificationOptions[profession]!,
-            otherHint: 'e.g. BAMS, MD (Geriatrics)',
+            otherHint: isPhysio ? 'e.g. DPT, MPT (Neuro)' : 'e.g. BAMS, MD (Geriatrics)',
             value: data.qualification ?? '',
             onChanged: (v) {
               data.qualification = v;
               notifier.touch();
             },
           ),
-        const SizedBox(height: 16),
-        WizardTextField(controller: _registration, label: registrationLabels[profession]!, locked: true),
+        if (registrationLabels[profession] case final label?) ...[
+          const SizedBox(height: 16),
+          WizardTextField(controller: _registration, label: label, locked: true),
+        ],
         const SizedBox(height: 16),
         const WizardSectionLabel('Specialisations'),
         Wrap(
@@ -216,9 +217,7 @@ class ClinicianVerificationStep extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final data = ref.watch(clinicianSignupViewModelProvider).data;
     final notifier = ref.read(clinicianSignupViewModelProvider.notifier);
-    final council = data.profession == ClinicianProfession.physiotherapist
-        ? 'physiotherapy council'
-        : 'medical council';
+    final isPhysio = data.profession == ClinicianProfession.physiotherapist;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -240,7 +239,7 @@ class ClinicianVerificationStep extends ConsumerWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'We verify your registration with the $council and run a '
+                  '${isPhysio ? 'We verify your registration certificate' : 'We verify your registration with the medical council'} and run a '
                   'background check through a third-party partner. This usually '
                   'takes 2–4 working days and happens automatically.',
                   style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.ink),

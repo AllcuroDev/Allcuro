@@ -48,6 +48,7 @@ const paths = {
   rupee: 'M7 4h10M7 8h10M7 4c5 0 7 1.5 7 4s-2 4-7 4l7 8',
   bolt: 'M13 2L4 14h7l-1 8 9-12h-7z',
   copy: 'M8 8h12v12H8zM4 16V4h12',
+  stretch: 'M12 6.5a2 2 0 1 0 0-.01M5 9.5l7 1 7-1M12 10.5v4.5l-3 6M12 15l3 6',
 } as const
 
 export type PIconName = keyof typeof paths

@@ -116,6 +116,8 @@ class LocationViewModel extends StateNotifier<LocationState> {
         locality: locality,
         arrivalTime: '',
         tag: AddressTag.other,
+        lat: pos.latitude,
+        lng: pos.longitude,
       );
       state = state.copyWith(
         currentAddress: gpsAddress,
@@ -128,6 +130,27 @@ class LocationViewModel extends StateNotifier<LocationState> {
     } catch (e) {
       state = state.copyWith(isGpsDetecting: false);
       rethrow;
+    }
+  }
+
+  /// Coordinates to send with a home-visit booking: the selected address's
+  /// own, else the phone's current position when location permission is
+  /// already granted (never prompts). Null when neither is available — the
+  /// tracker then geocodes the typed address.
+  Future<({double lat, double lng})?> visitCoordinates() async {
+    final a = state.currentAddress;
+    if (a.lat != null && a.lng != null) return (lat: a.lat!, lng: a.lng!);
+    if (kIsWeb) return null;
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.always && permission != LocationPermission.whileInUse) return null;
+      if (!await Geolocator.isLocationServiceEnabled()) return null;
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 8)),
+      );
+      return (lat: pos.latitude, lng: pos.longitude);
+    } catch (_) {
+      return null;
     }
   }
 

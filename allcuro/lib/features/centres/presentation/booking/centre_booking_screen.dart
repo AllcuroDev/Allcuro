@@ -2,18 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/content/site_contact.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/app_shell.dart';
 import '../../../../core/ui/empty_state.dart';
 import '../../../../core/ui/screen_header.dart';
 import '../../../../core/ui/surface.dart';
 import '../../../../core/utils/currency.dart';
-import '../../../bookings/data/bookings_service.dart';
-import '../../../bookings/data/models/booking.dart';
+import '../../../auth/presentation/auth_view_model.dart';
+import '../../../auth/presentation/quick_login_sheet.dart';
+import '../../../checkout/presentation/checkout_runner.dart';
 import '../../data/models/centre.dart';
 import '../centre_detail/centre_detail_view_model.dart';
-import '../../../bookings/presentation/bookings_view_model.dart';
 
 class RoomOption {
   final String title;
@@ -32,12 +31,16 @@ class RoomOption {
 /// Room choices come from the centre's own listing (`partners.room_types`),
 /// all at the centre's admin-set daily rate.
 List<RoomOption> _roomOptionsFor(Centre centre) {
-  final types = centre.roomTypes.isEmpty ? const ['Standard room'] : centre.roomTypes;
+  // Same default as the payments function when the centre lists no room types.
+  final types = centre.roomTypes.isEmpty ? const ['Standard bed'] : centre.roomTypes;
   return [
     for (final t in types)
       RoomOption(title: t, pricePerDay: centre.pricePerDay, description: '', icon: Icons.bed_outlined),
   ];
 }
+
+/// Refundable deposit the payments function adds to every admission.
+const _centreDeposit = 5000;
 
 const _durations = [
   (days: 7, label: '7 Days (Short Stay)'),
@@ -72,16 +75,26 @@ class _CentreBookingScreenState extends ConsumerState<CentreBookingScreen> {
     super.dispose();
   }
 
-  /// Stay total from the centre's rates: the monthly package for 30 days
-  /// when one is set, otherwise the daily rate × days. 0 = price on request.
-  int _stayTotal(Centre centre, int days) =>
-      days == 30 && centre.pricePerMonth > 0 ? centre.pricePerMonth : centre.pricePerDay * days;
+  /// Stay rent as the payments function charges it: the centre's daily rate
+  /// (after its discount) × days. 0 = the centre has no online price yet.
+  int _stayTotal(Centre centre, int days) => centre.pricePerDay * days;
 
   void _submitCentreBooking(Centre centre) async {
+    final auth = ref.read(authViewModelProvider);
+    if (auth.status != AuthStatus.onboarded && auth.status != AuthStatus.authenticated) {
+      QuickLoginSheet.show(
+        context,
+        title: 'Login to book this centre',
+        subtitle: 'Verify your mobile number to pay and get your admission pass',
+        onSuccess: () => _submitCentreBooking(centre),
+      );
+      return;
+    }
     final patientName = _nameController.text.trim();
-    if (patientName.isEmpty) {
+    final age = int.tryParse(_ageController.text.trim());
+    if (patientName.length < 2 || age == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please add the patient\'s name.')),
+        const SnackBar(content: Text('Please add the patient\'s name and age.')),
       );
       return;
     }
@@ -89,46 +102,24 @@ class _CentreBookingScreenState extends ConsumerState<CentreBookingScreen> {
     final rooms = _roomOptionsFor(centre);
     final room = rooms[_selectedRoomIdx.clamp(0, rooms.length - 1)];
     final duration = _durations[_selectedDurationIdx];
-    final otp = newVisitOtp();
 
-    final newBooking = Booking(
-      id: newBookingId('CTR'),
-      type: BookingType.careCentre,
-      title: '${centre.name} · ${room.title}',
-      when: 'Check-in date confirmed by the centre · ${duration.days} Days',
-      status: 'Requested',
-      amount: _stayTotal(centre, duration.days),
-      otp: otp,
-      liveStatus: BookingLiveStatus.assigned,
-      patientName: patientName,
-      patientAge: int.tryParse(_ageController.text.trim()) ?? 0,
-      patientGender: _gender,
-      address: [centre.locality, centre.city].where((s) => s.isNotEmpty).join(', '),
-      locality: centre.locality.isNotEmpty ? centre.locality : centre.city,
-      providerName: centre.name,
-      providerPhone: centre.phone.isNotEmpty ? centre.phone : ref.read(careDeskPhoneProvider),
-      providerRating: centre.reviews > 0 ? centre.rating : 0,
-      providerQualifications: [
-        'ALLCURO verified',
-        if (centre.staffRatio.isNotEmpty) 'Staff ratio ${centre.staffRatio}',
-        if (centre.licence.isNotEmpty) 'Licence ${centre.licence}',
-      ].join(' · '),
-      roomType: room.title,
-      condition: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
-      formalities: [
-        'Govt Photo ID (Aadhaar / Passport) of patient',
-        'Hospital Discharge Summary & Doctor Prescription',
-        'Digital Admission Pass & Check-In OTP ($otp)',
-        'Signed Care Agreement & Emergency Contact Consent',
-      ],
-    );
+    final paid = await runCheckout(context, ref, {
+      'type': 'centre',
+      'partnerId': centre.partnerId,
+      'roomType': room.title,
+      'days': duration.days,
+      'patient': {
+        'name': patientName,
+        'age': age,
+        'gender': _gender,
+        'notes': _notesController.text.trim(),
+      },
+      'contactName': auth.userProfile['name'] ?? patientName,
+    });
 
-    await ref.read(bookingsViewModelProvider.notifier).createBooking(newBooking);
-
-    if (mounted) {
-      setState(() => _isBooking = false);
-      context.push('/centre-pass/${newBooking.id}');
-    }
+    if (!mounted) return;
+    setState(() => _isBooking = false);
+    if (paid != null) context.go('/bookings/${paid.order.id}');
   }
 
   @override
@@ -170,6 +161,7 @@ class _CentreBookingScreenState extends ConsumerState<CentreBookingScreen> {
     final room = rooms[_selectedRoomIdx.clamp(0, rooms.length - 1)];
     final duration = _durations[_selectedDurationIdx];
     final stayTotal = _stayTotal(centre, duration.days);
+    final payable = stayTotal > 0 ? stayTotal + _centreDeposit : 0;
 
     return AppShell(
       currentPath: '/centres',
@@ -187,11 +179,11 @@ class _CentreBookingScreenState extends ConsumerState<CentreBookingScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'TOTAL ESTIMATE',
+                    'TOTAL PAYABLE',
                     style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 1.0, color: AppColors.mutedForeground),
                   ),
                   Text(
-                    stayTotal > 0 ? inr(stayTotal) : 'On request',
+                    payable > 0 ? inr(payable) : 'On request',
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.ink),
                   ),
                 ],
@@ -202,7 +194,7 @@ class _CentreBookingScreenState extends ConsumerState<CentreBookingScreen> {
             ConstrainedBox(
               constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width - 40 - 110),
               child: ElevatedButton(
-                onPressed: _isBooking ? null : () => _submitCentreBooking(centre),
+                onPressed: _isBooking || payable <= 0 ? null : () => _submitCentreBooking(centre),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
@@ -217,7 +209,7 @@ class _CentreBookingScreenState extends ConsumerState<CentreBookingScreen> {
                         child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                       )
                     : const Text(
-                        'Request Admission & Get Pass',
+                        'Pay & Book Admission',
                         textAlign: TextAlign.center,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -457,11 +449,20 @@ class _CentreBookingScreenState extends ConsumerState<CentreBookingScreen> {
                         label: '${room.title} (${duration.days} days)',
                         amount: stayTotal > 0 ? inr(stayTotal) : 'On request',
                       ),
+                      const SizedBox(height: 6),
+                      _PriceSummaryRow(
+                        label: 'Refundable security deposit (held in escrow)',
+                        amount: inr(_centreDeposit),
+                      ),
                       const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Divider(height: 1, color: AppColors.border)),
                       _PriceSummaryRow(
-                        label: 'Estimated total (confirmed by the centre)',
-                        amount: stayTotal > 0 ? inr(stayTotal) : 'On request',
+                        label: 'Total payable',
+                        amount: payable > 0 ? inr(payable) : 'On request',
                         isBold: true,
+                      ),
+                      const SizedBox(height: 12),
+                      SecurePaymentNote(
+                        extra: payable > 0 ? null : 'This centre has no online price yet — call our care desk to book.',
                       ),
                     ],
                   ),

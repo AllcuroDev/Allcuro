@@ -25,6 +25,14 @@ class AuthSession {
   final VerifiedIdentity? nurseIdentity;
   final VerifiedIdentity? clinicianIdentity;
 
+  /// Doctor or physiotherapist, for the clinician role.
+  final ClinicianProfession? clinicianProfession;
+
+  /// Freelance / full-time, per visit-based role. Picked after the role and
+  /// before KYC; null until then.
+  final PartnerEngagement? nurseEngagement;
+  final PartnerEngagement? clinicianEngagement;
+
   /// The centre's name from its sign-up (or `public.partners`). Null until
   /// the centre wizard has been submitted.
   final String? centreName;
@@ -41,6 +49,9 @@ class AuthSession {
     this.centreVerificationStatus = CentreVerificationStatus.incomplete,
     this.nurseIdentity,
     this.clinicianIdentity,
+    this.clinicianProfession,
+    this.nurseEngagement,
+    this.clinicianEngagement,
     this.centreName,
     this.centreSiteVisitAt,
   });
@@ -51,6 +62,27 @@ class AuthSession {
   /// what the shared nurse dashboard and profile screens should read.
   NurseVerificationStatus get practitionerVerificationStatus =>
       role == ProviderRole.clinician ? clinicianVerificationStatus : nurseVerificationStatus;
+
+  /// "Nurse", "Doctor", "Physiotherapist" or "Care centre".
+  String get roleLabel => switch (role) {
+    ProviderRole.nurse => 'Nurse',
+    ProviderRole.clinician => (clinicianProfession ?? ClinicianProfession.doctor).label,
+    ProviderRole.centre => 'Care centre',
+    null => 'Partner',
+  };
+
+  /// Freelance / full-time for whichever visit-based role is active.
+  PartnerEngagement? get engagement => switch (role) {
+    ProviderRole.nurse => nurseEngagement,
+    ProviderRole.clinician => clinicianEngagement,
+    _ => null,
+  };
+
+  /// Whether a nurse / doctor / physio still has to pick freelance or
+  /// full-time. Comes right after the role; partners who already finished KYC
+  /// before this step existed aren't sent back to it.
+  bool get engagementPending =>
+      role != null && role!.usesNurseShell && engagement == null && practitionerIdentity == null;
 
   /// Verified identity for whichever visit-based role is active.
   VerifiedIdentity? get practitionerIdentity =>
@@ -102,6 +134,9 @@ class AuthSession {
       centreVerificationStatus: centreVerificationStatus ?? this.centreVerificationStatus,
       nurseIdentity: nurseIdentity ?? this.nurseIdentity,
       clinicianIdentity: clinicianIdentity ?? this.clinicianIdentity,
+      clinicianProfession: clinicianProfession,
+      nurseEngagement: nurseEngagement,
+      clinicianEngagement: clinicianEngagement,
       centreName: centreName,
       centreSiteVisitAt: centreSiteVisitAt,
     );
@@ -129,6 +164,9 @@ class AuthRepository {
       centreVerificationStatus: await _service.getCentreVerificationStatus(),
       nurseIdentity: await _service.getNurseIdentity(),
       clinicianIdentity: await _service.getClinicianIdentity(),
+      clinicianProfession: await _service.getClinicianProfession(),
+      nurseEngagement: await _service.getEngagement(ProviderRole.nurse),
+      clinicianEngagement: await _service.getEngagement(ProviderRole.clinician),
       centreName: await _service.getCentreName(),
       centreSiteVisitAt: await _service.getCentreSiteVisitAt(),
     );
@@ -144,8 +182,19 @@ class AuthRepository {
     return loadSession(syncFromServer: true);
   }
 
-  Future<AuthSession> selectRole(ProviderRole role) async {
+  Future<AuthSession> selectRole(ProviderRole role, {ClinicianProfession? profession}) async {
+    if (profession != null) await _service.setClinicianProfession(profession);
     await _service.saveRole(role);
+    return loadSession();
+  }
+
+  Future<AuthSession> clearRole() async {
+    await _service.clearRole();
+    return loadSession();
+  }
+
+  Future<AuthSession> setEngagement(ProviderRole role, PartnerEngagement? engagement) async {
+    await _service.setEngagement(role, engagement);
     return loadSession();
   }
 

@@ -4,7 +4,6 @@ import '../../../core/network/partner_remote.dart';
 import '../../../core/provider_role.dart';
 import '../../../core/ui/pick_photo.dart';
 import '../../auth/presentation/auth_view_model.dart';
-import '../../clinician/presentation/signup/clinician_signup_view_model.dart';
 import '../data/identity_service.dart';
 import '../data/verified_identity.dart';
 
@@ -16,6 +15,9 @@ const aadhaarBackDocId = 'aadhaar_back';
 
 /// Document id for a nurse's State Nursing Council registration certificate.
 const nursingCertificateDocId = 'nursing_registration_certificate';
+
+/// Document id for a physiotherapist's registration certificate.
+const physioCertificateDocId = 'physio_registration_certificate';
 
 /// Everything the two verification steps collect, mutated in place by the
 /// step widgets (same pattern as the sign-up wizards' data classes).
@@ -33,6 +35,8 @@ class IdentityFormData {
 
   /// Typed in when [registrationType] is "Other".
   String otherRegistrationType = '';
+
+  /// Registration certificate photo — State Council nurses and physiotherapists.
   PickedPhoto? certificate;
 
   /// Doctors: full name as on the NMC register. Nurses only type it when the
@@ -119,10 +123,21 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
 
   ProviderRole? get _role => ref.read(authViewModelProvider).valueOrNull?.role;
 
-  bool get isDoctor => _role == ProviderRole.clinician;
+  ClinicianProfession? get _profession => ref.read(authViewModelProvider).valueOrNull?.clinicianProfession;
+
+  bool get isNurse => _role == ProviderRole.nurse;
+
+  /// Clinicians who didn't say otherwise (older sessions) are doctors.
+  bool get isDoctor => _role == ProviderRole.clinician && _profession != ClinicianProfession.physiotherapist;
+
+  /// Physiotherapists only upload their registration certificate — no number.
+  bool get isPhysio => _role == ProviderRole.clinician && _profession == ClinicianProfession.physiotherapist;
 
   /// Nurse who chose the State Nursing Council path (no NUID).
-  bool get usesStateCouncil => !isDoctor && state.data.nurseMethod == NurseVerifyMethod.stateCouncil;
+  bool get usesStateCouncil => isNurse && state.data.nurseMethod == NurseVerifyMethod.stateCouncil;
+
+  /// Paths with nothing to look up online: the certificate is checked by hand.
+  bool get usesCertificateOnly => usesStateCouncil || isPhysio;
 
   bool _disposed = false;
 
@@ -208,6 +223,7 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
   bool get registrationReady {
     final d = state.data;
     final number = d.registrationNumber.trim();
+    if (isPhysio) return d.registeredName.trim().length >= 2 && d.certificate != null;
     if (isDoctor) return d.registeredName.trim().length >= 2 && number.isNotEmpty;
     if (d.nurseMethod == null) return false;
     if (usesStateCouncil) {
@@ -262,6 +278,20 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
     state = state.copyWith(stepIndex: 1, clearError: true);
   }
 
+  /// Physiotherapist: record the name and move on — the certificate is
+  /// uploaded with the Aadhaar photos and checked by ALLCURO.
+  void savePhysioCertificate() {
+    final d = state.data;
+    if (d.certificate == null) return;
+    try {
+      d.registry = _service.physioCertificateRecord(name: d.registeredName);
+    } on VerificationException catch (e) {
+      state = state.copyWith(error: e.message);
+      return;
+    }
+    state = state.copyWith(stepIndex: 1, clearError: true);
+  }
+
   /// Register unreachable: continue with what the partner typed; ALLCURO
   /// checks it during review.
   void continueWithoutCheck() {
@@ -293,6 +323,8 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
     final registry = d.registry;
     final role = _role;
     if (registry == null || role == null) return;
+    final session = ref.read(authViewModelProvider).valueOrNull;
+    final engagement = session?.engagement;
     if (!IdentityService.isValidAadhaar(d.aadhaar)) {
       state = state.copyWith(error: 'That is not a valid Aadhaar number. Check the 12 digits on your card.');
       return;
@@ -305,6 +337,7 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
         (aadhaarFrontDocId, d.aadhaarFront),
         (aadhaarBackDocId, d.aadhaarBack),
         if (stateCouncil) (nursingCertificateDocId, d.certificate),
+        if (isPhysio) (physioCertificateDocId, d.certificate),
       ]) {
         if (photo == null) continue;
         final doc = await PartnerRemote.uploadDocument(
@@ -323,7 +356,9 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
         dob: registry.dob,
         address: registry.address,
         aadhaarLast4: d.aadhaar.substring(8),
-        registrationLabel: isDoctor
+        registrationLabel: isPhysio
+            ? 'Registration certificate'
+            : isDoctor
             ? 'Medical Reg. No.'
             : stateCouncil
             ? 'State Council Reg. No.'
@@ -331,7 +366,11 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
         registrationNumber: number,
         council: registry.council,
         qualification: registry.qualification,
-        profession: isDoctor ? ClinicianProfession.doctor.name : null,
+        profession: isPhysio
+            ? ClinicianProfession.physiotherapist.name
+            : isDoctor
+            ? ClinicianProfession.doctor.name
+            : null,
         registry: registry.toJson(),
       );
 
@@ -339,6 +378,9 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
       await PartnerRemote.save(
         role,
         fields: {
+          if (role == ProviderRole.clinician)
+            'kind': (isPhysio ? ClinicianProfession.physiotherapist : ClinicianProfession.doctor).kind,
+          if (engagement != null) 'employment_type': engagement.label,
           'display_name': name,
           'qualification': registry.qualification,
           'headline': registry.qualification,
@@ -348,12 +390,13 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
           'identity': identity.toJson(),
         },
         details: {
+          if (engagement != null) 'engagement': engagement.name,
           'documents': docs,
           'kyc': {
             'aadhaarLast4': identity.aadhaarLast4,
             'consentAt': DateTime.now().toUtc().toIso8601String(),
             'registryAutoVerified': registry.autoVerified,
-            if (!isDoctor) 'nurseVerifyMethod': stateCouncil ? 'state_council' : 'nuid',
+            if (isNurse) 'nurseVerifyMethod': stateCouncil ? 'state_council' : 'nuid',
             if (stateCouncil) ...{
               'stateCouncilCode': d.nursingCouncil?.code,
               'registrationType': d.registrationType?.code,

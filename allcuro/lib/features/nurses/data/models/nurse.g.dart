@@ -58,4 +58,5 @@ const _$EmploymentEnumMap = {
   Employment.fullTime: 'fullTime',
   Employment.partTime: 'partTime',
   Employment.liveIn: 'liveIn',
+  Employment.freelance: 'freelance',
 };

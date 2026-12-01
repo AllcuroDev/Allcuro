@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/auth_view_model.dart';
 import '../../features/auth/presentation/bank_account_screen.dart';
+import '../../features/auth/presentation/engagement_select_screen.dart';
 import '../../features/auth/presentation/phone_auth_screen.dart';
 import '../../features/auth/presentation/role_select_screen.dart';
 import '../../features/auth/presentation/splash_screen.dart';
@@ -27,13 +28,13 @@ import '../../features/nurse/presentation/earnings/earnings_screen.dart';
 import '../../features/nurse/presentation/home/nurse_home_screen.dart';
 import '../../features/nurse/presentation/ratings/performance_screen.dart';
 import '../../features/nurse/presentation/referral/referral_screen.dart';
-import '../../features/nurse/presentation/requests/job_detail_screen.dart';
 import '../../features/nurse/presentation/requests/job_requests_screen.dart';
 import '../../features/nurse/presentation/requests/nurse_visit_execution_screen.dart';
 import '../../features/nurse/presentation/schedule/nurse_schedule_screen.dart';
 import '../../features/nurse/presentation/signup/nurse_signup_screen.dart';
 import '../../features/nurse/presentation/support/support_screen.dart';
 import '../../features/nurse/presentation/training/training_screen.dart';
+import '../../features/nurse/presentation/visits/visit_assignment_listener.dart';
 import '../../features/profile/presentation/profile_screen.dart';
 import '../provider_role.dart';
 import 'app_routes.dart';
@@ -84,7 +85,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final home = role.usesNurseShell ? AppRoutes.nurseHome : AppRoutes.centreHome;
       final ownShellPrefix = role.usesNurseShell ? '/nurse' : '/centre';
 
-      // Nurses and doctors / physios prove their registration and Aadhaar
+      // Nurses, doctors and physios first pick freelance or full-time…
+      if (session.engagementPending) {
+        return path == AppRoutes.engagementSelect ? null : AppRoutes.engagementSelect;
+      }
+
+      // …then prove their registration and Aadhaar
       // before anything else — the sign-up wizard prefills from that.
       if (session.identityPending) {
         return path == AppRoutes.identityVerification ? null : AppRoutes.identityVerification;
@@ -104,6 +110,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       if (path == AppRoutes.welcome ||
           path == AppRoutes.phoneAuth ||
           path == AppRoutes.roleSelect ||
+          path == AppRoutes.engagementSelect ||
           path == AppRoutes.identityVerification ||
           path == signupRoute) {
         return home;
@@ -140,8 +147,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => Consumer(
           builder: (context, ref, _) => RoleSelectScreen(
-            onSelect: (role) => ref.read(authViewModelProvider.notifier).selectRole(role),
+            onSelect: (role, profession) =>
+                ref.read(authViewModelProvider.notifier).selectRole(role, profession: profession),
           ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.engagementSelect,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => Consumer(
+          builder: (context, ref, _) {
+            final session = ref.watch(authViewModelProvider).valueOrNull;
+            final auth = ref.read(authViewModelProvider.notifier);
+            return EngagementSelectScreen(
+              roleLabel: session?.roleLabel ?? 'Partner',
+              onSelect: auth.setEngagement,
+              onBack: auth.clearRole,
+            );
+          },
         ),
       ),
       GoRoute(
@@ -175,14 +198,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const CentreSignupScreen(),
       ),
       GoRoute(
-        path: AppRoutes.nurseRequestDetailPattern,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => JobDetailScreen(
-          requestId: state.pathParameters['id']!,
-          onBack: () => context.pop(),
-        ),
-      ),
-      GoRoute(
         path: AppRoutes.nurseAvailability,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => AvailabilityScreen(onBack: () => context.pop()),
@@ -203,9 +218,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => PerformanceScreen(onBack: () => context.pop()),
       ),
       GoRoute(
-        path: AppRoutes.nurseVisitExecution,
+        path: AppRoutes.nurseVisitPattern,
         parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => NurseVisitExecutionScreen(onBack: () => context.pop()),
+        builder: (context, state) => NurseVisitExecutionScreen(
+          visitId: state.pathParameters['id']!,
+          onBack: () => context.pop(),
+        ),
       ),
       GoRoute(
         path: AppRoutes.nurseDocuments,
@@ -258,8 +276,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => PromotionsScreen(onBack: () => context.pop()),
       ),
       StatefulShellRoute.indexedStack(
-        builder: (context, state, navigationShell) =>
-            ShellNavigation(navigationShell: navigationShell, child: navigationShell),
+        builder: (context, state, navigationShell) => VisitAssignmentListener(
+          onOpenVisit: (id) => context.push(AppRoutes.nurseVisit(id)),
+          child: ShellNavigation(navigationShell: navigationShell, child: navigationShell),
+        ),
         branches: [
           StatefulShellBranch(
             routes: [
@@ -273,7 +293,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     onSeeAllRequests: () => shell.goBranch(1),
                     onSeeSchedule: () => shell.goBranch(2),
                     onOpenRequest: (id) =>
-                        context.push(AppRoutes.nurseRequestDetail(id)),
+                        context.push(AppRoutes.nurseVisit(id)),
                     onOpenAvailability: () => context.push(AppRoutes.nurseAvailability),
                     onOpenEarnings: () => context.push(AppRoutes.nurseEarnings),
                     onOpenTraining: () => context.push(AppRoutes.nurseTraining),
@@ -282,7 +302,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     onOpenReferral: () => context.push(AppRoutes.nurseReferral),
                     onOpenSupport: () => context.push(AppRoutes.nurseSupport),
                     onOpenBankAccount: () => context.push(AppRoutes.bankAccount),
-                    onOpenActiveVisit: () => context.push(AppRoutes.nurseVisitExecution),
                   );
                 },
               ),
@@ -298,7 +317,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     onTabSelected: shell.goBranch,
                     onProfileTap: () => context.push(AppRoutes.profile),
                     onOpenRequest: (id) =>
-                        context.push(AppRoutes.nurseRequestDetail(id)),
+                        context.push(AppRoutes.nurseVisit(id)),
                   );
                 },
               ),
@@ -313,6 +332,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   return NurseScheduleScreen(
                     onTabSelected: shell.goBranch,
                     onProfileTap: () => context.push(AppRoutes.profile),
+                    onOpenVisit: (id) => context.push(AppRoutes.nurseVisit(id)),
                   );
                 },
               ),

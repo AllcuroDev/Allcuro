@@ -6,109 +6,29 @@ import {
   REQUIRED_DOCS,
   SHIFT_TIME_OPTIONS,
   TRAINING_MODULES,
-  type ChecklistKey,
   type ComplianceDoc,
   type Course,
-  type JobRequestDetail,
-  type JobRequestSummary,
-  type NurseVisit,
-  type Shift,
-  type VisitStatus,
-  type VitalSignsLog,
 } from './data'
 
 // State for the nurse / clinician pages — the web twin of the app's
 // NurseService + PartnerOnboardingState nurse fields.
 //
-// There is no bookings backend yet, so requests, shifts and the active visit
-// start empty (nothing is invented). The stores are kept so the pages are
-// ready for real data. What the partner sets up themselves (duty status,
-// availability, documents, training progress) is cached in localStorage, and
+// Assigned visits come from public.orders (see orders.ts). What the partner
+// sets up themselves (duty status, availability, documents, training
+// progress) is cached in localStorage, and
 // skills go to public.partners through the sign-up bag.
 
 // Caches from the old demo build held seeded patients, payouts and reviews.
 // Drop them so returning browsers don't keep showing fabricated data.
 if (typeof localStorage !== 'undefined') {
-  for (const key of ['requests', 'shifts', 'visit', 'performance', 'payouts', 'availability', 'kyc', 'courses']) {
+  // v2.requests / v2.shifts / v3.visit were local-only stand-ins before visits came from public.orders.
+  for (const key of ['requests', 'shifts', 'visit', 'performance', 'payouts', 'availability', 'kyc', 'courses', 'v2.requests', 'v2.shifts', 'v2.requestDetails', 'v3.visit']) {
     try {
       localStorage.removeItem(`allcuro.partner.nurse.${key}`)
     } catch {
       // Storage blocked: nothing cached to clear.
     }
   }
-}
-
-// ---------------------------------------------------------------- requests & shifts
-
-export const requestsStore = persistedStore<JobRequestSummary[]>('partner.nurse.v2.requests', [])
-export const shiftsStore = persistedStore<Shift[]>('partner.nurse.v2.shifts', [])
-const requestDetailsStore = persistedStore<Record<string, JobRequestDetail>>('partner.nurse.v2.requestDetails', {})
-
-export const requestDetail = (id: string): JobRequestDetail | null => requestDetailsStore.get()[id] ?? null
-
-/** Accepting books the request onto the schedule as an upcoming shift. */
-export async function acceptRequest(id: string) {
-  await delay(200)
-  const req = requestsStore.get().find((r) => r.id === id)
-  requestsStore.set((list) => list.filter((r) => r.id !== id))
-  if (req && !shiftsStore.get().some((s) => s.id === `shift-${id}`)) {
-    shiftsStore.set((list) => [
-      ...list,
-      {
-        id: `shift-${id}`,
-        patientName: req.patientName,
-        serviceType: req.serviceType,
-        timing: req.timing,
-        locality: req.locality,
-        status: 'upcoming',
-      },
-    ])
-  }
-}
-
-export async function declineRequest(id: string) {
-  await delay(200)
-  requestsStore.set((list) => list.filter((r) => r.id !== id))
-}
-
-// ---------------------------------------------------------------- active visit
-
-/** The visit in progress, if any. null until bookings exist. */
-export const visitStore = persistedStore<NurseVisit | null>('partner.nurse.v2.visit', null)
-
-const patchVisit = (patch: Partial<NurseVisit>) => visitStore.set((v) => (v ? { ...v, ...patch } : v))
-
-export async function setVisitStatus(status: VisitStatus) {
-  await delay(200)
-  patchVisit({ status })
-}
-
-export async function verifyArrivalGpsAndSelfie() {
-  await delay(400)
-  patchVisit({ isGpsVerified: true, isSelfieVerified: true, status: 'reached' })
-}
-
-export async function checkInVisit() {
-  await delay(200)
-  patchVisit({ status: 'inProgress', checkInTime: Date.now() })
-}
-
-export async function logVitals(vitals: VitalSignsLog) {
-  await delay(200)
-  visitStore.set((v) => (v ? { ...v, vitalsLog: vitals, checklist: { ...v.checklist, vitalsLogged: true } } : v))
-}
-
-export const setChecklistItem = (key: ChecklistKey, value: boolean) =>
-  visitStore.set((v) => (v ? { ...v, checklist: { ...v.checklist, [key]: value } } : v))
-
-/** Completes the visit when the patient's OTP matches. */
-export async function completeVisitWithOtp(otp: string): Promise<boolean> {
-  await delay(300)
-  const v = visitStore.get()
-  if (!v || otp.trim() !== v.expectedOtp) return false
-  patchVisit({ status: 'completed', checkOutTime: Date.now() })
-  shiftsStore.set((list) => list.map((s) => (s.id === v.shiftId ? { ...s, status: 'completed' } : s)))
-  return true
 }
 
 // ---------------------------------------------------------------- duty & availability
@@ -262,13 +182,4 @@ export const maskedAadhaar = (last4: string) => `XXXX XXXX ${last4}`
 export const greeting = (hour = new Date().getHours()) =>
   hour < 12 ? 'Good morning,' : hour < 17 ? 'Good afternoon,' : 'Good evening,'
 
-export const visitStatusLabel: Record<VisitStatus, string> = {
-  assigned: 'ASSIGNED',
-  enRoute: 'EN ROUTE',
-  reached: 'REACHED',
-  inProgress: 'IN PROGRESS',
-  completed: 'COMPLETED',
-}
-
-export const mapsUrl = (address: string) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`
 export const telUrl = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`

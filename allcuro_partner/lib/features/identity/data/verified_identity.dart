@@ -12,7 +12,8 @@ class RegistryRecord {
   final DateTime? dob;
   final String address;
 
-  /// "INC NRTS", "NMC IMR" or "State Nursing Council" (certificate, checked by hand).
+  /// "INC NRTS", "NMC IMR", or — checked by hand from an uploaded certificate —
+  /// "State Nursing Council" / "Physiotherapy registration certificate".
   final String source;
 
   /// False when the register was down and the partner continued anyway —
@@ -74,7 +75,7 @@ class VerifiedIdentity {
   final String council;
   final String qualification;
 
-  /// `ClinicianProfession.name` for doctors; null for nurses.
+  /// `ClinicianProfession.name` (doctor / physiotherapist); null for nurses.
   final String? profession;
 
   /// The register's answer ([RegistryRecord.toJson]), kept for the admin.

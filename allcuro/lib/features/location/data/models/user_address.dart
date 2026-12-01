@@ -9,6 +9,10 @@ class UserAddress {
   final AddressTag tag;
   final bool isDefault;
 
+  /// Where the address is, when known (set for the phone's GPS location).
+  final double? lat;
+  final double? lng;
+
   const UserAddress({
     required this.id,
     required this.title,
@@ -17,6 +21,8 @@ class UserAddress {
     this.arrivalTime = '44 mins',
     required this.tag,
     this.isDefault = false,
+    this.lat,
+    this.lng,
   });
 
   String get shortAddress {
@@ -36,6 +42,8 @@ class UserAddress {
     String? arrivalTime,
     AddressTag? tag,
     bool? isDefault,
+    double? lat,
+    double? lng,
   }) {
     return UserAddress(
       id: id ?? this.id,
@@ -45,6 +53,8 @@ class UserAddress {
       arrivalTime: arrivalTime ?? this.arrivalTime,
       tag: tag ?? this.tag,
       isDefault: isDefault ?? this.isDefault,
+      lat: lat ?? this.lat,
+      lng: lng ?? this.lng,
     );
   }
 }

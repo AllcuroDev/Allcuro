@@ -6,9 +6,7 @@ import '../../../../core/verification_status.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 import '../../../identity/data/verified_identity.dart';
 
-/// Which kind of clinician is signing up — drives the qualification,
-/// specialisation and council options shown in the wizard.
-enum ClinicianProfession { doctor, physiotherapist }
+export '../../../../core/provider_role.dart' show ClinicianProfession, ClinicianProfessionX;
 
 /// Every field the doctor / physiotherapist sign-up collects.
 class ClinicianSignupData {
@@ -39,9 +37,7 @@ class ClinicianSignupData {
   /// Overwrites the fields that came from Aadhaar / the council register —
   /// the wizard shows these locked.
   void applyIdentity(VerifiedIdentity identity) {
-    for (final p in ClinicianProfession.values) {
-      if (p.name == identity.profession?.toLowerCase()) profession = p;
-    }
+    profession = ClinicianProfessionX.fromName(identity.profession) ?? profession;
     fullName = identity.fullName;
     dob = identity.dob;
     gender = identity.gender;
@@ -95,7 +91,9 @@ class ClinicianSignupViewModel extends AutoDisposeNotifier<ClinicianSignupState>
   @override
   ClinicianSignupState build() {
     final data = ClinicianSignupData();
-    final identity = ref.read(authViewModelProvider).valueOrNull?.practitionerIdentity;
+    final session = ref.read(authViewModelProvider).valueOrNull;
+    data.profession = session?.clinicianProfession;
+    final identity = session?.practitionerIdentity;
     if (identity != null) data.applyIdentity(identity);
     return ClinicianSignupState(stepIndex: 0, data: data);
   }
@@ -121,12 +119,16 @@ class ClinicianSignupViewModel extends AutoDisposeNotifier<ClinicianSignupState>
   Future<void> submit() async {
     state = state.copyWith(isSubmitting: true);
     final d = state.data;
-    final identity = ref.read(authViewModelProvider).valueOrNull?.practitionerIdentity;
+    final session = ref.read(authViewModelProvider).valueOrNull;
+    final identity = session?.practitionerIdentity;
+    final engagement = session?.engagement;
     try {
       await PartnerRemote.save(
         ProviderRole.clinician,
         fields: {
           'status': 'onboarding',
+          'kind': (d.profession ?? ClinicianProfession.doctor).kind,
+          if (engagement != null) 'employment_type': engagement.label,
           if (d.fullName.trim().isNotEmpty) 'display_name': d.fullName.trim(),
           'city': d.city.trim(),
           if (d.address.trim().isNotEmpty) 'address': d.address.trim(),
@@ -143,6 +145,7 @@ class ClinicianSignupViewModel extends AutoDisposeNotifier<ClinicianSignupState>
         details: {
           'city': d.city.trim(),
           'experienceYears': d.experienceYears.trim(),
+          if (engagement != null) 'engagement': engagement.name,
           'specialisations': d.specialisations.toList(),
           'dob': d.dob?.toIso8601String().substring(0, 10),
           'gender': d.gender,

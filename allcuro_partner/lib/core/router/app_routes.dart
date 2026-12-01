@@ -7,6 +7,7 @@ class AppRoutes {
   static const welcome = '/welcome';
   static const phoneAuth = '/phone-auth';
   static const roleSelect = '/role-select';
+  static const engagementSelect = '/work-type';
   static const identityVerification = '/verify-identity';
   static const profile = '/profile';
 
@@ -14,13 +15,12 @@ class AppRoutes {
   static const nurseHome = '/nurse/home';
   static const nurseRequests = '/nurse/requests';
   static const nurseSchedule = '/nurse/schedule';
-  static const nurseRequestDetailPattern = '/nurse/requests/:id';
-  static String nurseRequestDetail(String id) => '/nurse/requests/$id';
+  static const nurseVisitPattern = '/nurse/visits/:id';
+  static String nurseVisit(String id) => '/nurse/visits/$id';
   static const nurseAvailability = '/nurse/availability';
   static const nurseEarnings = '/nurse/earnings';
   static const nurseTraining = '/nurse/training';
   static const nurseRatings = '/nurse/ratings';
-  static const nurseVisitExecution = '/nurse/visit-execution';
   static const nurseDocuments = '/nurse/documents';
   static const nurseReferral = '/nurse/referral';
   static const nurseSupport = '/nurse/support';

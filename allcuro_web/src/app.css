@@ -1821,71 +1821,8 @@ a.place-card:hover {
   box-shadow: var(--shadow-md);
 }
 
-.live-map {
-  position: relative;
-  height: 300px;
-}
-
-.live-map.is-full {
-  position: fixed;
-  inset: 0;
-  z-index: 200;
-  height: auto;
-}
-
-.live-map-canvas {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-}
-
-.live-tag {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 500;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: #fff;
-  color: #c62828;
-  font-size: 0.72rem;
-  font-weight: 700;
-  box-shadow: var(--shadow-sm);
-}
-
-.map-fab {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 500;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: #fff;
-  color: var(--ink);
-  box-shadow: var(--shadow-md);
-}
-
-.map-pin {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  font-size: 20px;
-  border: 3px solid #fff;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
-}
-
-.map-pin-nurse {
-  background: var(--warm);
-}
-
-.map-pin-home {
-  background: var(--primary);
+.map-card .tracking-map {
+  border-radius: 0;
 }
 
 .map-eta {
@@ -1902,6 +1839,149 @@ a.place-card:hover {
 .map-eta span {
   font-size: 0.88rem;
   color: var(--muted-fg);
+}
+
+/* ---------- Visit timer & report ---------- */
+.visit-timer {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 20px;
+  border-radius: var(--r-2xl);
+  background: linear-gradient(135deg, #143621, #26593b);
+  color: #fff;
+  text-align: center;
+  box-shadow: 0 8px 24px rgb(38 89 59 / 0.2);
+}
+
+.visit-timer.is-over {
+  background: linear-gradient(135deg, #7a2e0e, #b45309);
+}
+
+.visit-timer-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 0.85);
+}
+
+.visit-timer-clock {
+  font-size: 2.6rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.visit-timer-sub {
+  font-size: 0.88rem;
+  color: rgb(255 255 255 / 0.82);
+}
+
+.rating-stars {
+  font-size: 1.5rem;
+  color: #f59e0b;
+  letter-spacing: 0.1em;
+}
+
+.rating-stars .muted {
+  color: var(--border);
+}
+
+.report-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-bottom: 8px;
+}
+
+.report-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.report-table th,
+.report-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.report-table thead th {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted-fg);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.report-table tbody th {
+  font-weight: 500;
+}
+
+.report-table tbody th small {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--muted-fg);
+}
+
+.report-table td {
+  overflow-wrap: anywhere;
+}
+
+.report-panel {
+  min-width: 0;
+}
+
+@media (max-width: 520px) {
+  .report-table th,
+  .report-table td {
+    padding: 8px 6px;
+    font-size: 0.84rem;
+  }
+}
+
+.report-sub {
+  margin: 16px 0 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.report-notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.report-signatures {
+  margin-top: 16px;
+}
+
+.tag.tag-alert {
+  background: #fdecea;
+  color: #b42318;
+}
+
+.pay-status-icon.is-failed {
+  background: #fdecea;
+  color: #b42318;
+}
+
+.pay-actions {
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.provider-photo {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
 }
 
 /* ---------- Account ---------- */
@@ -2240,9 +2320,6 @@ a.place-card:hover {
   }
   .coupon-row .input {
     flex: 1 1 200px;
-  }
-  .live-map {
-    height: 240px;
   }
   .otp-code {
     font-size: 1.9rem;

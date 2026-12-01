@@ -31,7 +31,8 @@ import { inr } from '../lib/format'
 import { toast } from '../lib/toast'
 import { navigate, useQuery } from '../router'
 import { requireLogin, useAuth } from '../state/auth'
-import { createBooking, type Payment } from '../state/bookings'
+import type { CheckoutRequest } from '../lib/cashfree'
+import { checkoutPlace, hasAddress } from '../state/orders'
 import {
   addToCart,
   attachPrescription,
@@ -40,6 +41,7 @@ import {
   prescriptionProblem,
   removeFromCart,
   removePrescription,
+  uploadPrescription,
   setQty,
   useCart,
 } from '../state/cart'
@@ -465,34 +467,34 @@ export function MedicineCartPage() {
   const blocked = cart.needsPrescription || !!cart.reviewing
   const orderTitle = `Medicine order · ${plural(count, 'item')}`
 
-  const pay = () =>
+  const pay = () => {
+    if (!hasAddress(current)) {
+      toast('Please add the delivery address first.', 'danger')
+      return setPickingAddress(true)
+    }
     requireLogin(() => setPaying(true), {
       title: 'Login to Order',
       subtitle: 'Verify your mobile number to place your medicine order',
     })
+  }
 
-  const onPaid = async (payment: Payment) => {
-    const booking = await createBooking({
+  // The prescription goes to the private `prescriptions` bucket first; the
+  // payments function needs its path for Rx items.
+  const checkoutRequest = async (): Promise<CheckoutRequest> => {
+    const rx = await uploadPrescription()
+    return {
       type: 'medicine',
-      title: orderTitle,
-      when: 'Delivery today, within 3 hrs',
-      amount: totals.total,
-      liveStatus: 'assigned',
-      patientName: profile?.name ?? '',
-      patientAge: 0,
-      patientGender: '',
-      address: fullAddress(current),
-      locality: current.locality,
-      providerName: 'ALLCURO Pharmacy Desk',
-      providerPhone: '+91 80 4120 5500',
-      providerRating: 0,
-      providerQualifications: 'Licensed pharmacy · Pharmacist verified',
-      formalities: [],
-      payment,
-      items: items.map((l) => ({ name: l.medicine.name, pack: l.medicine.pack, qty: l.qty, price: l.medicine.price })),
-      prescriptionName: cart.prescription?.name,
-    })
-    navigate(`/bookings/${booking.id}`, { replace: true })
+      items: items.map((l) => ({ id: l.id, qty: l.qty })),
+      ...(rx ? { prescriptionPath: rx.path, prescriptionName: rx.name } : {}),
+      slot: 'Delivery today, within 3 hrs',
+      patient: { name: profile?.name ?? '' },
+      contactName: profile?.name || undefined,
+      ...checkoutPlace(current, profile?.city),
+    }
+  }
+
+  const onPaid = (id: string) => {
+    navigate(`/bookings/${id}`, { replace: true })
     clearCart()
   }
 
@@ -621,7 +623,15 @@ export function MedicineCartPage() {
       <CartAnnouncer />
 
       {pickingAddress && <AddressPicker onClose={() => setPickingAddress(false)} />}
-      {paying && <PaymentDialog title={orderTitle} lines={lines} onClose={() => setPaying(false)} onPaid={onPaid} />}
+      {paying && (
+        <PaymentDialog
+          title={orderTitle}
+          lines={lines}
+          request={checkoutRequest}
+          onClose={() => setPaying(false)}
+          onPaid={onPaid}
+        />
+      )}
     </>
   )
 }

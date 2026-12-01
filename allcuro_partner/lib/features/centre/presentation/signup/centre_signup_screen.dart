@@ -20,7 +20,8 @@ class CentreSignupScreen extends ConsumerWidget {
       case 0:
         return d.centreName.trim().isNotEmpty &&
             d.centreType != null &&
-            d.yearEstablished.trim().isNotEmpty;
+            d.yearEstablished.trim().isNotEmpty &&
+            d.experienceYears.trim().isNotEmpty;
       case 1:
         return d.businessEmail.trim().contains('@');
       case 2:
@@ -38,31 +39,32 @@ class CentreSignupScreen extends ConsumerWidget {
     };
   }
 
+  /// Nothing is saved until the last step, so back from the first step
+  /// returns to the role screen.
   Future<void> _confirmExit(BuildContext context, WidgetRef ref) async {
-    final shouldExit = await showDialog<bool>(
+    final leave = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Exit sign-up?'),
-        content: const Text(
-          "You'll need to log in again to pick up where you left off.",
-        ),
+        title: const Text('Change role?'),
+        content: const Text('What you have entered for your centre will be cleared.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Log out', style: TextStyle(color: AppColors.destructive)),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Stay')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Change role')),
         ],
       ),
     );
-    if (shouldExit == true) {
-      await ref.read(authViewModelProvider.notifier).logout();
-    }
+    if (leave == true) await ref.read(authViewModelProvider.notifier).clearRole();
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(centreSignupViewModelProvider);
+    ref.listen(centreSignupViewModelProvider.select((s) => s.error), (_, error) {
+      if (error == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error), backgroundColor: AppColors.destructive),
+      );
+    });
     final notifier = ref.read(centreSignupViewModelProvider.notifier);
     final isLastStep = state.stepIndex == CentreSignupViewModel.stepCount - 1;
     final canContinue = _canContinue(state);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/provider_role.dart';
+import '../../../../core/network/partner_remote.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/app_shell.dart';
 import '../../../../core/ui/surface.dart';
@@ -161,7 +162,16 @@ class _CentreHomeContent extends ConsumerWidget {
                   onOpenStaff: onOpenStaff,
                   onOpenEquipment: onOpenEquipment,
                   onSubmitForReview: () async {
-                    await ref.read(partnerOnboardingProvider.notifier).submitCentreForReview();
+                    try {
+                      await ref.read(partnerOnboardingProvider.notifier).submitCentreForReview();
+                    } on PartnerSaveException catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(e.message), backgroundColor: AppColors.destructive),
+                        );
+                      }
+                      return;
+                    }
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(

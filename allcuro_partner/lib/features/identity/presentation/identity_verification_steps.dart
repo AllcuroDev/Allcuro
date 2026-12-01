@@ -10,9 +10,10 @@ import 'identity_verification_view_model.dart';
 
 /// Step 1: nurses pick NUID (checked against INC NRTS) or State Nursing
 /// Council registration (council, type, number + certificate photo, checked
-/// by ALLCURO); doctors enter name + registration
-/// number (+ optional State Medical Council and year) for doctors (checked
-/// against the NMC Indian Medical Register). Shows what the register holds.
+/// by ALLCURO); doctors enter name + registration number (+ optional State
+/// Medical Council and year), checked against the NMC Indian Medical
+/// Register; physiotherapists enter their name and upload their registration
+/// certificate (checked by ALLCURO). Shows what the register holds.
 class RegistrationStep extends ConsumerStatefulWidget {
   const RegistrationStep({super.key});
 
@@ -240,6 +241,45 @@ class _RegistrationStepState extends ConsumerState<RegistrationStep> {
     ];
   }
 
+  /// Physiotherapist: name + registration certificate photo. No number, no
+  /// online register — ALLCURO checks the certificate during review.
+  Widget _physioFields(IdentityVerificationState state, IdentityVerificationViewModel vm) {
+    final data = state.data;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const WizardStepHeader(
+          title: 'Upload your registration certificate',
+          subtitle:
+              'Your State Physiotherapy Council / IAP registration certificate. ALLCURO checks it by hand '
+              'before your profile goes live.',
+        ),
+        WizardTextField(
+          key: const ValueKey('physio-name'),
+          controller: _name,
+          label: 'Full name (as on certificate)',
+          hint: 'Exactly as printed on your registration certificate',
+          onChanged: (v) => vm.editRegistration((d) => d.registeredName = v),
+        ),
+        const SizedBox(height: 18),
+        const WizardSectionLabel('Registration certificate'),
+        _PhotoSlot(
+          label: 'Certificate photo (required)',
+          photo: data.certificate,
+          uploading: false,
+          onTap: state.isBusy ? null : () => _pickCertificate(vm),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'A clear photo of the full certificate with your name and the issuing council readable.',
+          style: TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.primaryForeground.withValues(alpha: 0.75)),
+        ),
+        if (state.error != null) ...[const SizedBox(height: 14), _ErrorBanner(state.error!)],
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(identityVerificationViewModelProvider);
@@ -247,7 +287,9 @@ class _RegistrationStepState extends ConsumerState<RegistrationStep> {
     final data = state.data;
     final registry = data.registry;
 
-    if (!vm.isDoctor) {
+    if (vm.isPhysio) return _physioFields(state, vm);
+
+    if (vm.isNurse) {
       final method = data.nurseMethod;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -1,10 +1,9 @@
 import 'package:allcuro/core/theme/app_theme.dart';
-import 'package:allcuro/features/bookings/data/models/booking.dart';
-import 'package:allcuro/features/bookings/presentation/bookings_view_model.dart';
+import 'package:allcuro/features/bookings/data/orders_source.dart';
+import 'package:allcuro/features/bookings/presentation/order_detail_screen.dart';
 import 'package:allcuro/features/medicines/data/medicine.dart';
 import 'package:allcuro/features/medicines/presentation/medicine_cart_screen.dart';
 import 'package:allcuro/features/medicines/presentation/medicine_cart_view_model.dart';
-import 'package:allcuro/features/medicines/presentation/medicine_order_screen.dart';
 import 'package:allcuro/features/medicines/presentation/medicines_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -105,7 +104,7 @@ void main() {
       expect(s.canCheckout, isTrue);
     });
 
-    test('a prescription alone is a valid order; removing it empties the cart again', () {
+    test('a prescription alone can\'t be paid for online; removing it empties the cart again', () {
       final c = ProviderContainer();
       addTearDown(c.dispose);
       final cart = c.read(medicineCartProvider.notifier);
@@ -113,7 +112,7 @@ void main() {
       var s = c.read(medicineCartProvider);
       expect(s.lines, isEmpty);
       expect(s.isPrescriptionOnly, isTrue);
-      expect(s.canCheckout, isTrue);
+      expect(s.canCheckout, isFalse, reason: 'the payments function prices cart items only');
 
       cart.removePrescription();
       s = c.read(medicineCartProvider);
@@ -137,6 +136,7 @@ void main() {
       final container = ProviderContainer(overrides: [
         // Keep the test catalog (no Supabase in tests).
         medicineCatalogProvider.overrideWith((ref) async => MedicineCatalog.all),
+        ordersSourceProvider.overrideWithValue(FixtureOrdersSource([medicineOrder])),
       ]);
       addTearDown(container.dispose);
       seed?.call(container);
@@ -148,7 +148,7 @@ void main() {
           GoRoute(path: '/bookings', builder: (_, _) => const SizedBox()),
           GoRoute(path: '/medicines', builder: (_, s) => MedicinesScreen(openUpload: s.uri.queryParameters['upload'] == '1')),
           GoRoute(path: '/medicines/cart', builder: (_, _) => const MedicineCartScreen()),
-          GoRoute(path: '/medicine-order/:id', builder: (_, s) => MedicineOrderScreen(orderId: s.pathParameters['id']!)),
+          GoRoute(path: '/bookings/:id', builder: (_, s) => OrderDetailScreen(orderId: s.pathParameters['id']!)),
         ],
       );
       await tester.pumpWidget(
@@ -197,7 +197,7 @@ void main() {
         await tester.scrollUntilVisible(find.text('Prescription needed'), 200, scrollable: find.byType(Scrollable).first);
         expect(find.text('Prescription needed'), findsOneWidget);
         final placeOrder = tester.widget<ElevatedButton>(
-          find.ancestor(of: find.text('Place order'), matching: find.byType(ElevatedButton)),
+          find.ancestor(of: find.text('Pay & place order'), matching: find.byType(ElevatedButton)),
         );
         expect(placeOrder.onPressed, isNull);
 
@@ -217,38 +217,15 @@ void main() {
       expect(find.text('Have a prescription?'), findsOneWidget, reason: 'upload still works');
     });
 
-    testWidgets('a paid order shows its OTP and items', (tester) async {
-      final c = await pump(tester, '/medicines');
-      // Create an order the way the cart does, then open its page.
-      final cart = c.read(medicineCartProvider.notifier);
-      cart.setQty(_m('test-vitamin'), 2);
-      final bookings = c.read(bookingsViewModelProvider.notifier);
-      await tester.runAsync(() => c.read(bookingsViewModelProvider.future));
-      await tester.runAsync(() => bookings.createBooking(
-            const Booking(
-              id: 'ALC-MED-12345',
-              type: BookingType.medicine,
-              title: 'Medicine order · 2 items',
-              when: 'Delivery today, within 3 hrs',
-              status: 'Confirmed',
-              amount: 544,
-              otp: '5521',
-              providerQualifications: 'Licensed pharmacy · UPI',
-              items: ['Test Multivitamin × 2 · ₹544'],
-            ),
-          ));
-      GoRouter.of(tester.element(find.byType(MedicinesScreen))).go('/medicine-order/ALC-MED-12345');
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
+    testWidgets('a paid medicine order shows its status, items and bill', (tester) async {
+      await pump(tester, '/bookings/${medicineOrder.id}');
       await tester.pump();
       expect(tester.takeException(), isNull);
-      expect(find.text('5521'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Test Multivitamin × 2 · ₹544'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Test Multivitamin × 2 · ₹544'), findsOneWidget);
+      expect(find.text('ALC-MED-10004'), findsOneWidget);
+      await tester.scrollUntilVisible(find.textContaining('Test Multivitamin × 2'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.textContaining('Test Multivitamin × 2'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Paid'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('₹544'), findsWidgets);
     });
   });
 }

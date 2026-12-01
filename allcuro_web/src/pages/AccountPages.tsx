@@ -9,7 +9,7 @@ import { site } from '../data/site'
 import { formatPhone } from '../lib/format'
 import { navigate, useQuery } from '../router'
 import { completeOnboarding, logout, onboardingCities, useAuth } from '../state/auth'
-import { isActive, useBookings } from '../state/bookings'
+import { isActive, useOrders } from '../state/orders'
 import { fullAddress, useLocation } from '../state/location'
 
 /** Only same-site paths, so `?next=` can't send people elsewhere. */
@@ -68,7 +68,7 @@ export function SignInPrompt({ reason }: { reason: string }) {
 export function ProfilePage() {
   const { profile, isLoggedIn, status } = useAuth()
   const { current, saved } = useLocation()
-  const bookings = useBookings()
+  const { orders: bookings } = useOrders()
   const [editing, setEditing] = useState(false)
   const [pickingAddress, setPickingAddress] = useState(false)
 

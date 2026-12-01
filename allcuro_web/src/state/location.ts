@@ -13,6 +13,9 @@ export interface UserAddress {
   locality: string
   arrivalTime: string
   tag: AddressTag
+  /** Coordinates, when the address came from the device's location. */
+  lat?: number
+  lng?: number
 }
 
 /** One short line for a detected location: street (when known), area, city. */
@@ -167,6 +170,8 @@ export async function detectGpsLocation() {
       : `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
     arrivalTime: '',
     tag: 'other',
+    lat: latitude,
+    lng: longitude,
   }
   store.set((s) => ({ currentId: gps.id, saved: [gps, ...s.saved.filter((a) => a.id !== gps.id)] }))
   const city = place?.city && servedCity(place.city, site.cities)

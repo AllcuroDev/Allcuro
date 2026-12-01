@@ -5,7 +5,9 @@ import { toast } from './toast'
 
 // Coupons and automatic discounts created in the admin panel (public.coupons,
 // supabase/coupons.sql). The tables aren't readable by customers; checkout asks
-// the database functions, which only answer a signed-in user.
+// the database functions, which only answer a signed-in user. This is a preview
+// only: the payments function re-applies the typed code (or the best automatic
+// discount) itself and records the use once the order is paid.
 
 /** What the booking is for; a coupon can be limited to some of these. */
 export type CouponScope = 'nurse' | 'centre' | 'equipment' | 'medicine'
@@ -44,18 +46,6 @@ export async function bestAutoDiscount(amount: number, scope: CouponScope): Prom
   if (error) return null
   const row = (data as { coupon_id: string; title: string; discount: number }[] | null)?.[0]
   return row ? { couponId: row.coupon_id, code: null, title: row.title, amount: Number(row.discount) } : null
-}
-
-/** Records the use at payment (re-checking every rule); returns the discount the server allowed. */
-export async function redeemCoupon(couponId: string, amount: number, scope: CouponScope, bookingRef: string | null) {
-  const { data, error } = await db().rpc('redeem_coupon', {
-    p_coupon_id: couponId,
-    p_amount: amount,
-    p_applies_to: scope,
-    p_booking_ref: bookingRef,
-  })
-  if (error) fail(error.message)
-  return Number(data)
 }
 
 /**
@@ -110,11 +100,6 @@ export function useCheckoutDiscount(base: number, scope: CouponScope) {
     remove: () => {
       setCode(null)
       setFound(null)
-    },
-    /** Call from onPaid, before creating the booking. Throws CouponError if it can no longer be used. */
-    redeem: async (bookingRef: string | null = null) => {
-      if (!applied) return 0
-      return redeemCoupon(applied.couponId, base, scope, bookingRef)
     },
   }
 }

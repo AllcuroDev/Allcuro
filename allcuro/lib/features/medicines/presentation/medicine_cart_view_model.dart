@@ -33,11 +33,15 @@ class PrescriptionFile {
   /// Image bytes for the thumbnail; null for PDFs.
   final Uint8List? previewBytes;
 
+  /// The file itself, uploaded with the order for the pharmacist.
+  final Uint8List? bytes;
+
   const PrescriptionFile({
     required this.name,
     required this.sizeBytes,
     required this.isPdf,
     this.previewBytes,
+    this.bytes,
   });
 
   String get sizeLabel {
@@ -79,10 +83,11 @@ class MedicineCartState {
   /// Rx medicines can only be ordered against a prescription.
   bool get needsPrescription => hasRxItems && prescription == null;
 
-  /// A prescription alone is a valid order: the pharmacist prices it and calls.
+  /// A prescription with nothing in the cart yet. Orders are paid online up
+  /// front, so the medicines on it have to be added before checkout.
   bool get isPrescriptionOnly => lines.isEmpty && prescription != null;
 
-  bool get canCheckout => (lines.isNotEmpty || prescription != null) && !needsPrescription;
+  bool get canCheckout => lines.isNotEmpty && !needsPrescription;
 
   int qtyOf(String medicineId) {
     for (final l in lines) {

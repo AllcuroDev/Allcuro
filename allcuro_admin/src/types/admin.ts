@@ -1,5 +1,6 @@
 export type NavSection =
   | 'overview'
+  | 'orders'
   | 'verification'
   | 'live_ops'
   | 'centres_beds'

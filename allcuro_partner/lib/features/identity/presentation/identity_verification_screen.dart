@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/wizard_scaffold.dart';
 import '../../auth/presentation/auth_view_model.dart';
 import 'identity_verification_steps.dart';
 import 'identity_verification_view_model.dart';
 
-/// First thing a new nurse / doctor does after picking their role: verify
-/// their registration (nurse: NUID → INC NRTS, or State Nursing Council
-/// registration + certificate checked by ALLCURO; doctor → NMC), then complete Aadhaar KYC (number + card photo). Only once both are
+/// After picking their role and freelance / full-time, a nurse / doctor /
+/// physiotherapist verifies their registration (nurse: NUID → INC NRTS, or
+/// State Nursing Council registration + certificate checked by ALLCURO;
+/// doctor → NMC; physiotherapist: registration certificate only, checked by
+/// ALLCURO), then completes Aadhaar KYC (number + card photo). Only once both are
 /// done does the router let them into the sign-up wizard, which prefills
 /// (and locks) the verified details.
 class IdentityVerificationScreen extends ConsumerWidget {
@@ -20,7 +21,10 @@ class IdentityVerificationScreen extends ConsumerWidget {
   (String, VoidCallback?) _primaryAction(IdentityVerificationState s, IdentityVerificationViewModel vm) {
     if (s.stepIndex == 0) {
       if (s.data.registry != null) return ('Continue to Aadhaar KYC', vm.next);
-      if (!vm.isDoctor && s.data.nurseMethod == null) return ('Choose how to verify', null);
+      if (vm.isPhysio) {
+        return ('Continue to Aadhaar KYC', vm.registrationReady ? vm.savePhysioCertificate : null);
+      }
+      if (vm.isNurse && s.data.nurseMethod == null) return ('Choose how to verify', null);
       if (vm.usesStateCouncil) {
         return ('Continue to Aadhaar KYC', vm.registrationReady ? vm.saveStateCouncil : null);
       }
@@ -30,24 +34,21 @@ class IdentityVerificationScreen extends ConsumerWidget {
     return ('Complete KYC', vm.kycReady ? vm.completeKyc : null);
   }
 
-  Future<void> _confirmExit(BuildContext context, WidgetRef ref) async {
-    final shouldExit = await showDialog<bool>(
+  /// Back from the first step returns to the freelance / full-time choice
+  /// (and from there to the role screen) — nothing has been saved yet.
+  Future<void> _backToWorkType(BuildContext context, WidgetRef ref) async {
+    final leave = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Exit verification?'),
-        content: const Text("You'll need to log in again and verify to continue setting up your account."),
+        title: const Text('Go back?'),
+        content: const Text('What you have entered here will be cleared.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Log out', style: TextStyle(color: AppColors.destructive)),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Stay')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Go back')),
         ],
       ),
     );
-    if (shouldExit == true) {
-      await ref.read(authViewModelProvider.notifier).logout();
-    }
+    if (leave == true) await ref.read(authViewModelProvider.notifier).setEngagement(null);
   }
 
   @override
@@ -61,7 +62,7 @@ class IdentityVerificationScreen extends ConsumerWidget {
         if (state.stepIndex > 0) {
           vm.back();
         } else {
-          _confirmExit(context, ref);
+          _backToWorkType(context, ref);
         }
       },
       stepIndex: state.stepIndex,

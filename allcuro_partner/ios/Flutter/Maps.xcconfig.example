@@ -1,0 +1,3 @@
+// Copy to ios/Flutter/Maps.xcconfig (git-ignored) and set your Google Maps SDK
+// for iOS key. Also pass MAPS_API_KEY as a dart-define so the app shows the map.
+MAPS_API_KEY=

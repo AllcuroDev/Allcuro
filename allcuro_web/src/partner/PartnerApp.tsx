@@ -3,6 +3,7 @@ import { navigate, usePath } from '../router'
 import { Toaster } from '../components/ui'
 import { PR } from './routes'
 import {
+  engagementPending,
   identityPending,
   signupIncomplete,
   usePartnerSession,
@@ -12,6 +13,7 @@ import {
 import { PartnerShell } from './Shell'
 import {
   BankAccountPage,
+  EngagementSelectPage,
   IdentityVerificationPage,
   PartnerPhoneAuthPage,
   PartnerProfilePage,
@@ -34,6 +36,7 @@ const routes: Route[] = [
   { pattern: /^\/partner\/welcome$/, page: () => <PartnerWelcomePage />, title: 'Partner with ALLCURO' },
   { pattern: /^\/partner\/phone-auth$/, page: () => <PartnerPhoneAuthPage />, title: 'Partner sign in' },
   { pattern: /^\/partner\/role-select$/, page: () => <RoleSelectPage />, title: 'Choose your role' },
+  { pattern: /^\/partner\/work-type$/, page: () => <EngagementSelectPage />, title: 'How you want to work' },
   { pattern: /^\/partner\/verify-identity$/, page: () => <IdentityVerificationPage />, title: 'Verify identity' },
   { pattern: /^\/partner\/profile$/, page: () => <PartnerProfilePage />, title: 'Partner profile' },
   { pattern: /^\/partner\/public-profile$/, page: () => <PublicProfilePage />, title: 'Public profile' },
@@ -46,12 +49,14 @@ const routes: Route[] = [
   { pattern: /^\/partner\/nurse\/home$/, page: () => <Nurse.NurseHomePage />, title: 'Partner home', tab: true },
   { pattern: /^\/partner\/nurse\/requests$/, page: () => <Nurse.NurseRequestsPage />, title: 'Visit requests', tab: true },
   { pattern: /^\/partner\/nurse\/schedule$/, page: () => <Nurse.NurseSchedulePage />, title: 'My schedule', tab: true },
-  { pattern: /^\/partner\/nurse\/requests\/([\w-]+)$/, page: (id) => <Nurse.NurseRequestDetailPage key={id} id={id} />, title: 'Request details' },
+  // Old request links open the assigned visit.
+  { pattern: /^\/partner\/nurse\/requests\/([\w-]+)$/, page: (id) => <Nurse.NurseVisitPage key={id} id={id} />, title: 'Visit' },
   { pattern: /^\/partner\/nurse\/availability$/, page: () => <Nurse.NurseAvailabilityPage />, title: 'Availability' },
   { pattern: /^\/partner\/nurse\/earnings$/, page: () => <Nurse.NurseEarningsPage />, title: 'Earnings' },
   { pattern: /^\/partner\/nurse\/training$/, page: () => <Nurse.NurseTrainingPage />, title: 'Training' },
   { pattern: /^\/partner\/nurse\/ratings$/, page: () => <Nurse.NurseRatingsPage />, title: 'Ratings & performance' },
   { pattern: /^\/partner\/nurse\/visit-execution$/, page: () => <Nurse.NurseVisitExecutionPage />, title: 'Active visit' },
+  { pattern: /^\/partner\/nurse\/visit\/([\w-]+)$/, page: (id) => <Nurse.NurseVisitPage key={id} id={id} />, title: 'Visit' },
   { pattern: /^\/partner\/nurse\/documents$/, page: () => <Nurse.NurseDocumentsPage />, title: 'Document vault' },
   { pattern: /^\/partner\/nurse\/referral$/, page: () => <Nurse.NurseReferralPage />, title: 'Refer & earn' },
   { pattern: /^\/partner\/nurse\/support$/, page: () => <Nurse.NurseSupportPage />, title: 'Help & support' },
@@ -77,12 +82,13 @@ function redirectFor(s: PartnerSession, path: string): string | null {
   const home = nurseShell ? PR.nurseHome : PR.centreHome
   const ownPrefix = nurseShell ? '/partner/nurse' : '/partner/centre'
 
+  if (engagementPending(s)) return path === PR.engagementSelect ? null : PR.engagementSelect
   if (identityPending(s)) return path === PR.identityVerification ? null : PR.identityVerification
 
   const signupRoute = s.role === 'nurse' ? PR.nurseSignup : s.role === 'clinician' ? PR.clinicianSignup : PR.centreSignup
   if (signupIncomplete(s)) return path === signupRoute ? null : signupRoute
 
-  if (([PR.root, PR.welcome, PR.phoneAuth, PR.roleSelect, PR.identityVerification, signupRoute] as string[]).includes(path)) return home
+  if (([PR.root, PR.welcome, PR.phoneAuth, PR.roleSelect, PR.engagementSelect, PR.identityVerification, signupRoute] as string[]).includes(path)) return home
   if (!path.startsWith(ownPrefix) && path !== PR.profile && path !== PR.publicProfile && path !== PR.bankAccount) return home
   return null
 }
@@ -124,6 +130,7 @@ export default function PartnerApp() {
       ) : (
         <main className="p-main">{page}</main>
       )}
+      {usesNurseShell(session.role) && <Nurse.VisitsSync />}
       <Toaster />
     </div>
   )

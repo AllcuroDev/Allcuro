@@ -8,6 +8,9 @@ import { MedicinesView } from './components/MedicinesView';
 import { CouponsView } from './components/CouponsView';
 import { SiteContentView } from './components/SiteContentView';
 import { countPendingPartners } from './lib/partners';
+import { channelName, countNeedsAssignment, debounce } from './lib/orders';
+import { supabase } from './lib/supabase';
+import { OrdersView, type OrdersQuick } from './components/orders/OrdersView';
 import { LiveOperationsView } from './components/LiveOperationsView';
 import { BedOccupancyView } from './components/BedOccupancyView';
 import { PayoutsLedgerView } from './components/PayoutsLedgerView';
@@ -26,16 +29,40 @@ export function App() {
   const [currentSection, setCurrentSection] = useState<NavSection>('overview');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [pendingPartners, setPendingPartners] = useState(0);
+  const [needsAssignment, setNeedsAssignment] = useState(0);
+  const [ordersQuick, setOrdersQuick] = useState<OrdersQuick>('all');
 
   // Real count of partners waiting for approval (public.partners).
   useEffect(() => {
     if (status === 'admin') void countPendingPartners().then(setPendingPartners);
   }, [status]);
 
+  // Paid visits waiting for a partner — live, for the sidebar badge.
+  useEffect(() => {
+    if (status !== 'admin') return;
+    const refresh = debounce(() => void countNeedsAssignment().then(setNeedsAssignment));
+    void countNeedsAssignment().then(setNeedsAssignment);
+    const ch = supabase
+      .channel(channelName('admin-needs-assignment'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, refresh)
+      .subscribe();
+    return () => {
+      refresh.cancel();
+      void supabase.removeChannel(ch);
+    };
+  }, [status]);
+
+  const openOrders = (quick: OrdersQuick = 'all') => {
+    setOrdersQuick(quick);
+    setCurrentSection('orders');
+  };
+
   const renderCurrentView = () => {
     switch (currentSection) {
       case 'overview':
-        return <OverviewView onNavigate={setCurrentSection} />;
+        return <OverviewView onNavigate={setCurrentSection} onOpenOrders={openOrders} />;
+      case 'orders':
+        return <OrdersView key={ordersQuick} initialQuick={ordersQuick} />;
       case 'verification':
         return <PartnersView onCountChange={setPendingPartners} />;
       case 'equipment':
@@ -51,7 +78,7 @@ export function App() {
       case 'centres_beds':
         return <BedOccupancyView onOpenPartners={() => setCurrentSection('verification')} />;
       case 'payouts':
-        return <PayoutsLedgerView />;
+        return <PayoutsLedgerView onOpenOrders={() => openOrders('all')} />;
       case 'compliance':
         return <ComplianceView />;
       case 'analytics':
@@ -73,7 +100,7 @@ export function App() {
           </div>
         );
       default:
-        return <OverviewView onNavigate={setCurrentSection} />;
+        return <OverviewView onNavigate={setCurrentSection} onOpenOrders={openOrders} />;
     }
   };
 
@@ -86,8 +113,12 @@ export function App() {
       {/* Single Collapsible Left Sidebar */}
       <Sidebar
         currentSection={currentSection}
-        onSelectSection={(sec) => setCurrentSection(sec)}
+        onSelectSection={(sec) => {
+          if (sec === 'orders') setOrdersQuick('all');
+          setCurrentSection(sec);
+        }}
         pendingVerifications={pendingPartners}
+        needsAssignment={needsAssignment}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
       />

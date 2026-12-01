@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -23,6 +25,10 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Google Maps SDK key, never committed: `-PMAPS_API_KEY=…` /
+        // ~/.gradle/gradle.properties, or MAPS_API_KEY in the dart-defines
+        // (`--dart-define-from-file=supabase.json`). Empty = no in-app map.
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey()
     }
 
     buildTypes {
@@ -42,4 +48,15 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+/** MAPS_API_KEY from a gradle property, else from Flutter's (base64) dart-defines. */
+fun mapsApiKey(): String {
+    (project.findProperty("MAPS_API_KEY") as String?)?.takeIf { it.isNotBlank() }?.let { return it }
+    val defines = project.findProperty("dart-defines") as String? ?: return ""
+    return defines.split(",")
+        .mapNotNull { runCatching { String(Base64.getDecoder().decode(it)) }.getOrNull() }
+        .firstOrNull { it.startsWith("MAPS_API_KEY=") }
+        ?.substringAfter("=")
+        .orEmpty()
 }

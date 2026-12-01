@@ -6,6 +6,7 @@ import {
   type Medicine,
 } from '../data/medicines'
 import { memoryStore, persistedStore } from '../lib/store'
+import { supabase } from '../lib/supabase'
 
 // Medicine cart + attached prescription. Kept on this device in localStorage
 // (it survives reloads and sign-in) and cleared once the order is paid.
@@ -26,6 +27,8 @@ export interface PrescriptionFile {
   /** Small JPEG thumbnail (images under 1.5 MB only) — never the full file, to stay inside the storage quota. */
   preview?: string
   uploadedAt: number
+  /** Object path in the private `prescriptions` bucket, once uploaded at checkout. */
+  path?: string
 }
 
 const PREVIEW_MAX_BYTES = 1.5 * 1024 * 1024
@@ -34,6 +37,8 @@ const PREVIEW_MAX_SIDE = 240
 // quota only means the value lives in memory for this visit.
 const items = persistedStore<CartLine[]>('cart', [])
 const prescription = persistedStore<PrescriptionFile | null>('cart.prescription', null)
+/** The attached file itself, kept in memory until checkout uploads it (a reload loses it). */
+const rxFile = memoryStore<File | null>(null)
 /** The file being attached right now (not persisted). */
 const reviewing = memoryStore<Omit<PrescriptionFile, 'uploadedAt'> | null>(null)
 
@@ -83,9 +88,36 @@ export const removeFromCart = (id: string) => items.set((lines) => lines.filter(
 export function clearCart() {
   items.set([])
   prescription.set(null)
+  rxFile.set(null)
 }
 
-export const removePrescription = () => prescription.set(null)
+export function removePrescription() {
+  prescription.set(null)
+  rxFile.set(null)
+}
+
+/**
+ * Uploads the attached prescription to the private `prescriptions` bucket
+ * (under the customer's own folder) and returns its path for the order. A
+ * prescription attached before a page reload has to be attached again.
+ */
+export async function uploadPrescription(): Promise<{ path: string; name: string } | null> {
+  const rx = prescription.get()
+  if (!rx) return null
+  if (rx.path) return { path: rx.path, name: rx.name }
+  const file = rxFile.get()
+  if (!file) throw new Error('Please attach your prescription again — it wasn’t kept after the page reloaded.')
+  if (!supabase) throw new Error('Online ordering isn’t available in this build.')
+  const { data } = await supabase.auth.getSession()
+  const uid = data.session?.user.id
+  if (!uid) throw new Error('Please sign in to continue.')
+  const ext = file.name.includes('.') ? file.name.split('.').pop()!.toLowerCase().replace(/[^a-z0-9]/g, '') : 'jpg'
+  const path = `${uid}/${Date.now()}.${ext || 'jpg'}`
+  const { error } = await supabase.storage.from('prescriptions').upload(path, file, { contentType: file.type || undefined })
+  if (error) throw new Error(`Could not upload your prescription: ${error.message}`)
+  prescription.set({ ...rx, path })
+  return { path, name: rx.name }
+}
 
 /** A friendly reason the file can't be used, or null when it's fine. */
 export function prescriptionProblem(file: File): string | null {
@@ -125,6 +157,7 @@ export async function attachPrescription(file: File) {
   try {
     const preview = await thumbnail(file)
     reviewing.set({ ...meta, preview })
+    rxFile.set(file)
     prescription.set({ ...meta, preview, uploadedAt: Date.now() })
   } finally {
     reviewing.set(null)

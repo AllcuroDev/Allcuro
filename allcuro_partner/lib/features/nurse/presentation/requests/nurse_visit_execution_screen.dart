@@ -1,412 +1,364 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 
+import '../../../../core/app_config.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/empty_state.dart';
 import '../../../../core/ui/screen_header.dart';
 import '../../../../core/ui/surface.dart';
 import '../../../../core/ui/tappable.dart';
 import '../../data/models/nurse_visit_model.dart';
+import '../../data/visit_location_tracker.dart';
+import '../../data/visits_remote.dart';
 import 'nurse_visit_view_model.dart';
+import 'visit_map_card.dart';
+import 'visit_report_section.dart';
 
+/// One assigned visit, start to finish:
+/// assigned → "Start travel" (live GPS on) → "I've arrived" → patient OTP →
+/// in progress (countdown to the booked end, report autosaves) → complete
+/// (early only with a reason) → read-only report.
 class NurseVisitExecutionScreen extends ConsumerStatefulWidget {
+  final String visitId;
   final VoidCallback onBack;
 
-  const NurseVisitExecutionScreen({
-    super.key,
-    required this.onBack,
-  });
+  const NurseVisitExecutionScreen({super.key, required this.visitId, required this.onBack});
 
   @override
-  ConsumerState<NurseVisitExecutionScreen> createState() =>
-      _NurseVisitExecutionScreenState();
+  ConsumerState<NurseVisitExecutionScreen> createState() => _NurseVisitExecutionScreenState();
 }
 
-class _NurseVisitExecutionScreenState
-    extends ConsumerState<NurseVisitExecutionScreen> {
-  // Vital logging controllers
-  final _bpController = TextEditingController();
-  final _pulseController = TextEditingController();
-  final _sugarController = TextEditingController();
-  final _tempController = TextEditingController();
-  final _spo2Controller = TextEditingController();
-
-  // OTP controller for completion
-  final _otpController = TextEditingController();
-  String? _otpError;
-  bool _isCompleting = false;
-
-  Timer? _timer;
+class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionScreen> {
+  Timer? _clock;
+  VisitLocationTracker? _tracker;
+  bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    // Re-render every second so the elapsed-time clock ticks.
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (mounted) setState(() {});
+    // Re-render every second so the countdown ticks.
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && ref.read(nurseVisitViewModelProvider(widget.visitId)).valueOrNull?.status == VisitStatus.inProgress) {
+        setState(() {});
+      }
     });
+    ref.listenManual(
+      nurseVisitViewModelProvider(widget.visitId),
+      (_, next) => _syncTracking(next.valueOrNull),
+      fireImmediately: true,
+    );
   }
 
-  /// Seconds since check-in, from the visit's real check-in time.
-  int _elapsedSince(DateTime? from, [DateTime? to]) {
-    if (from == null) return 0;
-    return (to ?? DateTime.now()).difference(from).inSeconds.clamp(0, 1 << 31);
+  /// Location is shared while en route / arrived / in progress and this
+  /// screen is open; it stops on completion or when the partner leaves.
+  void _syncTracking(NurseVisit? visit) {
+    if (visit != null && visit.status.sharesLocation && VisitsRemote.isAvailable) {
+      if (_tracker == null) {
+        _tracker = VisitLocationTracker(visit.id)..addListener(_onTracker);
+        unawaited(_tracker!.start());
+      }
+    } else {
+      _stopTracking();
+    }
+  }
+
+  void _onTracker() {
+    if (mounted) setState(() {});
+  }
+
+  void _stopTracking() {
+    _tracker?.removeListener(_onTracker);
+    _tracker?.dispose();
+    _tracker = null;
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
-    _bpController.dispose();
-    _pulseController.dispose();
-    _sugarController.dispose();
-    _tempController.dispose();
-    _spo2Controller.dispose();
-    _otpController.dispose();
+    _clock?.cancel();
+    _stopTracking();
     super.dispose();
   }
 
-  String _formatTimer(int seconds) {
-    final h = (seconds ~/ 3600).toString().padLeft(2, '0');
-    final m = ((seconds % 3600) ~/ 60).toString().padLeft(2, '0');
-    final s = (seconds % 60).toString().padLeft(2, '0');
-    return '$h:$m:$s';
+  NurseVisitViewModel get _vm => ref.read(nurseVisitViewModelProvider(widget.visitId).notifier);
+
+  Future<void> _run(Future<void> Function() action, {String? success}) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    String? error;
+    try {
+      await action();
+    } on VisitActionException catch (e) {
+      error = e.message;
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (error != null || success != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error ?? success!),
+          backgroundColor: error == null ? AppColors.success : AppColors.destructive,
+        ),
+      );
+    }
   }
 
-  void _showEmergencySosDialog(BuildContext context) {
-    showDialog(
+  Future<void> _startTravel() async {
+    // Ask for location first so the customer sees the partner from the start.
+    final access = await VisitLocationTracker.ensurePermission();
+    if (!mounted) return;
+    if (access != LocationAccess.granted) {
+      _showLocationHelp(access);
+      return;
+    }
+    await _run(_vm.startTravel, success: 'Trip started — your live location is shared with the patient.');
+  }
+
+  void _showLocationHelp(LocationAccess access) {
+    final (title, body, action) = switch (access) {
+      LocationAccess.serviceDisabled => (
+        'Turn on location',
+        'Location services are off. Turn them on so ALLCURO and the patient can follow your trip.',
+        Geolocator.openLocationSettings,
+      ),
+      LocationAccess.deniedForever => (
+        'Allow location access',
+        'Location access is blocked for ALLCURO Partner. Allow it in Settings to start the trip.',
+        Geolocator.openAppSettings,
+      ),
+      _ => (
+        'Location needed',
+        'ALLCURO shares your live location with the patient while you travel to and attend a visit.',
+        null,
+      ),
+    };
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.xxl)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: const BoxDecoration(
-                color: AppColors.sosRedSoft,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.warning_amber_rounded, color: AppColors.sosRed, size: 24),
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Not now')),
+          if (action != null)
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                action();
+              },
+              child: const Text('Open settings'),
+            )
+          else
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _startTravel();
+              },
+              child: const Text('Try again'),
             ),
-            const SizedBox(width: 12),
-            const Text(
-              'Emergency SOS',
-              style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.sosRed, fontSize: 18),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Triggering SOS will broadcast your live GPS location to ALLCURO Emergency Response HQ and dial 24x7 clinical support.',
-              style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.ink),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.secondary,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.location_on, color: AppColors.primary, size: 18),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Your current location will be shared with the response team.',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        ],
+      ),
+    );
+  }
+
+  void _showCantMakeIt() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Can't make this visit?"),
+        content: Text(
+          AppConfig.supportPhone.isEmpty
+              ? 'Contact ALLCURO support right away so the visit can be reassigned to another partner.'
+              : 'Call ALLCURO right away so the visit can be reassigned to another partner.',
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel', style: TextStyle(color: AppColors.mutedForeground)),
-          ),
-          ElevatedButton.icon(
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          if (AppConfig.supportPhone.isNotEmpty)
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                callNumber(context, AppConfig.supportPhone);
+              },
+              icon: const Icon(Icons.call, size: 16),
+              label: const Text('Call ALLCURO'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _showSos() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: AppColors.sosRed),
+            SizedBox(width: 8),
+            Text('Emergency', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.sosRed)),
+          ],
+        ),
+        content: const Text('For a medical or safety emergency, call 112 first. Then inform ALLCURO.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          if (AppConfig.supportPhone.isNotEmpty)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                callNumber(context, AppConfig.supportPhone);
+              },
+              child: const Text('Call ALLCURO'),
+            ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.sosRed),
             onPressed: () {
               Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('🚨 SOS Alert Dispatched! ALLCURO Team is dialing you.'),
-                  backgroundColor: AppColors.sosRed,
-                  duration: Duration(seconds: 4),
-                ),
-              );
+              callNumber(context, '112');
             },
             icon: const Icon(Icons.phone_in_talk, size: 16),
-            label: const Text('Call Allcuro SOS Desk'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.sosRed,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
-            ),
+            label: const Text('Call 112'),
           ),
         ],
       ),
     );
   }
 
-  void _showOtpModal(BuildContext context, NurseVisit visit) {
-    _otpController.clear();
-    setState(() => _otpError = null);
-
-    showModalBottomSheet(
+  void _showStartOtpSheet() {
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) => Container(
-          decoration: const BoxDecoration(
-            color: AppColors.card,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xxl)),
-          ),
-          padding: EdgeInsets.fromLTRB(
-            24,
-            20,
-            24,
-            MediaQuery.of(context).viewInsets.bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.border,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: const BoxDecoration(
-                      color: AppColors.primarySoft,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.verified_outlined, color: AppColors.primary, size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Complete Visit & Check-Out',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.ink),
-                        ),
-                        Text(
-                          'Ask the patient / family for their 4-digit completion OTP',
-                          style: TextStyle(fontSize: 12, color: AppColors.mutedForeground),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _otpController,
-                keyboardType: TextInputType.number,
-                maxLength: 4,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: 8),
-                decoration: InputDecoration(
-                  hintText: '• • • •',
-                  counterText: '',
-                  filled: true,
-                  fillColor: AppColors.background,
-                  errorText: _otpError,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.lg),
-                    borderSide: const BorderSide(color: AppColors.border),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.lg),
-                    borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: _isCompleting
-                      ? null
-                      : () async {
-                          final code = _otpController.text.trim();
-                          if (code.length != 4) {
-                            setModalState(() => _otpError = 'Please enter a 4-digit OTP');
-                            return;
-                          }
-                          setModalState(() => _isCompleting = true);
-                          final success = await ref
-                              .read(nurseVisitViewModelProvider.notifier)
-                              .verifyAndCompleteWithOtp(code);
-                          setModalState(() => _isCompleting = false);
-
-                          if (success && context.mounted) {
-                            Navigator.pop(ctx);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: const Text('Visit completed and checked out.'),
-                                backgroundColor: AppColors.success,
-                                duration: const Duration(seconds: 4),
-                              ),
-                            );
-                          } else {
-                            setModalState(() => _otpError = 'Invalid OTP. Please verify with patient.');
-                          }
-                        },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: AppColors.primaryForeground,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
-                  ),
-                  child: _isCompleting
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                        )
-                      : const Text(
-                          'Verify OTP & Finalise Shift',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-                        ),
-                ),
-              ),
-            ],
-          ),
-        ),
+      builder: (_) => _OtpSheet(
+        onSubmit: _vm.startWithOtp,
+        onStarted: () {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Visit started — fill in the vital signs report.'),
+              backgroundColor: AppColors.primary,
+            ),
+          );
+        },
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final visitAsync = ref.watch(nurseVisitViewModelProvider);
+    final visitAsync = ref.watch(nurseVisitViewModelProvider(widget.visitId));
 
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
         child: visitAsync.when(
           loading: () => const Center(child: CircularProgressIndicator(color: AppColors.primary)),
-          error: (err, _) => Center(child: Text('Error loading visit: $err')),
+          error: (err, _) => Column(
+            children: [
+              ScreenHeader(title: 'Visit', onBack: widget.onBack),
+              Expanded(child: Center(child: Text('Could not load this visit: $err'))),
+            ],
+          ),
           data: (visit) => visit == null
               ? Column(
                   children: [
-                    ScreenHeader(title: 'Active visit', onBack: widget.onBack),
+                    ScreenHeader(title: 'Visit', onBack: widget.onBack),
                     const Expanded(
                       child: EmptyState(
                         icon: Icons.medical_services_outlined,
-                        title: 'No active visit',
-                        message: "When you accept a booking and start the visit, you'll check in and log care here.",
+                        title: 'Visit not available',
+                        message: 'This visit is no longer assigned to you. Visits ALLCURO assigns to you appear under Requests.',
                       ),
                     ),
                   ],
                 )
               : Column(
-            children: [
-              _buildTopHeader(visit),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
                   children: [
-                    _buildPatientOverviewCard(visit),
-                    const SizedBox(height: 14),
-                    _buildVerificationAndArrivalCard(visit),
-                    const SizedBox(height: 14),
-                    _buildTimeTrackingCard(visit),
-                    const SizedBox(height: 14),
-                    _buildVitalSignsLogger(visit),
-                    const SizedBox(height: 14),
-                    _buildClinicalChecklistCard(visit),
-                    const SizedBox(height: 20),
-                    _buildActionFooter(visit),
+                    _header(visit),
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: _vm.refresh,
+                        child: ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 30),
+                          children: [
+                            if (visit.status == VisitStatus.cancelled) ...[
+                              const _Notice(
+                                icon: Icons.cancel_outlined,
+                                color: AppColors.destructive,
+                                text: 'ALLCURO cancelled this visit. No action is needed.',
+                              ),
+                              const SizedBox(height: 14),
+                            ],
+                            _PatientCard(visit: visit),
+                            const SizedBox(height: 14),
+                            if (!visit.status.isFinished) ...[
+                              VisitMapCard(visit: visit, partnerPosition: _partnerLatLng),
+                              const SizedBox(height: 14),
+                              _tripCard(visit),
+                              const SizedBox(height: 14),
+                            ],
+                            if (visit.status != VisitStatus.cancelled) ...[
+                              _TimerCard(visit: visit),
+                              const SizedBox(height: 14),
+                            ],
+                            if (visit.status == VisitStatus.inProgress || visit.status == VisitStatus.completed)
+                              VisitReportSection(visit: visit)
+                            else if (visit.status != VisitStatus.cancelled)
+                              const VisitReportLocked(),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 ),
-              ),
-            ],
-          ),
         ),
       ),
     );
   }
 
-  Widget _buildTopHeader(NurseVisit visit) {
+  LatLng? get _partnerLatLng {
+    final p = _tracker?.position;
+    return p == null ? null : LatLng(p.latitude, p.longitude);
+  }
+
+  Widget _header(NurseVisit visit) {
+    final (bg, fg) = _statusColors(visit.status);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
       decoration: const BoxDecoration(
         color: AppColors.card,
         border: Border(bottom: BorderSide(color: AppColors.border)),
       ),
       child: Row(
         children: [
-          IconButton(
-            icon: const Icon(Icons.arrow_back, color: AppColors.ink),
-            onPressed: widget.onBack,
-          ),
-          const SizedBox(width: 4),
+          IconButton(icon: const Icon(Icons.arrow_back, color: AppColors.ink), onPressed: widget.onBack),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Text(
-                      visit.bookingId,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
+                    Flexible(
+                      child: Text(
+                        visit.code,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.ink),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: visit.status == VisitStatus.completed
-                            ? AppColors.successSoft
-                            : (visit.status == VisitStatus.inProgress
-                                ? AppColors.coralSoft
-                                : AppColors.amberSoft),
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                      ),
+                      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(AppRadius.pill)),
                       child: Text(
-                        visit.status == VisitStatus.completed
-                            ? 'COMPLETED'
-                            : (visit.status == VisitStatus.inProgress
-                                ? 'IN PROGRESS'
-                                : (visit.status == VisitStatus.reached ? 'REACHED' : 'EN ROUTE')),
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          color: visit.status == VisitStatus.completed
-                              ? AppColors.success
-                              : (visit.status == VisitStatus.inProgress ? AppColors.coral : AppColors.warning),
-                        ),
+                        visit.status.label.toUpperCase(),
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: fg),
                       ),
                     ),
                   ],
                 ),
                 Text(
-                  visit.serviceType,
+                  visit.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
@@ -414,41 +366,195 @@ class _NurseVisitExecutionScreenState
               ],
             ),
           ),
-          // Panic SOS Button
-          Tappable(
-            onTap: () => _showEmergencySosDialog(context),
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.sosRed,
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.sosRed.withValues(alpha: 0.3),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.emergency, color: Colors.white, size: 14),
-                  SizedBox(width: 4),
-                  Text(
-                    'SOS',
-                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 11),
-                  ),
-                ],
+          if (!visit.status.isFinished)
+            Tappable(
+              onTap: _showSos,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(color: AppColors.sosRed, borderRadius: BorderRadius.circular(AppRadius.pill)),
+                child: const Row(
+                  children: [
+                    Icon(Icons.emergency, color: Colors.white, size: 14),
+                    SizedBox(width: 4),
+                    Text('SOS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 11)),
+                  ],
+                ),
               ),
             ),
-          ),
+          const SizedBox(width: 8),
         ],
       ),
     );
   }
 
-  Widget _buildPatientOverviewCard(NurseVisit visit) {
+  Widget _tripCard(NurseVisit visit) {
+    final (icon, title, subtitle) = switch (visit.status) {
+      VisitStatus.assigned => (
+        Icons.directions_car_outlined,
+        'Ready to go?',
+        'Tap Start travel when you leave. Your live location is shared with the patient and ALLCURO until the visit ends.',
+      ),
+      VisitStatus.enRoute => (
+        Icons.near_me_outlined,
+        'On the way',
+        'Tap I\'ve arrived when you reach the patient\'s home.',
+      ),
+      VisitStatus.arrived => (
+        Icons.home_outlined,
+        'You have arrived',
+        'Ask the patient or family for the 4-digit OTP in their ALLCURO app to start the visit.',
+      ),
+      _ => (Icons.medical_services_outlined, 'Visit in progress', 'Fill in the report below as you go.'),
+    };
+    final button = switch (visit.status) {
+      VisitStatus.assigned => _primary('Start travel', Icons.directions_car, _startTravel),
+      VisitStatus.enRoute => _primary(
+        "I've arrived",
+        Icons.where_to_vote_outlined,
+        () => _run(_vm.markArrived, success: 'Marked as arrived.'),
+      ),
+      VisitStatus.arrived => _primary('Enter OTP & start visit', Icons.verified_outlined, _showStartOtpSheet),
+      _ => null,
+    };
+    return Surface(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: AppColors.primary, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.ink)),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground, height: 1.35),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (visit.status.sharesLocation) ...[const SizedBox(height: 10), _locationStatus()],
+          if (button != null) ...[const SizedBox(height: 14), button],
+          if (visit.status == VisitStatus.enRoute) ...[
+            const SizedBox(height: 6),
+            TextButton(onPressed: _showStartOtpSheet, child: const Text('Already with the patient? Enter OTP')),
+          ],
+          if (visit.status == VisitStatus.assigned || visit.status == VisitStatus.enRoute)
+            TextButton.icon(
+              onPressed: _showCantMakeIt,
+              icon: const Icon(Icons.support_agent, size: 16),
+              label: const Text("Can't make it? Contact ALLCURO"),
+              style: TextButton.styleFrom(foregroundColor: AppColors.mutedForeground),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _locationStatus() {
+    final t = _tracker;
+    final (color, text, fix) = switch (t?.access) {
+      LocationAccess.granted when t!.lastSentAt != null => (
+        AppColors.success,
+        'Sharing live location (keep the app open on iPhone)',
+        null,
+      ),
+      LocationAccess.granted || null => (AppColors.mutedForeground, 'Getting your location…', null),
+      LocationAccess.serviceDisabled => (
+        AppColors.destructive,
+        'Location is off — the patient can\'t see you.',
+        LocationAccess.serviceDisabled,
+      ),
+      LocationAccess.deniedForever => (
+        AppColors.destructive,
+        'Location access is blocked — the patient can\'t see you.',
+        LocationAccess.deniedForever,
+      ),
+      _ => (AppColors.destructive, 'Location not shared — the patient can\'t see you.', LocationAccess.denied),
+    };
+    return Row(
+      children: [
+        Icon(Icons.my_location, size: 14, color: color),
+        const SizedBox(width: 6),
+        Expanded(child: Text(text, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: color))),
+        if (fix != null)
+          TextButton(
+            onPressed: () {
+              if (fix == LocationAccess.denied) {
+                _stopTracking();
+                _syncTracking(ref.read(nurseVisitViewModelProvider(widget.visitId)).valueOrNull);
+              } else {
+                _showLocationHelp(fix);
+              }
+            },
+            child: const Text('Fix'),
+          ),
+      ],
+    );
+  }
+
+  Widget _primary(String label, IconData icon, VoidCallback onPressed) {
+    return ElevatedButton.icon(
+      onPressed: _busy ? null : onPressed,
+      icon: _busy
+          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+          : Icon(icon, size: 18),
+      label: Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
+      ),
+    );
+  }
+}
+
+(Color, Color) _statusColors(VisitStatus s) => switch (s) {
+  VisitStatus.completed => (AppColors.successSoft, AppColors.success),
+  VisitStatus.inProgress => (AppColors.coralSoft, AppColors.coral),
+  VisitStatus.cancelled => (AppColors.secondary, AppColors.mutedForeground),
+  _ => (AppColors.amberSoft, AppColors.warning),
+};
+
+String _clock(Duration d) {
+  final s = d.inSeconds.abs();
+  final h = (s ~/ 3600).toString().padLeft(2, '0');
+  final m = ((s % 3600) ~/ 60).toString().padLeft(2, '0');
+  final sec = (s % 60).toString().padLeft(2, '0');
+  return '$h:$m:$sec';
+}
+
+String _hm(DateTime d) {
+  final l = d.toLocal();
+  final h = l.hour % 12 == 0 ? 12 : l.hour % 12;
+  return '$h:${l.minute.toString().padLeft(2, '0')} ${l.hour < 12 ? 'am' : 'pm'}';
+}
+
+class _PatientCard extends StatelessWidget {
+  final NurseVisit visit;
+
+  const _PatientCard({required this.visit});
+
+  @override
+  Widget build(BuildContext context) {
+    final name = visit.displayPatientName;
+    final initials = name.split(RegExp(r'\s+')).where((e) => e.isNotEmpty).map((e) => e[0]).take(2).join().toUpperCase();
+    final rows = [
+      ('Slot', visit.slot.isEmpty ? (visit.isInstant ? 'Instant' : '—') : visit.slot),
+      ('Booked for', visit.durationLabel),
+      if (visit.contactName.isNotEmpty) ('Contact', visit.contactName),
+      if (visit.patientNotes.isNotEmpty) ('Notes', visit.patientNotes),
+    ];
     return Surface(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -461,12 +567,9 @@ class _NurseVisitExecutionScreenState
                 width: 48,
                 height: 48,
                 alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                  color: AppColors.primarySoft,
-                  shape: BoxShape.circle,
-                ),
+                decoration: const BoxDecoration(color: AppColors.primarySoft, shape: BoxShape.circle),
                 child: Text(
-                  visit.patientName.split(' ').map((e) => e[0]).take(2).join(),
+                  initials,
                   style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.primary, fontSize: 16),
                 ),
               ),
@@ -475,181 +578,104 @@ class _NurseVisitExecutionScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '${visit.patientName} (${visit.patientAge}y, ${visit.patientGender})',
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.ink),
-                    ),
+                    Text(name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.ink)),
+                    if (visit.patientSummary.isNotEmpty)
+                      Text(
+                        visit.patientSummary,
+                        style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground),
+                      ),
                     const SizedBox(height: 2),
                     Text(
-                      visit.medicalCondition,
+                      visit.title,
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.coral),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      visit.address,
-                      style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground, height: 1.3),
                     ),
                   ],
                 ),
               ),
+              if (visit.contactPhone.isNotEmpty && !visit.status.isFinished)
+                IconButton.filled(
+                  tooltip: 'Call ${visit.contactPhone}',
+                  onPressed: () => callNumber(context, visit.contactPhone),
+                  icon: const Icon(Icons.phone_in_talk, size: 18),
+                  style: IconButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                ),
             ],
           ),
-          const SizedBox(height: 14),
-          const Divider(height: 1, color: AppColors.border),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('📍 Opening Google Maps route to ${visit.address}...'),
-                        backgroundColor: AppColors.primary,
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.navigation_outlined, size: 16, color: AppColors.primary),
-                  label: const Text('Google Maps', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.primary,
-                    side: const BorderSide(color: AppColors.primary),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('📞 Dialing patient family: ${visit.patientPhone}'),
-                        backgroundColor: AppColors.success,
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.phone_in_talk, size: 16),
-                  label: const Text('Call Patient', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildVerificationAndArrivalCard(NurseVisit visit) {
-    final isReached = visit.status != VisitStatus.assigned && visit.status != VisitStatus.enRoute;
-
-    return Surface(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.pin_drop_outlined, color: AppColors.primary, size: 18),
-              const SizedBox(width: 8),
-              const Text(
-                'Arrival Verification & GPS Check',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: AppColors.ink),
-              ),
-              const Spacer(),
-              if (isReached)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: AppColors.successSoft,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.check_circle, color: AppColors.success, size: 12),
-                      SizedBox(width: 4),
-                      Text('Verified', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: AppColors.success)),
-                    ],
-                  ),
-                ),
-            ],
-          ),
+          const Divider(height: 1, color: AppColors.border),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _VerificationBadge(
-                  title: 'GPS Geofence',
-                  subtitle: isReached ? 'Within 30m of patient' : 'Required upon arrival',
-                  isDone: visit.isGpsVerified || isReached,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _VerificationBadge(
-                  title: 'Selfie Check',
-                  subtitle: isReached ? 'Face match passed' : 'Mandatory live check',
-                  isDone: visit.isSelfieVerified || isReached,
-                ),
-              ),
-            ],
-          ),
-          if (!isReached) ...[
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: () async {
-                  await ref.read(nurseVisitViewModelProvider.notifier).verifyArrivalAndSelfie();
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('✅ Arrival GPS & Live Selfie Verified! You can now check in.'),
-                        backgroundColor: AppColors.success,
-                      ),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.camera_alt_outlined, size: 16),
-                label: const Text("I've Reached — Take Selfie & Verify GPS", style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.coral,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
-                ),
+          for (final (label, value) in rows)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 84,
+                    child: Text(
+                      label,
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.mutedForeground),
+                    ),
+                  ),
+                  Expanded(child: Text(value, style: const TextStyle(fontSize: 12.5, color: AppColors.ink, height: 1.3))),
+                ],
               ),
             ),
-          ],
         ],
       ),
     );
   }
+}
 
-  Widget _buildTimeTrackingCard(NurseVisit visit) {
-    final isInProgress = visit.status == VisitStatus.inProgress;
-    final isCompleted = visit.status == VisitStatus.completed;
+/// Before the OTP: the booked length. In progress: a countdown to `ends_at`,
+/// then overtime. Completed: how long it actually took.
+class _TimerCard extends StatelessWidget {
+  final NurseVisit visit;
 
+  const _TimerCard({required this.visit});
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final started = visit.startedAt;
+    final ends = visit.endsAt;
+    String label;
+    String value;
+    String? detail;
+    var color = AppColors.ink;
+    var accent = AppColors.primary;
+    switch (visit.status) {
+      case VisitStatus.inProgress when ends != null:
+        final left = ends.difference(now);
+        if (left.isNegative) {
+          label = 'Booked time is up — overtime';
+          value = '+${_clock(left)}';
+          color = AppColors.warning;
+          accent = AppColors.warning;
+        } else {
+          label = 'Time left in the booked visit';
+          value = _clock(left);
+          color = AppColors.coral;
+          accent = AppColors.coral;
+        }
+        detail = '${started == null ? '' : 'Started ${_hm(started)} · '}ends ${_hm(ends)}';
+      case VisitStatus.completed when started != null && visit.completedAt != null:
+        label = 'Visit duration';
+        value = _clock(visit.completedAt!.difference(started));
+        detail = '${_hm(started)} – ${_hm(visit.completedAt!)} · booked ${visit.durationLabel}';
+      default:
+        label = 'Booked duration';
+        value = visit.durationLabel;
+        detail = 'The timer starts when the patient\'s OTP is accepted.';
+    }
     return Surface(
       padding: const EdgeInsets.all(16),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isInProgress ? AppColors.coralSoft : AppColors.secondary,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.timer_outlined,
-              color: isInProgress ? AppColors.coral : AppColors.primary,
-              size: 24,
-            ),
+            decoration: BoxDecoration(color: accent.withValues(alpha: 0.12), shape: BoxShape.circle),
+            child: Icon(Icons.timer_outlined, color: accent, size: 24),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -657,435 +683,172 @@ class _NurseVisitExecutionScreenState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isCompleted ? 'Shift Duration' : (isInProgress ? 'Clinical Timer Running' : 'Shift Status'),
+                  label,
                   style: const TextStyle(fontSize: 11, color: AppColors.mutedForeground, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  isInProgress
-                      ? _formatTimer(_elapsedSince(visit.checkInTime))
-                      : (isCompleted
-                          ? _formatTimer(_elapsedSince(visit.checkInTime, visit.checkOutTime))
-                          : 'Not checked in yet'),
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: isInProgress ? AppColors.coral : AppColors.ink,
-                  ),
-                ),
+                Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: color)),
+                Text(detail, style: const TextStyle(fontSize: 11, color: AppColors.mutedForeground)),
               ],
             ),
           ),
-          if (visit.status == VisitStatus.reached)
-            ElevatedButton(
-              onPressed: () async {
-                await ref.read(nurseVisitViewModelProvider.notifier).checkIn();
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('⏱️ Checked-in! Clinical timer has started.'),
-                      backgroundColor: AppColors.primary,
-                    ),
-                  );
-                }
-              },
+        ],
+      ),
+    );
+  }
+}
+
+class _Notice extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String text;
+
+  const _Notice({required this.icon, required this.color, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: color))),
+        ],
+      ),
+    );
+  }
+}
+
+/// Enter the patient's 4-digit OTP. A wrong code comes back as `false`; a
+/// lock / state error as [VisitActionException] — both shown inline.
+class _OtpSheet extends StatefulWidget {
+  final Future<bool> Function(String otp) onSubmit;
+  final VoidCallback onStarted;
+
+  const _OtpSheet({required this.onSubmit, required this.onStarted});
+
+  @override
+  State<_OtpSheet> createState() => _OtpSheetState();
+}
+
+class _OtpSheetState extends State<_OtpSheet> {
+  static const wrongOtp =
+      'Wrong OTP — ask the patient/family for the 4-digit code in their ALLCURO app. After 5 wrong tries the visit locks.';
+
+  final _otp = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _otp.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final code = _otp.text.trim();
+    if (!RegExp(r'^\d{4}$').hasMatch(code)) {
+      setState(() => _error = 'Enter the 4-digit OTP');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    String? error;
+    try {
+      if (!await widget.onSubmit(code)) error = wrongOtp;
+    } on VisitActionException catch (e) {
+      error = e.message;
+    }
+    if (!mounted) return;
+    if (error == null) {
+      Navigator.pop(context);
+      widget.onStarted();
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _error = error;
+      _otp.clear();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xxl)),
+      ),
+      padding: EdgeInsets.fromLTRB(24, 20, 24, MediaQuery.of(context).viewInsets.bottom + 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(2)),
+            ),
+          ),
+          const SizedBox(height: 18),
+          const Text(
+            'Start visit',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.ink),
+          ),
+          const Text(
+            'Ask the patient / family for the 4-digit visit OTP in their ALLCURO app.',
+            style: TextStyle(fontSize: 12, color: AppColors.mutedForeground),
+          ),
+          const SizedBox(height: 20),
+          TextField(
+            key: const ValueKey('visit-otp'),
+            controller: _otp,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            maxLength: 4,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: 8),
+            onSubmitted: (_) => _submit(),
+            decoration: InputDecoration(
+              hintText: '• • • •',
+              counterText: '',
+              filled: true,
+              fillColor: AppColors.background,
+              errorText: _error,
+              errorMaxLines: 3,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                borderSide: const BorderSide(color: AppColors.border),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: _busy ? null : _submit,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.primaryForeground,
+                padding: const EdgeInsets.symmetric(vertical: 16),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
               ),
-              child: const Text('Check In', style: TextStyle(fontWeight: FontWeight.w800)),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildVitalSignsLogger(NurseVisit visit) {
-    final vitals = visit.vitalsLog;
-
-    return Surface(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.favorite_outline, color: AppColors.coral, size: 18),
-              const SizedBox(width: 8),
-              const Text(
-                'Digital Vitals Logging',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: AppColors.ink),
-              ),
-              const Spacer(),
-              if (vitals != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppColors.successSoft,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                  child: const Text('Logged', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.success)),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _VitalInputCell(
-                  label: 'BP (mmHg)',
-                  controller: _bpController,
-                  hint: '120/80',
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _VitalInputCell(
-                  label: 'Pulse (bpm)',
-                  controller: _pulseController,
-                  hint: '72',
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _VitalInputCell(
-                  label: 'Sugar (mg/dL)',
-                  controller: _sugarController,
-                  hint: '110',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _VitalInputCell(
-                  label: 'Temp (°F)',
-                  controller: _tempController,
-                  hint: '98.6',
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _VitalInputCell(
-                  label: 'SpO2 (%)',
-                  controller: _spo2Controller,
-                  hint: '99',
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () async {
-                    final pulse = int.tryParse(_pulseController.text.trim());
-                    final sugar = int.tryParse(_sugarController.text.trim());
-                    final temp = double.tryParse(_tempController.text.trim());
-                    final spo2 = int.tryParse(_spo2Controller.text.trim());
-                    if (_bpController.text.trim().isEmpty ||
-                        pulse == null ||
-                        sugar == null ||
-                        temp == null ||
-                        spo2 == null) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Enter all vitals before saving.')),
-                      );
-                      return;
-                    }
-
-                    final log = VitalSignsLog(
-                      bloodPressure: _bpController.text.trim(),
-                      pulse: pulse,
-                      bloodSugar: sugar,
-                      temperature: temp,
-                      spO2: spo2,
-                      loggedAt: DateTime.now(),
-                    );
-                    await ref.read(nurseVisitViewModelProvider.notifier).logVitals(log);
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Vitals recorded.'),
-                          backgroundColor: AppColors.primary,
-                        ),
-                      );
-                    }
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.secondary,
-                    foregroundColor: AppColors.primary,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
-                  ),
-                  child: const Text('Save Vitals', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildClinicalChecklistCard(NurseVisit visit) {
-    final c = visit.checklist;
-
-    return Surface(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Clinical Checklist & Procedures',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: AppColors.ink),
-              ),
-              Text(
-                '${c.completedCount}/${c.totalCount} Done',
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.primary),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          _ChecklistRow(
-            title: 'Vital signs logged (BP, Sugar, Pulse, Temp)',
-            isDone: c.vitalsLogged,
-            onChanged: (val) {
-              ref.read(nurseVisitViewModelProvider.notifier).updateChecklist(
-                    c.copyWith(vitalsLogged: val ?? false),
-                  );
-            },
-          ),
-          _ChecklistRow(
-            title: 'Administering IV antibiotics (Cefuroxime)',
-            isDone: c.ivAntibioticsAdministered,
-            onChanged: (val) {
-              ref.read(nurseVisitViewModelProvider.notifier).updateChecklist(
-                    c.copyWith(ivAntibioticsAdministered: val ?? false),
-                  );
-            },
-          ),
-          _ChecklistRow(
-            title: 'Dressing changes for surgical wounds',
-            isDone: c.surgicalWoundDressed,
-            onChanged: (val) {
-              ref.read(nurseVisitViewModelProvider.notifier).updateChecklist(
-                    c.copyWith(surgicalWoundDressed: val ?? false),
-                  );
-            },
-          ),
-          _ChecklistRow(
-            title: 'Toilet care assistance & personal hygiene',
-            isDone: c.toiletCareAssisted,
-            onChanged: (val) {
-              ref.read(nurseVisitViewModelProvider.notifier).updateChecklist(
-                    c.copyWith(toiletCareAssisted: val ?? false),
-                  );
-            },
-          ),
-          _ChecklistRow(
-            title: 'Injections & IV drip monitoring',
-            isDone: c.injectionsGiven,
-            onChanged: (val) {
-              ref.read(nurseVisitViewModelProvider.notifier).updateChecklist(
-                    c.copyWith(injectionsGiven: val ?? false),
-                  );
-            },
-          ),
-          _ChecklistRow(
-            title: 'Exercise & physiotherapy support',
-            isDone: c.exerciseMobilitySupported,
-            onChanged: (val) {
-              ref.read(nurseVisitViewModelProvider.notifier).updateChecklist(
-                    c.copyWith(exerciseMobilitySupported: val ?? false),
-                  );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildActionFooter(NurseVisit visit) {
-    if (visit.status == VisitStatus.completed) {
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.successSoft,
-          borderRadius: BorderRadius.circular(AppRadius.xl),
-        ),
-        child: const Row(
-          children: [
-            Icon(Icons.check_circle, color: AppColors.success, size: 24),
-            SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Shift Completed Successfully', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.success)),
-                  Text('Payment verified & report filed with Allcuro ops.', style: TextStyle(fontSize: 11.5, color: AppColors.mutedForeground)),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return SizedBox(
-      width: double.infinity,
-      child: ElevatedButton(
-        onPressed: () => _showOtpModal(context, visit),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
-          elevation: 0,
-        ),
-        child: const Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.lock_clock, size: 18),
-            SizedBox(width: 8),
-            Text(
-              'Complete Visit & Enter Patient OTP',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _VerificationBadge extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final bool isDone;
-
-  const _VerificationBadge({
-    required this.title,
-    required this.subtitle,
-    required this.isDone,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: isDone ? AppColors.successSoft.withValues(alpha: 0.5) : AppColors.secondary,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(
-          color: isDone ? AppColors.success : AppColors.border,
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            isDone ? Icons.check_circle : Icons.radio_button_unchecked,
-            size: 16,
-            color: isDone ? AppColors.success : AppColors.mutedForeground,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.ink)),
-                Text(subtitle, style: const TextStyle(fontSize: 9.5, color: AppColors.mutedForeground), maxLines: 1),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _VitalInputCell extends StatelessWidget {
-  final String label;
-  final TextEditingController controller;
-  final String hint;
-
-  const _VitalInputCell({
-    required this.label,
-    required this.controller,
-    required this.hint,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w600, color: AppColors.mutedForeground)),
-          const SizedBox(height: 2),
-          TextField(
-            controller: controller,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink),
-            decoration: InputDecoration(
-              isDense: true,
-              contentPadding: EdgeInsets.zero,
-              border: InputBorder.none,
-              hintText: hint,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ChecklistRow extends StatelessWidget {
-  final String title;
-  final bool isDone;
-  final ValueChanged<bool?> onChanged;
-
-  const _ChecklistRow({
-    required this.title,
-    required this.isDone,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 24,
-            height: 24,
-            child: Checkbox(
-              value: isDone,
-              onChanged: onChanged,
-              activeColor: AppColors.primary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              title,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: isDone ? FontWeight.w700 : FontWeight.w500,
-                color: isDone ? AppColors.ink : AppColors.mutedForeground,
-                decoration: isDone ? TextDecoration.none : null,
-              ),
+              child: _busy
+                  ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                    )
+                  : const Text('Verify OTP & start visit', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
             ),
           ),
         ],

@@ -1,0 +1,1025 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
+
+import '../../../core/content/site_contact.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/app_shell.dart';
+import '../../../core/ui/empty_state.dart';
+import '../../../core/ui/partner_avatar.dart';
+import '../../../core/ui/surface.dart';
+import '../../../core/ui/tappable.dart';
+import '../../../core/utils/currency.dart';
+import '../data/models/order.dart';
+import '../data/orders_source.dart';
+import 'order_widgets.dart';
+import 'orders_providers.dart';
+import 'visit_map.dart';
+
+/// One booking, live from Supabase. Visits get the full tracker (OTP, live
+/// map, visit timer, report & rating); centre / equipment / medicine orders
+/// show their status, items and bill.
+class OrderDetailScreen extends ConsumerWidget {
+  final String orderId;
+
+  const OrderDetailScreen({super.key, required this.orderId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final orderAsync = ref.watch(orderProvider(orderId));
+    return AppShell(
+      currentPath: '/bookings',
+      child: orderAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator(color: AppColors.primary)),
+        error: (_, _) => _NotFound(message: 'Could not load this booking. Check your connection and try again.'),
+        data: (order) => order == null
+            ? const _NotFound(message: 'It may belong to another account, or you may need to sign in again.')
+            : _OrderView(order: order),
+      ),
+    );
+  }
+}
+
+class _NotFound extends StatelessWidget {
+  final String message;
+
+  const _NotFound({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        _Header(title: 'Booking', subtitle: '', onSos: null, pill: null),
+        EmptyState(
+          icon: Icons.event_busy_outlined,
+          title: 'Booking not found',
+          message: message,
+          action: OutlinedButton(onPressed: () => context.go('/bookings'), child: const Text('My bookings')),
+        ),
+      ],
+    );
+  }
+}
+
+class _OrderView extends ConsumerWidget {
+  final Order order;
+
+  const _OrderView({required this.order});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final o = order;
+    final partner = o.partnerId == null ? null : ref.watch(partnerInfoProvider(o.partnerId!)).valueOrNull;
+    final partnerName = partner?.name.isNotEmpty == true ? partner!.name : 'Your ${o.professional}';
+
+    final sections = o.isVisit
+        ? <Widget>[
+            _StatusBanner(order: o, partnerName: partner?.name),
+            if (o.showsOtp) _OtpCard(order: o),
+            if (o.isTrackable && o.status != OrderStatus.inProgress) VisitMap(order: o, partnerName: partnerName),
+            if (o.status == OrderStatus.inProgress && o.endsAt != null) _VisitTimer(order: o),
+            _VisitStepper(order: o, partnerName: partner?.name),
+            if (o.partnerId != null) _PartnerCard(order: o, partner: partner),
+            if (o.status == OrderStatus.completed && o.report != null) _ReportCard(report: o.report!),
+            if (o.status == OrderStatus.completed) _RatingCard(order: o, partnerName: partnerName),
+            _PatientCard(order: o),
+            BillCard(order: o),
+          ]
+        : <Widget>[
+            _StatusBanner(order: o),
+            _OrderStepper(order: o),
+            _ItemsCard(order: o),
+            _PatientCard(order: o),
+            BillCard(order: o),
+          ];
+
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        _Header(
+          title: o.code,
+          subtitle: o.title,
+          pill: OrderStatusPill(order: o, partnerName: partner?.name),
+          onSos: o.isVisit && !o.isClosed ? () => _showSos(context, ref) : null,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final s in sections) ...[s, const SizedBox(height: 14)],
+              OutlinedButton(
+                onPressed: () => context.go('/bookings'),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: AppColors.border),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
+                ),
+                child: const Text('Back to My Bookings', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.ink)),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showSos(BuildContext context, WidgetRef ref) {
+    final careDesk = ref.read(careDeskPhoneProvider);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.xxl)),
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: AppColors.destructive, size: 24),
+            SizedBox(width: 8),
+            Flexible(
+              child: Text('Customer SOS Helpdesk', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.destructive)),
+            ),
+          ],
+        ),
+        content: Text(
+          [
+            if (careDesk.isNotEmpty) 'ALLCURO care desk: $careDesk.',
+            'In a medical emergency, call 108 for an ambulance.',
+          ].join('\n\n'),
+          style: const TextStyle(fontSize: 13, height: 1.35),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close', style: TextStyle(color: AppColors.mutedForeground)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final Widget? pill;
+  final VoidCallback? onSos;
+
+  const _Header({required this.title, required this.subtitle, required this.pill, required this.onSos});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: const BoxDecoration(
+        color: AppColors.card,
+        border: Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.arrow_back, color: AppColors.ink),
+            onPressed: () => context.canPop() ? context.pop() : context.go('/bookings'),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.ink),
+                      ),
+                    ),
+                    if (pill != null) ...[const SizedBox(width: 8), Flexible(child: pill!)],
+                  ],
+                ),
+                if (subtitle.isNotEmpty)
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
+                  ),
+              ],
+            ),
+          ),
+          if (onSos != null)
+            Tappable(
+              onTap: onSos!,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(color: AppColors.destructive, borderRadius: BorderRadius.circular(AppRadius.pill)),
+                child: const Row(
+                  children: [
+                    Icon(Icons.emergency, color: Colors.white, size: 14),
+                    SizedBox(width: 4),
+                    Text('SOS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 11)),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The headline for where the booking is right now.
+class _StatusBanner extends StatelessWidget {
+  final Order order;
+  final String? partnerName;
+
+  const _StatusBanner({required this.order, this.partnerName});
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    final who = (partnerName ?? '').isNotEmpty ? partnerName! : 'Your ${o.professional}';
+    final detail = switch (o.status) {
+      OrderStatus.paid when o.isVisit =>
+        'Payment received. Our care desk is matching a verified ${o.professional} for you — you’ll see their details here.',
+      OrderStatus.paid => 'Payment received. Our team will confirm your booking shortly.',
+      OrderStatus.assigned => '$who will start for your address soon.',
+      OrderStatus.confirmed => 'Your booking is confirmed.${o.slot.isNotEmpty ? ' ${o.slot}.' : ''}',
+      OrderStatus.enRoute => '$who is on the way. Keep your OTP ready.',
+      OrderStatus.arrived => '$who has arrived. Share your OTP to start the visit.',
+      OrderStatus.inProgress when o.isVisit => 'The visit has started. Vitals and notes are being logged.',
+      OrderStatus.inProgress => 'Your booking is under way.',
+      OrderStatus.completed when o.isVisit => 'Visit completed. Your visit report is below.',
+      OrderStatus.completed => 'Completed. Thank you for choosing ALLCURO.',
+      OrderStatus.cancelled => o.cancelReason.isNotEmpty ? 'Cancelled: ${o.cancelReason}' : 'This booking was cancelled.',
+      OrderStatus.paymentFailed => 'The payment did not go through, so nothing was booked. No money was taken.',
+      _ => 'Waiting for the payment to be confirmed.',
+    };
+    final c = statusColors(o.status);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.circular(AppRadius.xxl)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(orderIcon(o), color: c.fg, size: 22),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  OrderStatus.label(o, partnerName: partnerName),
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: c.fg),
+                ),
+                const SizedBox(height: 4),
+                Text(detail, style: const TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.ink)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OtpCard extends ConsumerWidget {
+  final Order order;
+
+  const _OtpCard({required this.order});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final otp = ref.watch(orderOtpProvider(order.id));
+    final code = otp.valueOrNull;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF143621), Color(0xFF26593B)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(AppRadius.xxl),
+      ),
+      child: Column(
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.security_rounded, color: Colors.white, size: 18),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'VISIT START OTP',
+                  style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w800, fontSize: 10.5, letterSpacing: 1.2),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
+            ),
+            child: otp.isLoading && code == null
+                ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                : Text(
+                    code ?? '— — — —',
+                    style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 10),
+                  ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            otp.hasError
+                ? 'Could not load your OTP. Pull down or reopen this page to try again.'
+                : 'Share with your ${order.professional} when they arrive — the visit starts only with this code.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 11.5, color: Colors.white70, height: 1.35),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Countdown to `ends_at` while the visit is in progress; overtime after.
+class _VisitTimer extends StatefulWidget {
+  final Order order;
+
+  const _VisitTimer({required this.order});
+
+  @override
+  State<_VisitTimer> createState() => _VisitTimerState();
+}
+
+class _VisitTimerState extends State<_VisitTimer> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  static String _clock(Duration d) {
+    final h = d.inHours;
+    final m = (d.inMinutes % 60).toString().padLeft(2, '0');
+    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return h > 0 ? '$h:$m:$s' : '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ends = widget.order.endsAt!;
+    final left = ends.difference(DateTime.now());
+    final over = left.isNegative;
+    final total = widget.order.durationMinutes ?? 60;
+    final done = 1 - (left.inSeconds / (total * 60)).clamp(0.0, 1.0);
+    return Surface(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(over ? Icons.more_time_rounded : Icons.timer_outlined, color: over ? AppColors.warning : AppColors.primary, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  over ? 'Overtime' : 'Time remaining',
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.ink),
+                ),
+              ),
+              Text(
+                over ? '+${_clock(-left)}' : _clock(left),
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  color: over ? AppColors.warning : AppColors.ink,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            child: LinearProgressIndicator(
+              value: done,
+              minHeight: 6,
+              color: over ? AppColors.warning : AppColors.primary,
+              backgroundColor: AppColors.secondary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Booked for ${total >= 60 && total % 60 == 0 ? '${total ~/ 60} hr' : '$total min'} · ends ${formatWhen(ends)}',
+            style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VisitStepper extends StatelessWidget {
+  final Order order;
+  final String? partnerName;
+
+  const _VisitStepper({required this.order, this.partnerName});
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    final pro = o.professional;
+    const flow = [
+      OrderStatus.paid,
+      OrderStatus.assigned,
+      OrderStatus.enRoute,
+      OrderStatus.arrived,
+      OrderStatus.inProgress,
+      OrderStatus.completed,
+    ];
+    final steps = [
+      ('Booked & paid', o.paidAt != null ? formatWhen(o.paidAt!) : 'Payment received'),
+      (
+        (partnerName ?? '').isNotEmpty ? '$partnerName assigned' : '${pro[0].toUpperCase()}${pro.substring(1)} assigned',
+        'Our care desk matches a verified $pro',
+      ),
+      ('On the way', 'Live location on the map'),
+      ('Arrived', 'Share your OTP to start'),
+      ('Visit in progress', 'Vitals and notes are logged'),
+      ('Completed', 'Visit report shared with you'),
+    ];
+    return _Stepper(title: 'Visit status', steps: steps, current: flow.indexOf(o.status), done: o.status == OrderStatus.completed);
+  }
+}
+
+class _OrderStepper extends StatelessWidget {
+  final Order order;
+
+  const _OrderStepper({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    const flow = [OrderStatus.paid, OrderStatus.confirmed, OrderStatus.inProgress, OrderStatus.completed];
+    final steps = switch (o.type) {
+      OrderType.centre => [
+          ('Booked & paid', 'Admission request sent to the centre'),
+          ('Confirmed', 'The centre confirms your bed and check-in'),
+          ('Admitted', 'Stay under way'),
+          ('Completed', 'Discharged'),
+        ],
+      OrderType.equipment => [
+          ('Booked & paid', 'Rental request received'),
+          ('Confirmed', 'Delivery scheduled'),
+          ('Delivered', 'Rental under way'),
+          ('Completed', 'Returned'),
+        ],
+      _ => [
+          ('Booked & paid', 'Order received by the pharmacy'),
+          ('Confirmed', 'Pharmacist checked your order'),
+          ('Out for delivery', 'On the way to you'),
+          ('Delivered', 'Order completed'),
+        ],
+    };
+    return _Stepper(title: 'Order status', steps: steps, current: flow.indexOf(o.status), done: o.status == OrderStatus.completed);
+  }
+}
+
+class _Stepper extends StatelessWidget {
+  final String title;
+  final List<(String, String)> steps;
+
+  /// Index of the step reached; -1 when the order is outside the flow
+  /// (cancelled, payment failed).
+  final int current;
+  final bool done;
+
+  const _Stepper({required this.title, required this.steps, required this.current, required this.done});
+
+  @override
+  Widget build(BuildContext context) {
+    return InfoCard(
+      title: title,
+      children: [
+        for (var i = 0; i < steps.length; i++)
+          _StepTile(
+            title: steps[i].$1,
+            subtitle: steps[i].$2,
+            isDone: i < current || (done && i == current),
+            isCurrent: i == current && !done,
+            isLast: i == steps.length - 1,
+          ),
+      ],
+    );
+  }
+}
+
+class _StepTile extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final bool isDone;
+  final bool isCurrent;
+  final bool isLast;
+
+  const _StepTile({required this.title, required this.subtitle, required this.isDone, this.isCurrent = false, this.isLast = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final reached = isDone || isCurrent;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Column(
+          children: [
+            Container(
+              width: 20,
+              height: 20,
+              decoration: BoxDecoration(
+                color: isCurrent ? AppColors.secondaryAccent : (isDone ? AppColors.primary : AppColors.secondary),
+                shape: BoxShape.circle,
+                border: isCurrent ? Border.all(color: AppColors.secondaryAccentBorder, width: 2.5) : null,
+              ),
+              child: Icon(
+                isCurrent ? Icons.play_arrow_rounded : (isDone ? Icons.check : Icons.circle),
+                size: isDone ? 13 : (isCurrent ? 12 : 8),
+                color: reached ? Colors.white : AppColors.mutedForeground,
+              ),
+            ),
+            if (!isLast) Container(width: 2, height: 28, color: isDone ? AppColors.primary : AppColors.border),
+          ],
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: reached ? FontWeight.w800 : FontWeight.w500,
+                    color: reached ? AppColors.ink : AppColors.mutedForeground,
+                  ),
+                ),
+                Text(subtitle, style: const TextStyle(fontSize: 11, color: AppColors.mutedForeground)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PartnerCard extends ConsumerWidget {
+  final Order order;
+  final PartnerInfo? partner;
+
+  const _PartnerCard({required this.order, required this.partner});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = partner;
+    final careDesk = ref.watch(careDeskPhoneProvider);
+    final name = p?.name.isNotEmpty == true ? p!.name : 'Your ALLCURO ${order.professional}';
+    return Surface(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              PartnerAvatar(name: name, photoUrl: p?.photoUrl ?? '', size: 52, radius: 26),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.ink)),
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(Icons.verified, color: AppColors.success, size: 16),
+                      ],
+                    ),
+                    if (p != null && p.subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(p.subtitle, style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground)),
+                    ],
+                    if (p?.rating != null && p!.reviewCount > 0) ...[
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          const Icon(Icons.star_rounded, color: Color(0xFFF59E0B), size: 16),
+                          const SizedBox(width: 2),
+                          Text(
+                            '${p.rating!.toStringAsFixed(1)} · ${p.reviewCount} reviews',
+                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.ink),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (careDesk.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Divider(height: 1, color: AppColors.border),
+            const SizedBox(height: 10),
+            Text(
+              'Need to reach your ${order.professional}? Call the ALLCURO care desk: $careDesk',
+              style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// The partner's vital signs & visit report, read-only.
+class _ReportCard extends StatelessWidget {
+  final VisitReport report;
+
+  const _ReportCard({required this.report});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = report;
+    final intervals = [('Arrival', r.arrival), ('Mid-visit', r.mid), ('Departure', r.departure)];
+    return InfoCard(
+      title: 'Vital signs & visit report',
+      icon: Icons.monitor_heart_outlined,
+      children: [
+        for (final (title, reading) in intervals)
+          if (!reading.isEmpty) ...[
+            Text(title.toUpperCase(),
+                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1, color: AppColors.mutedForeground)),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.all(12),
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(color: AppColors.secondary, borderRadius: BorderRadius.circular(AppRadius.md)),
+              child: Column(
+                children: [
+                  for (final (label, value) in reading.rows)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground))),
+                          Text(value, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.ink)),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        if (r.services.isNotEmpty) ...[
+          const _ReportLabel('Services rendered'),
+          _Chips(r.services),
+        ],
+        if (r.conditions.isNotEmpty) ...[
+          const _ReportLabel('Patient condition'),
+          _Chips(r.conditions),
+        ],
+        if (r.notes.isNotEmpty) ...[
+          const _ReportLabel('Notes'),
+          Text(r.notes, style: const TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.ink)),
+          const SizedBox(height: 10),
+        ],
+        const Divider(height: 1, color: AppColors.border),
+        const SizedBox(height: 10),
+        _Signature(label: 'Attending professional', name: r.partnerSignature, at: r.partnerSignedAt),
+        const SizedBox(height: 6),
+        _Signature(label: 'Patient / caregiver', name: r.patientSignature, at: r.patientSignedAt),
+      ],
+    );
+  }
+}
+
+class _ReportLabel extends StatelessWidget {
+  final String text;
+
+  const _ReportLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text(text.toUpperCase(),
+            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1, color: AppColors.mutedForeground)),
+      );
+}
+
+class _Chips extends StatelessWidget {
+  final List<String> items;
+
+  const _Chips(this.items);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final s in items)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(color: AppColors.primarySoft, borderRadius: BorderRadius.circular(AppRadius.pill)),
+                child: Text(s, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.primaryDeep)),
+              ),
+          ],
+        ),
+      );
+}
+
+class _Signature extends StatelessWidget {
+  final String label;
+  final String name;
+  final DateTime? at;
+
+  const _Signature({required this.label, required this.name, required this.at});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(name.isEmpty ? Icons.edit_off_outlined : Icons.draw_outlined, size: 16, color: AppColors.mutedForeground),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              text: '$label: ',
+              style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground),
+              children: [
+                TextSpan(
+                  text: name.isEmpty ? 'not signed' : name,
+                  style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.ink, fontStyle: FontStyle.italic),
+                ),
+                if (at != null) TextSpan(text: ' · ${formatWhen(at!)}'),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Stars + review after completion (rpc rate_order); read-only once rated.
+class _RatingCard extends ConsumerStatefulWidget {
+  final Order order;
+  final String partnerName;
+
+  const _RatingCard({required this.order, required this.partnerName});
+
+  @override
+  ConsumerState<_RatingCard> createState() => _RatingCardState();
+}
+
+class _RatingCardState extends ConsumerState<_RatingCard> {
+  int _stars = 0;
+  bool _saving = false;
+  final _review = TextEditingController();
+
+  @override
+  void dispose() {
+    _review.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_stars == 0) return;
+    setState(() => _saving = true);
+    String? error;
+    try {
+      await ref.read(ordersSourceProvider).rate(widget.order.id, _stars, _review.text.trim());
+    } on PostgrestException catch (e) {
+      error = e.message;
+    } catch (_) {
+      error = 'Please check your connection and try again.';
+    }
+    if (!mounted) return;
+    setState(() => _saving = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(error == null ? 'Thank you for your feedback!' : 'Could not save your rating. $error'),
+      backgroundColor: error == null ? AppColors.success : AppColors.destructive,
+    ));
+  }
+
+  Widget _starRow({required int value, ValueChanged<int>? onTap}) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var star = 1; star <= 5; star++)
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: onTap == null ? null : () => onTap(star),
+              icon: Icon(
+                star <= value ? Icons.star_rounded : Icons.star_outline_rounded,
+                color: const Color(0xFFF59E0B),
+                size: 34,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rated = widget.order.rating;
+    if (rated != null) {
+      return InfoCard(
+        title: 'Your rating',
+        icon: Icons.rate_review_outlined,
+        children: [
+          _starRow(value: rated),
+          if (widget.order.review.isNotEmpty)
+            Text('“${widget.order.review}”', style: const TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.ink)),
+        ],
+      );
+    }
+    return InfoCard(
+      title: 'Rate your visit',
+      icon: Icons.rate_review_outlined,
+      children: [
+        Text('How was your visit with ${widget.partnerName}?', style: const TextStyle(fontSize: 12.5, color: AppColors.mutedForeground)),
+        _starRow(value: _stars, onTap: _saving ? null : (s) => setState(() => _stars = s)),
+        TextField(
+          controller: _review,
+          maxLines: 3,
+          maxLength: 1000,
+          decoration: const InputDecoration(
+            labelText: 'Write a review (optional)',
+            hintText: 'e.g. Gentle with the dressing, punctual and caring.',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: _stars == 0 || _saving ? null : _submit,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
+            ),
+            child: _saving
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                : const Text('Submit rating', style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PatientCard extends StatelessWidget {
+  final Order order;
+
+  const _PatientCard({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    final hasPatient = o.patient.name.isNotEmpty;
+    return InfoCard(
+      title: switch (o.type) {
+        OrderType.visit => 'Patient & visit address',
+        OrderType.centre => 'Patient',
+        _ => 'Delivery',
+      },
+      children: [
+        if (hasPatient)
+          Text(o.patient.summary, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink)),
+        if (o.patient.notes.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(o.patient.notes, style: const TextStyle(fontSize: 12, color: AppColors.primary, fontWeight: FontWeight.w600)),
+        ],
+        if (o.slot.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(o.slot, style: const TextStyle(fontSize: 12, color: AppColors.ink)),
+        ],
+        if (o.fullAddress.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(o.fullAddress, style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground)),
+        ],
+        if (o.contactPhone.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text('Contact: ${[if (o.contactName.isNotEmpty) o.contactName, o.contactPhone].join(' · ')}',
+              style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground)),
+        ],
+      ],
+    );
+  }
+}
+
+/// What was booked, for centre / equipment / medicine orders.
+class _ItemsCard extends StatelessWidget {
+  final Order order;
+
+  const _ItemsCard({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    final i = o.item;
+    String t(String k) => i[k] == null ? '' : '${i[k]}';
+    final rows = <(String, String)>[
+      ...switch (o.type) {
+        OrderType.centre => [
+            if (t('centreName').isNotEmpty) ('Centre', t('centreName')),
+            if (t('roomType').isNotEmpty) ('Room', t('roomType')),
+            if (t('days').isNotEmpty) ('Stay', '${t('days')} days'),
+          ],
+        OrderType.equipment => [
+            if (t('planLabel').isNotEmpty) ('Plan', t('planLabel')),
+            if (i['deposit'] is num && (i['deposit'] as num) > 0) ('Refundable deposit', inr(i['deposit'] as num)),
+          ],
+        _ => const <(String, String)>[],
+      },
+    ];
+    final meds = o.medicineItems;
+    return InfoCard(
+      title: orderTypeLabel(o),
+      icon: orderIcon(o),
+      children: [
+        Text(o.title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.ink)),
+        const SizedBox(height: 6),
+        for (final (label, value) in rows)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              children: [
+                Expanded(child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground))),
+                Text(value, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.ink)),
+              ],
+            ),
+          ),
+        for (final m in meds)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    '${m['name'] ?? ''} × ${m['qty'] ?? 1}${(m['pack'] ?? '').toString().isNotEmpty ? '\n${m['pack']}' : ''}',
+                    style: const TextStyle(fontSize: 12, height: 1.35, color: AppColors.ink),
+                  ),
+                ),
+                if (m['price'] is num)
+                  Text(inr((m['price'] as num) * ((m['qty'] as num?) ?? 1)),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.ink)),
+              ],
+            ),
+          ),
+        if (t('prescriptionName').isNotEmpty)
+          Row(
+            children: [
+              const Icon(Icons.description_outlined, size: 16, color: AppColors.mutedForeground),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text('Prescription: ${t('prescriptionName')}',
+                    style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground)),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}

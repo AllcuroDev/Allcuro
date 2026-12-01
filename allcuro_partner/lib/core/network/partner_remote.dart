@@ -57,10 +57,13 @@ class PartnerRemote {
 
   static String dbRole(ProviderRole role) => role.name; // nurse | clinician | centre
 
-  /// What customers browse by. Doctors are the only clinicians signing up for now.
-  static String kindFor(ProviderRole role) => switch (role) {
+  /// What customers browse by. A clinician is a doctor or a physiotherapist,
+  /// which only the caller knows — so their `kind` is written explicitly (in
+  /// [save]'s `fields`) by identity verification and the sign-up wizard, and
+  /// left alone by every other save.
+  static String? kindFor(ProviderRole role) => switch (role) {
     ProviderRole.nurse => 'nurse',
-    ProviderRole.clinician => 'doctor',
+    ProviderRole.clinician => null,
     ProviderRole.centre => 'centre',
   };
 
@@ -130,7 +133,7 @@ class PartnerRemote {
       await client.from('partners').upsert({
         'user_id': uid,
         'role': dbRole(role),
-        'kind': kindFor(role),
+        'kind': ?kindFor(role),
         if (phone.isNotEmpty) 'phone': phone.startsWith('+') ? phone : '+$phone',
         ...fields,
         'details': merged,

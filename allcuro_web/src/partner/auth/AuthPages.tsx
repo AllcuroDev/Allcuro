@@ -5,6 +5,8 @@ import { toast } from '../../lib/toast'
 import { goBack, navigate } from '../../router'
 import { PR } from '../routes'
 import {
+  ENGAGEMENT_LABEL,
+  activeProfession,
   clearRole,
   partnerLogout,
   partnerSendOtp,
@@ -14,12 +16,16 @@ import {
   saveBank,
   saveIdentity,
   saveSignup,
+  roleLabel,
   selectRole,
   setCentreStatus,
+  setEngagement,
   setPractitionerStatus,
   usePartnerSession,
   usesNurseShell,
   type CentreVerificationStatus,
+  type ClinicianProfession,
+  type Engagement,
   type NurseVerificationStatus,
   type ProviderRole,
   type UploadedDoc,
@@ -44,6 +50,7 @@ import {
   NURSE_REGISTRATION_TYPES,
   NURSING_CERTIFICATE_DOC_ID,
   OTHER_COUNCIL,
+  PHYSIO_CERTIFICATE_DOC_ID,
   OTHER_REGISTRATION_TYPE,
   STATE_NURSING_COUNCILS,
   VerificationError,
@@ -52,6 +59,7 @@ import {
   groupAadhaar,
   isValidAadhaar,
   manualRecord,
+  physioCertificateRecord,
   registrationTypeDisplay,
   stateCouncilRecord,
   verifyDoctor,
@@ -301,16 +309,23 @@ export function PartnerPhoneAuthPage() {
 
 // ================================================================ role select
 
-// Homecare centres, physiotherapists and caregivers sign up here later —
-// their onboarding isn't open yet.
-const ROLES: { role: ProviderRole; icon: PIconName; title: string; description: string }[] = [
-  { role: 'nurse', icon: 'heart', title: "I'm a Nurse", description: 'Verify your NUID or State Nursing Council registration, then accept shift requests.' },
+const ROLES: { role: ProviderRole; profession?: ClinicianProfession; icon: PIconName; title: string; description: string }[] = [
+  { role: 'nurse', icon: 'heart', title: "I'm a Nurse", description: 'Verify your NUID or State Nursing Council registration, then accept home-care requests.' },
   {
     role: 'clinician',
+    profession: 'doctor',
     icon: 'clipboard',
     title: "I'm a Doctor",
     description: 'Verify your NMC registration and take home-visit consultations on your schedule.',
   },
+  {
+    role: 'clinician',
+    profession: 'physiotherapist',
+    icon: 'stretch',
+    title: "I'm a Physiotherapist",
+    description: 'Upload your registration certificate and take home physiotherapy sessions.',
+  },
+  { role: 'centre', icon: 'bed', title: 'I run a Care Centre', description: 'List your elder-care or rehab centre, rooms and beds for family placements.' },
 ]
 
 /** role_select_screen.dart. Picking a role updates the session; the guard routes onward. */
@@ -328,8 +343,8 @@ export function RoleSelectPage() {
       <p className="pa-lead">Pick one to start your verification.</p>
       <ul className="pa-role-list">
         {ROLES.map((r) => (
-          <li key={r.role}>
-            <button type="button" className="pa-role" onClick={() => selectRole(r.role)}>
+          <li key={r.title}>
+            <button type="button" className="pa-role" onClick={() => selectRole(r.role, r.profession)}>
               <span className="pa-role-icon">
                 <PIcon name={r.icon} size={22} />
               </span>
@@ -352,6 +367,46 @@ export function RoleSelectPage() {
   )
 }
 
+// ================================================================ freelance / full-time
+
+const ENGAGEMENTS: { value: Engagement; icon: PIconName; description: string }[] = [
+  { value: 'freelance', icon: 'calendar', description: 'Set your own availability and accept or decline each request. Paid per visit.' },
+  { value: 'fullTime', icon: 'shield', description: 'Work fixed shifts with ALLCURO. Visits are assigned to your roster.' },
+]
+
+/** engagement_select_screen.dart — nurses, doctors and physios pick freelance or full-time before KYC. */
+export function EngagementSelectPage() {
+  const s = usePartnerSession()
+  return (
+    <BrandScreen className="pa-roles">
+      <BrandBack onClick={clearRole} label="Change role" />
+      <p className="pa-eyebrow">SIGNING UP AS A {roleLabel(s).toUpperCase()}</p>
+      <h1 className="pa-title">
+        How do you want
+        <br />
+        to work?
+      </h1>
+      <p className="pa-lead">Next you will verify your registration and Aadhaar. You can ask ALLCURO to switch this later.</p>
+      <ul className="pa-role-list">
+        {ENGAGEMENTS.map((e) => (
+          <li key={e.value}>
+            <button type="button" className="pa-role" onClick={() => setEngagement(e.value)}>
+              <span className="pa-role-icon">
+                <PIcon name={e.icon} size={22} />
+              </span>
+              <span className="pa-role-text">
+                <strong>{ENGAGEMENT_LABEL[e.value]}</strong>
+                <span>{e.description}</span>
+              </span>
+              <PIcon name="chevron" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </BrandScreen>
+  )
+}
+
 // ================================================================ identity verification
 
 /**
@@ -362,7 +417,10 @@ export function RoleSelectPage() {
  */
 export function IdentityVerificationPage() {
   const s = usePartnerSession()
-  const isDoctor = s.role === 'clinician'
+  const isNurse = s.role === 'nurse'
+  // Physiotherapists only upload their registration certificate — no number, no register lookup.
+  const isPhysio = s.role === 'clinician' && activeProfession(s) === 'physiotherapist'
+  const isDoctor = s.role === 'clinician' && !isPhysio
 
   const [stepIndex, setStepIndex] = useState(0)
   const [registeredName, setRegisteredName] = useState('')
@@ -424,7 +482,7 @@ export function IdentityVerificationPage() {
     setError(null)
   }
 
-  const usesStateCouncil = !isDoctor && method === 'state_council'
+  const usesStateCouncil = isNurse && method === 'state_council'
   const regType = NURSE_REGISTRATION_TYPES.find((t) => t.code === regTypeCode) ?? null
   const stateCouncilName = nursingCouncilCode === OTHER_COUNCIL ? otherCouncilName.trim() : (STATE_NURSING_COUNCILS.find((c) => c.code === nursingCouncilCode)?.name ?? '')
 
@@ -443,6 +501,17 @@ export function IdentityVerificationPage() {
     if (!regType || !certificate) return
     try {
       setRegistry(stateCouncilRecord({ name: registeredName, councilName: stateCouncilName, type: regType, regNo, otherType: otherRegType }))
+      setError(null)
+      setStepIndex(1)
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+
+  const savePhysioCertificate = () => {
+    if (!certificate) return
+    try {
+      setRegistry(physioCertificateRecord({ name: registeredName }))
       setError(null)
       setStepIndex(1)
     } catch (e) {
@@ -477,6 +546,7 @@ export function IdentityVerificationPage() {
       if (front) documents.aadhaar_front = await uploadKycFile('aadhaar_front', front)
       if (back) documents.aadhaar_back = await uploadKycFile('aadhaar_back', back)
       if (usesStateCouncil && certificate) documents[NURSING_CERTIFICATE_DOC_ID] = await uploadKycFile(NURSING_CERTIFICATE_DOC_ID, certificate)
+      if (isPhysio && certificate) documents[PHYSIO_CERTIFICATE_DOC_ID] = await uploadKycFile(PHYSIO_CERTIFICATE_DOC_ID, certificate)
       // The portal guard moves on to the sign-up wizard once this is saved.
       await saveIdentity(
         {
@@ -485,15 +555,15 @@ export function IdentityVerificationPage() {
           gender: '',
           address: registry.address ?? '',
           aadhaarLast4: aadhaar.slice(-4),
-          registrationLabel: isDoctor ? 'Medical Reg. No.' : usesStateCouncil ? 'State Council Reg. No.' : 'NUID',
+          registrationLabel: isPhysio ? 'Registration certificate' : isDoctor ? 'Medical Reg. No.' : usesStateCouncil ? 'State Council Reg. No.' : 'NUID',
           registrationNumber: regNo.trim().toUpperCase(),
           council: registry.council,
           qualification: registry.qualification,
-          profession: isDoctor ? 'Doctor' : undefined,
+          profession: isPhysio ? 'Physiotherapist' : isDoctor ? 'Doctor' : undefined,
           registry,
         },
         documents,
-        isDoctor
+        !isNurse
           ? {}
           : {
               nurseVerifyMethod: usesStateCouncil ? 'state_council' : 'nuid',
@@ -509,7 +579,9 @@ export function IdentityVerificationPage() {
       )
     })
 
-  const registrationReady = isDoctor
+  const registrationReady = isPhysio
+    ? registeredName.trim().length >= 2 && certificate != null
+    : isDoctor
     ? registeredName.trim().length >= 2 && regNo.trim() !== ''
     : usesStateCouncil
       ? registeredName.trim().length >= 2 &&
@@ -524,7 +596,8 @@ export function IdentityVerificationPage() {
   let primary: [string, (() => void) | null]
   if (stepIndex === 0) {
     if (registry) primary = ['Continue to Aadhaar KYC', () => (setStepIndex(1), setError(null))]
-    else if (!isDoctor && !method) primary = ['Choose how to verify', null]
+    else if (isPhysio) primary = ['Continue to Aadhaar KYC', registrationReady ? savePhysioCertificate : null]
+    else if (isNurse && !method) primary = ['Choose how to verify', null]
     else if (usesStateCouncil) primary = ['Continue to Aadhaar KYC', registrationReady ? saveStateCouncil : null]
     else primary = [isDoctor ? 'Verify with NMC' : 'Verify NUID', registrationReady ? verifyRegistration : null]
   } else primary = ['Complete KYC', kycReady ? completeKyc : null]
@@ -550,14 +623,45 @@ export function IdentityVerificationPage() {
         {stepIndex === 0 ? (
           <>
             <StepHeader
-              title={isDoctor ? 'Verify your NMC registration' : 'Verify your nursing registration'}
+              title={isPhysio ? 'Upload your registration certificate' : isDoctor ? 'Verify your NMC registration' : 'Verify your nursing registration'}
               subtitle={
-                isDoctor
-                  ? "We check your name and registration number against the National Medical Commission's Indian Medical Register."
-                  : 'Choose how you want to verify. Most nurses have a State Nursing Council registration; an NUID is only issued once you are on the INC NRTS register.'
+                isPhysio
+                  ? 'Your State Physiotherapy Council / IAP registration certificate. ALLCURO checks it by hand before your profile goes live.'
+                  : isDoctor
+                    ? "We check your name and registration number against the National Medical Commission's Indian Medical Register."
+                    : 'Choose how you want to verify. Most nurses have a State Nursing Council registration; an NUID is only issued once you are on the INC NRTS register.'
               }
             />
-            {!isDoctor && (
+            {isPhysio && (
+              <>
+                <PField label="Full name (as on certificate)" hint="Exactly as printed on your registration certificate">
+                  <input
+                    value={registeredName}
+                    autoComplete="name"
+                    maxLength={80}
+                    onChange={(e) => {
+                      const v = e.target.value
+                      editRegistration(() => setRegisteredName(v))
+                    }}
+                  />
+                </PField>
+                <div>
+                  <SectionLabel id="pa-physio-certificate">Registration certificate</SectionLabel>
+                  <div className="pa-kyc-photos" aria-labelledby="pa-physio-certificate">
+                    <KycPhotoPicker
+                      label="Certificate (required)"
+                      file={certificate}
+                      disabled={busy}
+                      allowPdf
+                      onPick={(f) => editRegistration(() => setCertificate(f))}
+                    />
+                  </div>
+                  <p className="pa-cert-note">A clear photo or PDF of the full certificate with your name and the issuing council readable.</p>
+                </div>
+                {error && <ErrorBanner message={error} />}
+              </>
+            )}
+            {isNurse && (
               <fieldset className="pa-methods">
                 <legend className="sr-only">How do you want to verify?</legend>
                 <MethodOption
@@ -778,7 +882,7 @@ export function IdentityVerificationPage() {
                 )}
               </>
             )}
-            {!isDoctor && !method && error && <ErrorBanner message={error} />}
+            {isNurse && !method && error && <ErrorBanner message={error} />}
           </>
         ) : (
           <>
@@ -821,10 +925,12 @@ export function IdentityVerificationPage() {
       </AuthWizard>
       {confirmExit && (
         <ConfirmDialog
-          title="Exit verification?"
-          text="You'll need to log in again and verify to continue setting up your account."
+          title="Go back?"
+          text="What you have entered here will be cleared, and you can change freelance / full-time."
+          confirmLabel="Go back"
+          tone="primary"
           onCancel={() => setConfirmExit(false)}
-          onConfirm={partnerLogout}
+          onConfirm={() => setEngagement(null)}
         />
       )}
     </>

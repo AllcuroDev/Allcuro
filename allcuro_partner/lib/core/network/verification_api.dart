@@ -26,7 +26,7 @@ class MedicalCouncil {
 
 /// Client for the `nuid` and `doctor` Supabase Edge Functions, which check
 /// the Indian Nursing Council (NRTS) and NMC Indian Medical Register.
-/// See `partner_verification_apis/API_USAGE.md`.
+/// See `allcuro_backend/API_USAGE.md`.
 class VerificationApi {
   VerificationApi._();
 

@@ -32,7 +32,7 @@ const NURSE_SKILLS = [
 ]
 const CENTRE_SERVICES = ['24/7 Nursing', 'Doctor on call', 'Physiotherapy', 'Diabetic meals', 'Home-style meals', 'Ambulance tie-up', 'CCTV monitored', 'Palliative care', 'Family visiting hours', 'Day care']
 const ROOM_TYPES = ['Private AC Room', 'Private Non-AC Room', 'Semi-Private Room', 'Shared Ward', 'ICU Step-Down']
-const EMPLOYMENT = ['Full-time', 'Part-time', 'Live-in']
+const EMPLOYMENT = ['Freelance', 'Full-time', 'Part-time', 'Live-in']
 
 /** Catalog categories each kind usually works in (the service picker shows these first). */
 const KIND_CATEGORIES: Record<string, string[]> = {

@@ -37,10 +37,11 @@ Future<bool> pickPrescription(BuildContext context, WidgetRef ref) async {
   }
 
   final isPdf = (file.extension ?? '').toLowerCase() == 'pdf';
-  final preview = isPdf ? null : await file.readAsBytes();
+  final bytes = await file.readAsBytes();
+  final preview = isPdf ? null : bytes;
 
   ref.read(medicineCartProvider.notifier).attachPrescription(
-        PrescriptionFile(name: file.name, sizeBytes: size, isPdf: isPdf, previewBytes: preview),
+        PrescriptionFile(name: file.name, sizeBytes: size, isPdf: isPdf, previewBytes: preview, bytes: bytes),
       );
   if (context.mounted) {
     _snack(context, 'Prescription attached. Our pharmacist will review it and call you.');

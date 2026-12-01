@@ -3,6 +3,11 @@ import { digitsOnly } from '../../lib/format'
 import { delay } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import {
+  ENGAGEMENT_LABEL,
+  PROFESSION_LABEL,
+  activeEngagement,
+  activeProfession,
+  clearRole,
   partnerLogout,
   patchIdentity,
   practitionerIdentity,
@@ -34,7 +39,7 @@ import {
 const SIGNUP_EXIT_TEXT = "You'll need to log in again to pick up where you left off."
 
 /** Wizard step state + the "Exit sign-up?" confirm shared by the three wizards. */
-function useWizardSteps(count: number) {
+function useWizardSteps(count: number, exit?: { title: string; text: string; confirmLabel: string; onConfirm: () => void }) {
   const [step, setStep] = useState(0)
   const [confirmExit, setConfirmExit] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -44,7 +49,11 @@ function useWizardSteps(count: number) {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const exitDialog: ReactNode = confirmExit ? (
-    <ConfirmDialog title="Exit sign-up?" text={SIGNUP_EXIT_TEXT} onCancel={() => setConfirmExit(false)} onConfirm={partnerLogout} />
+    exit ? (
+      <ConfirmDialog title={exit.title} text={exit.text} confirmLabel={exit.confirmLabel} tone="primary" onCancel={() => setConfirmExit(false)} onConfirm={exit.onConfirm} />
+    ) : (
+      <ConfirmDialog title="Exit sign-up?" text={SIGNUP_EXIT_TEXT} onCancel={() => setConfirmExit(false)} onConfirm={partnerLogout} />
+    )
   ) : null
   /** Runs the submit with the app's 600 ms pause; the portal guard routes on once the status changes. */
   const submit = async (save: () => void | Promise<unknown>) => {
@@ -151,7 +160,7 @@ export function NurseSignupPage() {
         address: personal.address,
         dob: personal.dob,
         gender: personal.gender,
-        employmentType: 'Full-time',
+        ...(activeEngagement(s) ? { employmentType: ENGAGEMENT_LABEL[activeEngagement(s)!] } : {}),
         qualification,
         registrationNumber,
         council,
@@ -239,16 +248,19 @@ export function ClinicianSignupPage() {
   const w = useWizardSteps(3)
 
   // The partner app writes 'doctor' / 'physiotherapist'; the portal 'Doctor' / 'Physiotherapist'.
+  // Falls back to what was picked on the role screen.
   const professionKey = identity?.profession?.toLowerCase()
-  const profession: ClinicianProfession | null =
-    professionKey === 'doctor' ? 'Doctor' : professionKey === 'physiotherapist' ? 'Physiotherapist' : null
+  const profession: ClinicianProfession =
+    professionKey === 'doctor' ? 'Doctor' : professionKey === 'physiotherapist' ? 'Physiotherapist' : (PROFESSION_LABEL[activeProfession(s)] as ClinicianProfession)
+  // Physiotherapists verify with their certificate only — there is no registration number.
+  const isPhysio = profession === 'Physiotherapist'
   const fullName = identity?.fullName ?? ''
   const personal = usePersonalDetails(identity)
   const council = identity?.council ?? ''
   const registryQualification = identity?.qualification ?? ''
   const [qualification, setQualification] = useState(registryQualification)
   const registrationNumber = identity?.registrationNumber ?? ''
-  const optionsFor = profession ?? 'Doctor'
+  const optionsFor = profession
 
   const [city, setCity] = useState((s.signup.city as string | undefined) ?? '')
   const [specialisations, setSpecialisations] = useState<string[]>([])
@@ -257,9 +269,9 @@ export function ClinicianSignupPage() {
 
   const canContinue =
     w.step === 0
-      ? profession != null && fullName.trim() !== '' && personal.ready && city.trim() !== ''
+      ? fullName.trim() !== '' && personal.ready && city.trim() !== ''
       : w.step === 1
-        ? qualification.trim() !== '' && registrationNumber.trim() !== '' && experienceYears.trim() !== ''
+        ? qualification.trim() !== '' && (isPhysio || registrationNumber.trim() !== '') && experienceYears.trim() !== ''
         : consent
 
   const submit = () =>
@@ -272,6 +284,7 @@ export function ClinicianSignupPage() {
         dob: personal.dob,
         gender: personal.gender,
         profession,
+        ...(activeEngagement(s) ? { employmentType: ENGAGEMENT_LABEL[activeEngagement(s)!] } : {}),
         qualification,
         registrationNumber,
         council,
@@ -282,12 +295,11 @@ export function ClinicianSignupPage() {
       return setPractitionerStatus('onboarding')
     })
 
-  const councilName = profession === 'Physiotherapist' ? 'physiotherapy council' : 'medical council'
 
   return (
     <>
       <AuthWizard
-        label="Doctor sign-up"
+        label={`${profession} sign-up`}
         stepIndex={w.step}
         stepCount={3}
         onBack={w.back}
@@ -299,7 +311,14 @@ export function ClinicianSignupPage() {
       >
         {w.step === 0 && (
           <>
-            <StepHeader title="Tell us about yourself" subtitle="Your name and registration come from the NMC register. ALLCURO checks everything before approval." />
+            <StepHeader
+              title="Tell us about yourself"
+              subtitle={
+                isPhysio
+                  ? 'Your name is as on your registration certificate. ALLCURO checks everything before approval.'
+                  : 'Your name and registration come from the NMC register. ALLCURO checks everything before approval.'
+              }
+            />
             <LockedField label="Full name" value={fullName} />
             {personal.fields}
             <PField label="City you'll work in" hint="Home-visit requests near this city are shown to you first.">
@@ -310,9 +329,11 @@ export function ClinicianSignupPage() {
         {w.step === 1 && (
           <>
             <StepHeader
-              title="Qualification & registration"
+              title={isPhysio ? 'Qualification & experience' : 'Qualification & registration'}
               subtitle={
-                !council
+                isPhysio
+                  ? 'ALLCURO verifies your qualification against the registration certificate you uploaded.'
+                  : !council
                   ? "This decides which home-visit requests you're eligible for."
                   : registryQualification
                     ? `Qualification and registration are as recorded with the ${council}.`
@@ -327,10 +348,10 @@ export function ClinicianSignupPage() {
                 options={CLINICIAN_QUALIFICATION_OPTIONS[optionsFor]}
                 value={qualification}
                 onChange={setQualification}
-                otherHint="e.g. BAMS, MD (Geriatrics)"
+                otherHint={isPhysio ? 'e.g. DPT, MPT (Neuro)' : 'e.g. BAMS, MD (Geriatrics)'}
               />
             )}
-            <LockedField label={REGISTRATION_LABELS[optionsFor]} value={registrationNumber} />
+            {!isPhysio && <LockedField label={REGISTRATION_LABELS[optionsFor]} value={registrationNumber} />}
             <div className="pa-tall-chips" role="group" aria-label="Specialisations">
               <SectionLabel>Specialisations</SectionLabel>
               <ChipGroup options={SPECIALISATION_OPTIONS[optionsFor]} value={specialisations} onChange={setSpecialisations} />
@@ -344,7 +365,7 @@ export function ClinicianSignupPage() {
           <>
             <StepHeader title="Verification" subtitle="Mandatory before your profile is visible to families." />
             <WarnNote>
-              We verify your registration with the {councilName} and run a background check through a third-party partner. This usually takes 2–4 working days
+              {isPhysio ? 'We verify your registration certificate' : 'We verify your registration with the medical council'} and run a background check through a third-party partner. This usually takes 2–4 working days
               and happens automatically.
             </WarnNote>
             <ConsentBox checked={consent} onChange={setConsent}>
@@ -362,13 +383,15 @@ export function ClinicianSignupPage() {
 
 /** centre/presentation/signup — Entity details → Business email → Review & submit. */
 export function CentreSignupPage() {
-  const w = useWizardSteps(3)
+  // Nothing is saved until the last step, so back from the first step returns to the role screen.
+  const w = useWizardSteps(3, { title: 'Change role?', text: 'What you have entered for your centre will be cleared.', confirmLabel: 'Change role', onConfirm: clearRole })
   const saved = usePartnerSession().signup
   const text = (k: string) => (typeof saved[k] === 'string' ? (saved[k] as string) : '')
 
   const [centreName, setCentreName] = useState(text('centreName'))
   const [centreType, setCentreType] = useState<string | null>(text('centreType') || null)
   const [yearEstablished, setYearEstablished] = useState(text('yearEstablished'))
+  const [experienceYears, setExperienceYears] = useState(text('experienceYears'))
   const [ownershipType, setOwnershipType] = useState<string | null>(text('ownershipType') || null)
   const [businessEmail, setBusinessEmail] = useState(text('businessEmail'))
 
@@ -377,7 +400,11 @@ export function CentreSignupPage() {
   const emailOk = businessEmail.trim().includes('@')
 
   const canContinue =
-    w.step === 0 ? centreName.trim() !== '' && centreType != null && yearEstablished.trim() !== '' && !yearError : w.step === 1 ? emailOk : true
+    w.step === 0
+      ? centreName.trim() !== '' && centreType != null && yearEstablished.trim() !== '' && !yearError && experienceYears.trim() !== ''
+      : w.step === 1
+        ? emailOk
+        : true
 
   const submit = () =>
     w.submit(() => {
@@ -386,6 +413,7 @@ export function CentreSignupPage() {
         centreName: centreName.trim(),
         centreType,
         yearEstablished: yearEstablished.trim(),
+        experienceYears: experienceYears.trim(),
         ownershipType,
         businessEmail: businessEmail.trim(),
       })
@@ -421,6 +449,9 @@ export function CentreSignupPage() {
                 inputMode="numeric"
               />
             </PField>
+            <PField label="Years of experience in care" hint="Including before this centre">
+              <input value={experienceYears} onChange={(e) => setExperienceYears(digitsOnly(e.target.value).slice(0, 2))} placeholder="e.g. 8" inputMode="numeric" />
+            </PField>
             <div>
               <SectionLabel id="pa-owner">Ownership type</SectionLabel>
               <ChoiceChips labelledBy="pa-owner" options={OWNERSHIP_TYPE_OPTIONS} value={ownershipType} onChange={setOwnershipType} />
@@ -452,6 +483,7 @@ export function CentreSignupPage() {
                 ['Ownership', ownershipType ?? '—'],
                 ['Business email', businessEmail],
                 ['Year established', yearEstablished],
+                ['Experience', `${experienceYears.trim()} years`],
               ]}
             />
             <InfoNote>Next, add your rooms, staff and compliance documents from the dashboard, then submit them for review.</InfoNote>

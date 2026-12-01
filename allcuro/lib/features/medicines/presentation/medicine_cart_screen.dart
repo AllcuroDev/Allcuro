@@ -1,37 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show FileOptions;
 
-import '../../../core/content/site_contact.dart';
+import '../../../core/network/supabase_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/app_shell.dart';
 import '../../../core/ui/screen_header.dart';
 import '../../../core/utils/currency.dart';
 import '../../auth/presentation/auth_view_model.dart';
 import '../../auth/presentation/quick_login_sheet.dart';
-import '../../bookings/data/bookings_service.dart';
-import '../../bookings/data/models/booking.dart';
-import '../../bookings/presentation/bookings_view_model.dart';
+import '../../checkout/data/payments_service.dart';
+import '../../checkout/presentation/checkout_runner.dart';
 import '../../location/presentation/location_sheet.dart';
 import '../../location/presentation/location_view_model.dart';
 import 'medicine_cart_view_model.dart';
 import 'medicine_widgets.dart';
-
-enum _PayMethod { upi, card, cod }
-
-extension on _PayMethod {
-  String get label => switch (this) {
-        _PayMethod.upi => 'UPI',
-        _PayMethod.card => 'Credit / Debit card',
-        _PayMethod.cod => 'Cash on delivery',
-      };
-
-  IconData get icon => switch (this) {
-        _PayMethod.upi => Icons.qr_code_2_rounded,
-        _PayMethod.card => Icons.credit_card_rounded,
-        _PayMethod.cod => Icons.payments_outlined,
-      };
-}
 
 class MedicineCartScreen extends ConsumerStatefulWidget {
   const MedicineCartScreen({super.key});
@@ -47,76 +31,88 @@ class _MedicineCartScreenState extends ConsumerState<MedicineCartScreen> {
     final auth = ref.read(authViewModelProvider);
     final signedIn = auth.status == AuthStatus.onboarded || auth.status == AuthStatus.authenticated;
     if (signedIn) {
-      _choosePayment();
+      _placeOrder();
     } else {
       QuickLoginSheet.show(
         context,
         title: 'Login to place your order',
         subtitle: 'Verify your mobile number so we can deliver your medicines',
-        onSuccess: _choosePayment,
+        onSuccess: _placeOrder,
       );
     }
   }
 
-  Future<void> _choosePayment() async {
-    // A prescription-only order has no price yet: the pharmacist reviews it,
-    // calls with the total, and the customer pays on delivery.
-    if (ref.read(medicineCartProvider).isPrescriptionOnly) {
-      await _placeOrder(_PayMethod.cod);
-      return;
+  /// Uploads the prescription to the customer's private folder
+  /// (private `prescriptions` bucket, `<uid>/…`, readable by them and admins).
+  Future<({String path, String name})?> _uploadPrescription(PrescriptionFile file) async {
+    final client = supabaseOrNull;
+    final uid = client?.auth.currentUser?.id;
+    final bytes = file.bytes;
+    if (client == null || uid == null || bytes == null) {
+      throw const PaymentException('Could not attach your prescription. Please pick the file again.');
     }
-    final total = ref.read(medicineCartProvider).total;
-    final method = await showModalBottomSheet<_PayMethod>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _PaymentSheet(total: total),
-    );
-    if (method != null && mounted) await _placeOrder(method);
+    final safe = file.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    final path = '$uid/${DateTime.now().millisecondsSinceEpoch}-$safe';
+    try {
+      final ext = safe.contains('.') ? safe.split('.').last.toLowerCase() : '';
+      final type = switch (ext) {
+        'pdf' => 'application/pdf',
+        'png' => 'image/png',
+        'webp' => 'image/webp',
+        'heic' || 'heif' => 'image/heic',
+        _ => 'image/jpeg',
+      };
+      await client.storage
+          .from('prescriptions')
+          .uploadBinary(path, bytes, fileOptions: FileOptions(contentType: type));
+    } catch (e) {
+      debugPrint('Prescription upload failed: $e');
+      throw const PaymentException('Could not upload your prescription. Check your connection and try again.');
+    }
+    return (path: path, name: file.name);
   }
 
-  Future<void> _placeOrder(_PayMethod method) async {
-    setState(() => _placing = true);
-    // No payment gateway is wired up yet; the order is recorded on the device.
-    await Future.delayed(const Duration(milliseconds: 900));
-
+  Future<void> _placeOrder() async {
     final cart = ref.read(medicineCartProvider);
+    if (!cart.canCheckout) return;
+    setState(() => _placing = true);
     final address = ref.read(locationViewModelProvider).currentAddress;
     final auth = ref.read(authViewModelProvider);
-    final id = newBookingId('MED');
-    final rxOnly = cart.isPrescriptionOnly;
 
-    final booking = Booking(
-      id: id,
-      type: BookingType.medicine,
-      title: rxOnly
-          ? 'Prescription order · pharmacist review'
-          : 'Medicine order · ${cart.itemCount} item${cart.itemCount == 1 ? '' : 's'}',
-      when: rxOnly ? 'Our pharmacist will call you to confirm' : 'Delivery today, within 3 hrs',
-      status: rxOnly ? 'Under review' : 'Confirmed',
-      amount: cart.total,
-      otp: newVisitOtp(),
-      liveStatus: BookingLiveStatus.assigned,
-      patientName: auth.userProfile['name'] ?? '',
-      address: address.fullAddress,
-      locality: address.shortAddress,
-      providerName: 'ALLCURO Partner Pharmacy',
-      providerPhone: ref.read(careDeskPhoneProvider),
-      providerQualifications: 'Licensed pharmacy · ${method.label}',
-      vitalsSummary: null,
-      condition: null,
-      formalities: const [],
-      items: [
-        for (final l in cart.lines) '${l.medicine.name} × ${l.qty} · ${inr(l.total)}',
+    ({String path, String name})? rx;
+    if (cart.prescription != null) {
+      try {
+        rx = await _uploadPrescription(cart.prescription!);
+      } on PaymentException catch (e) {
+        if (mounted) {
+          setState(() => _placing = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(e.message), backgroundColor: AppColors.destructive),
+          );
+        }
+        return;
+      }
+    }
+    if (!mounted) return;
+
+    final paid = await runCheckout(context, ref, {
+      'type': 'medicine',
+      'items': [
+        for (final l in cart.lines) {'id': l.medicine.id, 'qty': l.qty},
       ],
-      prescriptionName: cart.prescription?.name,
-    );
-
-    await ref.read(bookingsViewModelProvider.notifier).createBooking(booking);
-    ref.read(medicineCartProvider.notifier).clear();
+      'prescriptionPath': ?rx?.path,
+      'prescriptionName': ?rx?.name,
+      'contactName': auth.userProfile['name'] ?? '',
+      'address': address.id == 'unset' ? '' : address.fullAddress,
+      'locality': address.locality,
+      'city': auth.userProfile['city'] ?? '',
+      'slot': 'Delivery today, within 3 hrs',
+    });
     if (!mounted) return;
     setState(() => _placing = false);
-    context.pushReplacement('/medicine-order/$id');
+    if (paid == null) return;
+    ref.read(medicineCartProvider.notifier).clear();
+    context.go('/bookings/${paid.order.id}');
   }
 
   @override
@@ -134,7 +130,7 @@ class _MedicineCartScreenState extends ConsumerState<MedicineCartScreen> {
               enabled: cart.canCheckout && !_placing,
               busy: _placing,
               hint: rxOnly
-                  ? 'Pharmacist will call with the price · pay on delivery'
+                  ? 'Add the medicines on your prescription to pay online'
                   : cart.needsPrescription
                       ? 'Upload a prescription to order Rx medicines'
                       : null,
@@ -146,7 +142,7 @@ class _MedicineCartScreenState extends ConsumerState<MedicineCartScreen> {
           ScreenHeader(
             title: 'Your cart',
             subtitle: rxOnly
-                ? 'Prescription attached · pharmacist will call'
+                ? 'Prescription attached · add its medicines'
                 : cart.lines.isEmpty
                     ? 'Nothing added yet' : '${cart.itemCount} items · delivered today',
             onBack: () => context.canPop() ? context.pop() : context.go('/medicines'),
@@ -370,7 +366,7 @@ class _PayBar extends StatelessWidget {
                           child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                         )
                       : const Text(
-                          'Place order',
+                          'Pay & place order',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
@@ -380,103 +376,6 @@ class _PayBar extends StatelessWidget {
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _PaymentSheet extends StatefulWidget {
-  final int total;
-
-  const _PaymentSheet({required this.total});
-
-  @override
-  State<_PaymentSheet> createState() => _PaymentSheetState();
-}
-
-class _PaymentSheetState extends State<_PaymentSheet> {
-  _PayMethod _method = _PayMethod.upi;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 16),
-                  decoration: BoxDecoration(
-                    color: AppColors.border,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                ),
-              ),
-              const Text(
-                'Choose payment',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.ink),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Demo checkout — no money is charged.',
-                style: TextStyle(fontSize: 12, color: AppColors.mutedForeground),
-              ),
-              const SizedBox(height: 14),
-              RadioGroup<_PayMethod>(
-                groupValue: _method,
-                onChanged: (m) => setState(() => _method = m ?? _method),
-                child: Column(
-                  children: [
-                    for (final m in _PayMethod.values)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Material(
-                          color: m == _method ? AppColors.primarySoft : AppColors.secondary,
-                          borderRadius: BorderRadius.circular(AppRadius.lg),
-                          child: RadioListTile<_PayMethod>(
-                            value: m,
-                            activeColor: AppColors.primary,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
-                            secondary: Icon(m.icon, color: AppColors.primary),
-                            title: Text(
-                              m.label,
-                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(context, _method),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  minimumSize: const Size.fromHeight(52),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.xl)),
-                ),
-                child: Text(
-                  _method == _PayMethod.cod ? 'Place order · ${inr(widget.total)}' : 'Pay ${inr(widget.total)}',
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

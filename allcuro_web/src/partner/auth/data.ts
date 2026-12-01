@@ -67,7 +67,7 @@ export const groupAadhaar = (digits: string) => digits.replace(/(\d{4})(?=\d)/g,
 //
 // Registration checks go through the `nuid` and `doctor` Supabase Edge
 // Functions (Indian Nursing Council NRTS and NMC Indian Medical Register) —
-// see partner_verification_apis/API_USAGE.md. Aadhaar KYC is the number plus a
+// see allcuro_backend/API_USAGE.md. Aadhaar KYC is the number plus a
 // photo of the card, reviewed by ALLCURO; there is no UIDAI e-KYC.
 //
 // Browser calls only work once this site's origin is in the functions'
@@ -83,7 +83,7 @@ export interface RegistryRecord {
   dob?: string | null
   address?: string
   /** 'State Nursing Council' = nurse without an NUID; checked by hand against the uploaded certificate. */
-  source: 'INC NRTS' | 'NMC IMR' | 'State Nursing Council'
+  source: 'INC NRTS' | 'NMC IMR' | 'State Nursing Council' | 'Physiotherapy registration certificate'
   /** False when the register was down and the partner continued; ALLCURO verifies by hand. */
   autoVerified: boolean
   checkedAt: string
@@ -360,6 +360,31 @@ export function stateCouncilRecord(opts: {
       ['Registration type', isOther ? `${qualification} (other — entered)` : `${opts.type.label} (${opts.type.category})`],
       ['Registration no.', number],
       ['Check', 'Certificate uploaded — to be verified by ALLCURO'],
+    ]),
+  }
+}
+
+/** Document id for a physiotherapist's registration certificate in partners.details.documents. */
+export const PHYSIO_CERTIFICATE_DOC_ID = 'physio_registration_certificate'
+
+/**
+ * Physiotherapist: no register lookup and no number — just the name and the
+ * uploaded registration certificate, which ALLCURO checks by hand
+ * (identity_service.dart physioCertificateRecord).
+ */
+export function physioCertificateRecord(opts: { name: string }): RegistryRecord {
+  const name = opts.name.trim().replace(/\s+/g, ' ')
+  if (name.length < 2) throw new VerificationError('Enter your full name exactly as on your registration certificate.')
+  return {
+    registeredName: name,
+    council: '',
+    qualification: '',
+    source: 'Physiotherapy registration certificate',
+    autoVerified: false,
+    checkedAt: new Date().toISOString(),
+    fields: rows([
+      ['Name (entered)', name],
+      ['Check', 'Registration certificate uploaded — to be verified by ALLCURO'],
     ]),
   }
 }

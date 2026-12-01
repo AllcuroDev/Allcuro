@@ -8,6 +8,10 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>ALLCURO uses the camera to photograph your Aadhaar card and documents for verification.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>ALLCURO shares your live location with the patient and ALLCURO while you travel to and attend an assigned visit.</string>
+	<key>GMSApiKey</key>
+	<string>$(MAPS_API_KEY)</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>ALLCURO lets you pick a photo of your Aadhaar card and documents for verification.</string>
 	<key>CFBundleDisplayName</key>
@@ -28,6 +32,11 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>tel</string>
+		<string>comgooglemaps</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

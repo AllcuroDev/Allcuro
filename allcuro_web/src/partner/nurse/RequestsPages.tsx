@@ -1,34 +1,27 @@
-import { useState } from 'react'
 import { Link } from '../../components/Link'
-import { goBack } from '../../router'
-import { toast } from '../../lib/toast'
 import { PR } from '../routes'
-import { EmptyState, PBody, PCard, PIcon, PPageHead, type PIconName } from '../ui'
-import type { JobRequestSummary } from './data'
+import { EmptyState, PBody, PCard, PIcon } from '../ui'
 import { PageIntro } from './parts'
-import { acceptRequest, declineRequest, requestDetail, requestsStore } from './state'
+import { STATUS_LABEL, durationLabel, isOpen, patientLine, statusTone, useVisits, type PartnerOrder, type VisitsState } from './orders'
 
-// Shift requests — requests/job_requests_screen.dart (tab) and
-// requests/job_detail_screen.dart (full-screen detail).
+// "Assigned to you" — visits the ALLCURO team assigned from the admin panel
+// (public.orders). There is no accept / decline: the admin matches partners.
 
 export function NurseRequestsPage() {
-  const requests = requestsStore.use()
+  const visits = useVisits()
+  const open = visits.orders.filter(isOpen)
   return (
     <PBody>
-      <PageIntro title="Requests" subtitle="New shift requests waiting for your response" />
-      {requests.length === 0 ? (
+      <PageIntro title="Assigned to you" subtitle="Home visits ALLCURO has assigned to you" />
+      {open.length === 0 ? (
         <PCard>
-          <EmptyState
-            icon="clipboard"
-            title="No visit requests yet"
-            text="You’ll see them here once families start booking. Keep your availability and skills up to date so the right requests reach you."
-          />
+          <VisitsEmpty visits={visits} />
         </PCard>
       ) : (
         <ul className="p-list pn-grid2">
-          {requests.map((r) => (
-            <li key={r.id}>
-              <RequestCard request={r} />
+          {open.map((o) => (
+            <li key={o.id}>
+              <AssignedCard order={o} />
             </li>
           ))}
         </ul>
@@ -37,150 +30,43 @@ export function NurseRequestsPage() {
   )
 }
 
-function RequestCard({ request: r }: { request: JobRequestSummary }) {
-  const [busy, setBusy] = useState<null | 'accept' | 'decline'>(null)
-  const act = async (kind: 'accept' | 'decline') => {
-    setBusy(kind)
-    if (kind === 'accept') {
-      await acceptRequest(r.id)
-      toast(`Accepted — ${r.patientName} added to your schedule.`)
-    } else {
-      await declineRequest(r.id)
-      toast(`Declined request from ${r.patientName}.`, 'info')
-    }
-  }
+/** Empty / loading / offline state shared by the visit lists. */
+export function VisitsEmpty({ visits, emptyTitle = 'No visits assigned yet', emptyText }: { visits: VisitsState; emptyTitle?: string; emptyText?: string }) {
+  if (visits.phase === 'offline')
+    return <EmptyState icon="clipboard" title="Visits aren’t connected" text="This build isn’t connected to ALLCURO bookings." />
+  if (visits.phase === 'loading' || visits.phase === 'idle') return <EmptyState icon="clock" title="Loading your visits…" />
+  if (visits.phase === 'error') return <EmptyState icon="clipboard" title="Couldn’t load your visits" text={visits.error ?? 'Check your connection and try again.'} />
   return (
-    <PCard className="pn-req">
-      <Link to={PR.nurseRequestDetail(r.id)} className="pn-req-main" aria-label={`Open request: ${r.serviceType}, ${r.patientName}`}>
-        <span className="p-row-grow pn-ellipsis-col">
-          <strong className="pn-title pn-ellipsis">{r.serviceType}</strong>
-          <span className="p-muted pn-small pn-ellipsis">
-            {r.patientName} · {r.locality}
-          </span>
-        </span>
-        <strong className="pn-pay">{r.pay}</strong>
-      </Link>
-      <div className="pn-timing">
-        <PIcon name="clock" size={14} />
-        <span className="pn-ellipsis">{r.timing}</span>
-      </div>
-      <div className="pn-btn-pair">
-        <button type="button" className="p-btn p-btn-outline pn-pill-btn" disabled={busy != null} onClick={() => act('decline')}>
-          {busy === 'decline' ? 'Declining…' : 'Decline'}
-        </button>
-        <button type="button" className="p-btn p-btn-primary pn-pill-btn pn-accent-btn" disabled={busy != null} onClick={() => act('accept')}>
-          {busy === 'accept' ? 'Accepting…' : 'Accept'}
-        </button>
-      </div>
-    </PCard>
+    <EmptyState
+      icon="clipboard"
+      title={emptyTitle}
+      text={emptyText !== undefined ? emptyText || undefined : 'When ALLCURO assigns you a home visit it appears here instantly. Keep your availability and skills up to date so the right visits reach you.'}
+    />
   )
 }
 
-export function NurseRequestDetailPage({ id }: { id: string }) {
-  const requests = requestsStore.use()
-  const d = requestDetail(id)
-  const pending = requests.some((r) => r.id === id)
-  const [busy, setBusy] = useState<null | 'accept' | 'decline'>(null)
-
-  if (!d || !pending) {
-    return (
-      <>
-        <PPageHead title="Request details" subtitle={`Ref. ${id}`} back={PR.nurseRequests} />
-        <PBody narrow>
-          <PCard>
-            <EmptyState
-              icon="clipboard"
-              title={d ? 'This request is no longer pending' : 'Could not load this request'}
-              text={d ? 'It was already accepted or declined. Accepted requests appear in your schedule.' : `No request found for id "${id}".`}
-              action={
-                <Link to={d ? PR.nurseSchedule : PR.nurseRequests} className="p-btn p-btn-primary p-btn-sm">
-                  {d ? 'Open schedule' : 'Back to requests'}
-                </Link>
-              }
-            />
-          </PCard>
-        </PBody>
-      </>
-    )
-  }
-
-  const act = async (kind: 'accept' | 'decline') => {
-    setBusy(kind)
-    if (kind === 'accept') {
-      await acceptRequest(id)
-      toast(`Accepted — ${d.patientName} added to your schedule.`)
-    } else {
-      await declineRequest(id)
-      toast(`Declined request from ${d.patientName}.`, 'info')
-    }
-    goBack(PR.nurseRequests)
-  }
-
-  const rows: { icon: PIconName; label: string; value: string }[] = [
-    { icon: 'pin', label: 'Address', value: d.address },
-    { icon: 'clock', label: 'Timing', value: d.timingDetail },
-    { icon: 'heart', label: 'Condition', value: d.condition },
-    { icon: 'users', label: 'Family contact', value: d.familyContactNote },
-  ]
-
+export function AssignedCard({ order: o }: { order: PartnerOrder }) {
   return (
-    <>
-      <PPageHead title="Request details" subtitle={`Ref. ${d.id}`} back={PR.nurseRequests} />
-      <PBody narrow>
-        <div className="pn-patient">
-          <span className="pn-avatar-lg" aria-hidden="true">
-            {d.patientInitials}
+    <Link to={PR.nurseVisit(o.id)} className="p-card pn-req pn-tap" aria-label={`Open visit ${o.code}: ${o.title}, ${patientLine(o)}`}>
+      <span className="pn-req-main">
+        <span className="p-row-grow pn-ellipsis-col">
+          <strong className="pn-title pn-ellipsis">{o.title}</strong>
+          <span className="p-muted pn-small pn-ellipsis">
+            {patientLine(o)}
+            {o.locality ? ` · ${o.locality}` : ''}
           </span>
-          <div>
-            <h2>{d.patientName}</h2>
-            <p className="p-muted">{d.serviceSummary}</p>
-          </div>
-        </div>
-
-        <PCard>
-          <dl className="pn-details">
-            {rows.map((r) => (
-              <div key={r.label}>
-                <PIcon name={r.icon} size={18} />
-                <dt>{r.label}</dt>
-                <dd>{r.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </PCard>
-
-        <section className="pn-stack">
-          <h3 className="pn-overline">Care requirements</h3>
-          <ul className="pn-tags">
-            {d.careRequirements.map((t) => (
-              <li key={t}>{t}</li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="pn-stack">
-          <h3 className="pn-overline">Pay breakdown</h3>
-          <PCard>
-            <div className="pn-payrow">
-              <span className="p-muted">Per shift</span>
-              <strong>{d.payPerShift}</strong>
-            </div>
-            <div className="pn-payrow">
-              <span className="p-muted">{d.payEstimateLabel}</span>
-              <strong>{d.payEstimateValue}</strong>
-            </div>
-          </PCard>
-        </section>
-
-        <div className="pn-sticky-actions">
-          <button type="button" className="p-btn p-btn-outline" disabled={busy != null} onClick={() => act('decline')}>
-            {busy === 'decline' ? 'Declining…' : 'Decline'}
-          </button>
-          <button type="button" className="p-btn p-btn-primary pn-accent-btn" disabled={busy != null} onClick={() => act('accept')}>
-            {busy === 'accept' ? 'Accepting…' : 'Accept request'}
-          </button>
-        </div>
-      </PBody>
-    </>
+        </span>
+        <span className={`pn-status ${statusTone(o.status)}`}>{STATUS_LABEL[o.status].toUpperCase()}</span>
+      </span>
+      <span className="pn-timing">
+        <PIcon name="clock" size={14} />
+        <span className="pn-ellipsis">
+          {o.is_instant ? 'Instant' : o.slot || 'Slot not set'} · {durationLabel(o.duration_minutes)}
+        </span>
+      </span>
+      <span className="pn-link">
+        {o.status === 'assigned' ? 'Open visit' : 'Continue visit'} <PIcon name="chevron" size={14} />
+      </span>
+    </Link>
   )
 }

@@ -3,29 +3,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../features/bookings/data/models/booking.dart';
-import '../../features/bookings/presentation/bookings_view_model.dart';
+import '../../features/bookings/data/models/order.dart';
+import '../../features/bookings/presentation/orders_providers.dart';
 import '../../features/location/presentation/location_sheet.dart';
 import '../../features/location/presentation/location_view_model.dart';
 import '../theme/app_theme.dart';
 import 'tappable.dart';
 
-/// The nurse visit currently under way, if any. The home screen shows it as a
-/// floating card above the bottom nav (and pads its list so the card never
-/// hides the last item).
-final activeNurseVisitProvider = Provider<Booking?>((ref) {
-  final bookings =
-      ref.watch(bookingsViewModelProvider).valueOrNull ?? const <Booking>[];
-  for (final b in bookings) {
-    if (b.type == BookingType.nurse &&
-        (b.status == 'In Progress' ||
-            b.status == 'Active' ||
-            b.status == 'Confirmed')) {
-      return b;
-    }
-  }
-  return null;
-});
+/// The home visit currently under way (paid, not yet completed), if any. The
+/// home screen shows it as a floating card above the bottom nav (and pads its
+/// list so the card never hides the last item).
+final activeNurseVisitProvider = Provider<Order?>((ref) => ref.watch(activeVisitProvider));
 
 /// Space to leave under scrolling content for the floating live-visit card.
 const double kLiveVisitCardInset = 84;
@@ -622,13 +610,15 @@ class _CompactHeaderDelegate extends SliverPersistentHeaderDelegate {
 }
 
 /// Minimal Quick-Commerce style Active Nurse Visit Popup pinned right above bottom navigation.
-class _MinimalActiveNurseVisitPopup extends StatelessWidget {
-  final Booking booking;
+class _MinimalActiveNurseVisitPopup extends ConsumerWidget {
+  final Order booking;
 
   const _MinimalActiveNurseVisitPopup({required this.booking});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final partner = booking.partnerId == null ? null : ref.watch(partnerInfoProvider(booking.partnerId!)).valueOrNull;
+    final otp = booking.showsOtp ? ref.watch(orderOtpProvider(booking.id)).valueOrNull : null;
     return Container(
       margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
       decoration: BoxDecoration(
@@ -651,7 +641,7 @@ class _MinimalActiveNurseVisitPopup extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadius.lg),
           onTap: () {
-            context.push('/nurse-tracker/${booking.id}');
+            context.push('/bookings/${booking.id}');
           },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -702,11 +692,9 @@ class _MinimalActiveNurseVisitPopup extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              booking.providerName.isNotEmpty &&
-                                      booking.providerName !=
-                                          kAssignedNurseLabel
-                                  ? booking.providerName
-                                  : 'ALLCURO nurse visit',
+                              partner?.name.isNotEmpty == true
+                                  ? partner!.name
+                                  : 'ALLCURO ${booking.professional} visit',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -738,11 +726,7 @@ class _MinimalActiveNurseVisitPopup extends StatelessWidget {
                           const SizedBox(width: 5),
                           Flexible(
                             child: Text(
-                              booking.providerName.isEmpty ||
-                                      booking.providerName ==
-                                          kAssignedNurseLabel
-                                  ? 'Booked · care desk assigning a nurse'
-                                  : 'Live Nurse Visit · ${booking.status}',
+                              OrderStatus.label(booking, partnerName: partner?.name),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -761,7 +745,7 @@ class _MinimalActiveNurseVisitPopup extends StatelessWidget {
                 const SizedBox(width: 6),
 
                 // OTP badge
-                if (booking.otp.isNotEmpty)
+                if (otp != null)
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 6,
@@ -773,7 +757,7 @@ class _MinimalActiveNurseVisitPopup extends StatelessWidget {
                       border: Border.all(color: AppColors.border),
                     ),
                     child: Text(
-                      'OTP: ${booking.otp}',
+                      'OTP: $otp',
                       style: const TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,

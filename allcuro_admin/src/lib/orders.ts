@@ -205,7 +205,7 @@ export const canCancel = (s: OrderStatus) => !isClosed(s);
 export const inr = (n: number | null | undefined) =>
   n == null
     ? '—'
-    : `${Number(n) < 0 ? '−' : ''}₹${Math.abs(Number(n)).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+    : `${Number(n) < 0 ? '−' : ''}₹${Math.abs(Number(n)).toLocaleString('en-IN', Number.isInteger(Number(n)) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export const fmtDateTime = (iso: string | null | undefined) =>
   iso

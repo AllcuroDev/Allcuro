@@ -109,7 +109,8 @@ const COLUMNS = 'id, tag, title, house_no, address_line, landmark, locality, cit
 function fromRow(r: AddressRow): UserAddress {
   const area = r.locality.trim()
   const city = r.city.trim()
-  const locality = !city || area.toLowerCase().endsWith(city.toLowerCase()) ? area || city : area ? `${area}, ${city}` : city
+  const place = !city || area.toLowerCase().endsWith(city.toLowerCase()) ? area || city : area ? `${area}, ${city}` : city
+  const locality = r.pincode && !place.includes(r.pincode) ? [place, r.pincode].filter(Boolean).join(' ') : place
   return {
     id: r.id,
     title: r.title || TITLES[r.tag] || 'Home',
@@ -131,7 +132,12 @@ function fromRow(r: AddressRow): UserAddress {
 
 /** "Indiranagar, Bengaluru 560038" → locality / city / pincode columns. */
 function toRow(a: UserAddress) {
-  const parts = a.locality.split(',').map((x) => x.trim()).filter(Boolean)
+  const pincode = a.locality.match(/\b\d{6}\b/)?.[0] ?? ''
+  // The PIN code gets its own column; the area / city text keeps the rest.
+  const parts = a.locality
+    .split(',')
+    .map((x) => x.replace(/\b\d{6}\b/, '').trim())
+    .filter(Boolean)
   return {
     tag: a.tag,
     title: a.title,
@@ -140,7 +146,7 @@ function toRow(a: UserAddress) {
     landmark: a.landmark ?? '',
     locality: parts.length > 1 ? parts.slice(0, -1).join(', ') : (parts[0] ?? ''),
     city: parts.length > 1 ? parts[parts.length - 1] : '',
-    pincode: a.locality.match(/\b\d{6}\b/)?.[0] ?? '',
+    pincode,
     lat: a.lat ?? null,
     lng: a.lng ?? null,
   }
@@ -178,13 +184,17 @@ async function syncAddresses(uid: string) {
   const before = store.get()
   const known = new Set(rows.map((r) => dedupeKey(fromRow(r))))
   const pending = before.saved.filter((a) => syncable(a) && !a.remote && !known.has(dedupeKey(a)))
+  const uploaded = new Set<string>()
   if (pending.length) {
     const makeDefault = !rows.some((r) => r.is_default) && pending.find((a) => a.id === before.currentId)
     const { data: added } = await db
       .from('customer_addresses')
       .insert(pending.map((a) => ({ ...toRow(a), user_id: uid, is_default: a === makeDefault })))
       .select(COLUMNS)
-    if (added) rows = [...(added as AddressRow[]), ...rows.map((r) => (makeDefault ? { ...r, is_default: false } : r))]
+    if (added) {
+      rows = [...(added as AddressRow[]), ...rows.map((r) => (makeDefault ? { ...r, is_default: false } : r))]
+      pending.forEach((a) => uploaded.add(a.id))
+    }
   }
 
   const remote = rows.map(fromRow)
@@ -192,7 +202,7 @@ async function syncAddresses(uid: string) {
   store.set((s) => {
     const gps = s.saved.find((a) => a.id === 'gps')
     // Local addresses the upload kept (e.g. it failed) stay, so nothing is lost.
-    const localLeft = s.saved.filter((a) => syncable(a) && !a.remote && !rows.some((r) => dedupeKey(fromRow(r)) === dedupeKey(a)))
+    const localLeft = s.saved.filter((a) => syncable(a) && !a.remote && !uploaded.has(a.id) && !known.has(dedupeKey(a)))
     const saved = [...(gps ? [gps] : []), ...remote, ...localLeft]
     const keep = (s.currentId === 'gps' && gpsPicked) || (!def && saved.some((a) => a.id === s.currentId))
     return { uid, saved, currentId: keep ? s.currentId : (def?.id ?? s.currentId) }

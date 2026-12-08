@@ -110,7 +110,14 @@ export function EquipmentCheckoutPage({ id }: { id: string }) {
   const [paying, setPaying] = useState(false)
   const p = PLANS.find((x) => x.id === plan)!
   // Monthly rate beats the daily one beyond a few weeks.
-  const rent = !item ? 0 : p.days >= 30 ? item.perMonth * Math.round(p.days / 30) : Math.min(item.perDay * p.days, item.perMonth)
+  // A monthly rate of 0 means "not set": daily rate only (same rule as the payments function).
+  const rent = !item
+    ? 0
+    : !(item.perMonth > 0)
+      ? item.perDay * p.days
+      : p.days >= 30
+        ? item.perMonth * Math.round(p.days / 30)
+        : Math.min(item.perDay * p.days, item.perMonth)
   const discounts = useCheckoutDiscount(rent, 'equipment')
   if (!item) return <NotFound />
 

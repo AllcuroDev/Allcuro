@@ -114,7 +114,7 @@ interface OfferingRow {
 
 interface EquipmentRow {
   id: string
-  slug: string
+  slug: string | null
   title: string
   category: string
   condition: string
@@ -238,11 +238,13 @@ function toCentre(p: PartnerRow): Centre {
     roomTypes: p.room_types,
     about: p.bio,
     phone: p.public_phone || site.phoneDisplay,
+    available: p.is_available !== false,
   }
 }
 
 const toEquipment = (r: EquipmentRow): Equipment => ({
-  id: r.slug,
+  // equipment.slug is nullable; the payments function accepts the uuid too.
+  id: r.slug || r.id,
   name: r.title,
   category: r.category,
   photo: r.photo_url ?? '',

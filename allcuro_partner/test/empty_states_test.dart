@@ -65,7 +65,6 @@ void main() {
 
     final centre = CentreService();
     expect(await centre.fetchPendingRequests(), isEmpty);
-    expect(await centre.fetchRooms(), isEmpty);
     expect(await centre.fetchAdmittedThisMonth(), 0);
   });
 

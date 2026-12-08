@@ -17,11 +17,16 @@ const _profile = Profile(
   email: '',
   verified: false,
   menuRows: [
+    // Same rows as the website's ProfilePage (AccountPages.tsx). Hints that
+    // depend on live data (active bookings, saved addresses, KYC, care desk
+    // number) are filled in by the profile screen.
+    ProfileMenuRow(iconKey: 'bookings', label: 'My bookings', hint: 'View history'),
     ProfileMenuRow(iconKey: 'location', label: 'Saved addresses', hint: 'Home, family and work'),
     ProfileMenuRow(iconKey: 'badge', label: 'ID verification', hint: 'Unlocks live-in bookings'),
-    ProfileMenuRow(iconKey: 'wallet', label: 'ALLCURO credits', hint: 'Offers and refunds'),
-    ProfileMenuRow(iconKey: 'gift', label: 'Refer a family', hint: 'Share ALLCURO'),
     ProfileMenuRow(iconKey: 'support', label: 'Help & SOS', hint: '24/7'),
     ProfileMenuRow(iconKey: 'faq', label: 'FAQs', hint: 'Common questions about home care'),
+    ProfileMenuRow(iconKey: 'privacy', label: 'Privacy Policy', hint: 'How we use and protect your data'),
+    ProfileMenuRow(iconKey: 'terms', label: 'Terms & Conditions', hint: 'Rules for using ALLCURO'),
+    ProfileMenuRow(iconKey: 'delete', label: 'Delete account', hint: 'Permanently delete your account'),
   ],
 );

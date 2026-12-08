@@ -13,10 +13,10 @@ class EquipmentManagementScreen extends ConsumerWidget {
 
   const EquipmentManagementScreen({super.key, required this.onBack});
 
-  void _showAddEquipmentDialog(BuildContext context) {
+  void _showAddEquipmentDialog(BuildContext context, {EquipmentItem? item}) {
     showDialog(
       context: context,
-      builder: (context) => const _AddEquipmentDialog(),
+      builder: (context) => _AddEquipmentDialog(item: item),
     );
   }
 
@@ -157,6 +157,17 @@ class EquipmentManagementScreen extends ConsumerWidget {
                         padding: const EdgeInsets.only(bottom: 12),
                         child: _EquipmentCard(
                           item: item,
+                          onEdit: () => _showAddEquipmentDialog(context, item: item),
+                          onToggleAvailable: () {
+                            ref.read(partnerOnboardingProvider.notifier).toggleEquipmentAvailable(item.id);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  item.isAvailable ? '${item.title} paused for rentals' : '${item.title} available for rent',
+                                ),
+                              ),
+                            );
+                          },
                           onDelete: () {
                             ref.read(partnerOnboardingProvider.notifier).removeEquipmentItem(item.id);
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -208,8 +219,15 @@ class EquipmentManagementScreen extends ConsumerWidget {
 class _EquipmentCard extends StatelessWidget {
   final EquipmentItem item;
   final VoidCallback onDelete;
+  final VoidCallback onEdit;
+  final VoidCallback onToggleAvailable;
 
-  const _EquipmentCard({required this.item, required this.onDelete});
+  const _EquipmentCard({
+    required this.item,
+    required this.onDelete,
+    required this.onEdit,
+    required this.onToggleAvailable,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -259,6 +277,12 @@ class _EquipmentCard extends StatelessWidget {
                 ),
               ),
               IconButton(
+                icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.mutedForeground),
+                tooltip: 'Edit',
+                onPressed: onEdit,
+                visualDensity: VisualDensity.compact,
+              ),
+              IconButton(
                 icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.mutedForeground),
                 onPressed: onDelete,
                 visualDensity: VisualDensity.compact,
@@ -287,6 +311,25 @@ class _EquipmentCard extends StatelessWidget {
                 Expanded(child: _RateCol(label: 'Stock', value: '${item.stockQuantity} pcs')),
               ],
             ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Switch(
+                value: item.isAvailable,
+                activeThumbColor: AppColors.primary,
+                onChanged: (_) => onToggleAvailable(),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                item.isAvailable ? 'Available for rent' : 'Paused',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: item.isAvailable ? AppColors.success : AppColors.mutedForeground,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -319,8 +362,11 @@ class _RateCol extends StatelessWidget {
   }
 }
 
+/// Add an equipment item — or, given [item], edit it (web: EquipmentDialog.tsx).
 class _AddEquipmentDialog extends ConsumerStatefulWidget {
-  const _AddEquipmentDialog();
+  final EquipmentItem? item;
+
+  const _AddEquipmentDialog({this.item});
 
   @override
   ConsumerState<_AddEquipmentDialog> createState() => _AddEquipmentDialogState();
@@ -337,6 +383,23 @@ class _AddEquipmentDialogState extends ConsumerState<_AddEquipmentDialog> {
   EquipmentCategory _selectedCategory = EquipmentCategory.respiratory;
   EquipmentCondition _selectedCondition = EquipmentCondition.brandNew;
 
+  static String _n(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.item;
+    if (e == null) return;
+    _titleCtrl.text = e.title;
+    _selectedCategory = e.category;
+    _selectedCondition = e.condition;
+    _dailyRateCtrl.text = _n(e.dailyRate);
+    _monthlyRateCtrl.text = _n(e.monthlyRate);
+    _depositCtrl.text = _n(e.depositAmount);
+    _stockCtrl.text = '${e.stockQuantity}';
+    _specsCtrl.text = e.specifications;
+  }
+
   @override
   void dispose() {
     _titleCtrl.dispose();
@@ -351,8 +414,9 @@ class _AddEquipmentDialogState extends ConsumerState<_AddEquipmentDialog> {
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
 
+    final existing = widget.item;
     final item = EquipmentItem(
-      id: 'eq-${DateTime.now().millisecondsSinceEpoch}',
+      id: existing?.id ?? 'eq-${DateTime.now().millisecondsSinceEpoch}',
       title: _titleCtrl.text.trim(),
       category: _selectedCategory,
       condition: _selectedCondition,
@@ -361,14 +425,20 @@ class _AddEquipmentDialogState extends ConsumerState<_AddEquipmentDialog> {
       depositAmount: double.tryParse(_depositCtrl.text.trim()) ?? 0,
       stockQuantity: int.tryParse(_stockCtrl.text.trim()) ?? 0,
       specifications: _specsCtrl.text.trim(),
+      isAvailable: existing?.isAvailable ?? true,
     );
 
-    ref.read(partnerOnboardingProvider.notifier).addEquipmentItem(item);
+    final notifier = ref.read(partnerOnboardingProvider.notifier);
+    if (existing != null) {
+      notifier.updateEquipmentItem(item);
+    } else {
+      notifier.addEquipmentItem(item);
+    }
     Navigator.of(context).pop();
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Added ${item.title} to equipment rentals'),
+        content: Text(existing != null ? 'Updated ${item.title}' : 'Added ${item.title} to equipment rentals'),
         backgroundColor: AppColors.success,
       ),
     );
@@ -394,9 +464,9 @@ class _AddEquipmentDialogState extends ConsumerState<_AddEquipmentDialog> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Add Medical Equipment',
-                        style: TextStyle(
+                      Text(
+                        widget.item == null ? 'Add Medical Equipment' : 'Edit Medical Equipment',
+                        style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
                           color: AppColors.ink,
@@ -636,7 +706,10 @@ class _AddEquipmentDialogState extends ConsumerState<_AddEquipmentDialog> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
                         elevation: 0,
                       ),
-                      child: const Text('Save & Add to Catalog', style: TextStyle(fontWeight: FontWeight.w800)),
+                      child: Text(
+                        widget.item == null ? 'Save & Add to Catalog' : 'Save Changes',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
                     ),
                   ),
                 ],

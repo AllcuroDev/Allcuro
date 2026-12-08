@@ -196,6 +196,10 @@ begin
   else
     if tg_op = 'INSERT' then
       new.user_id := auth.uid();
+      -- The database picks the id: a centre admission names its centre by id
+      -- (orders.item->>'partnerId'), so a reused id must never be claimable.
+      new.id := gen_random_uuid();
+      new.slug := null;
       if new.status not in ('incomplete', 'onboarding', 'under_review') then
         new.status := 'incomplete';
       end if;
@@ -209,6 +213,8 @@ begin
       new.site_visit_at := null;
       new.reviewed_by := null;
       new.reviewed_at := null;
+      new.slug := trim(both '-' from regexp_replace(lower(coalesce(nullif(new.display_name, ''), new.kind)), '[^a-z0-9]+', '-', 'g'))
+                  || '-' || substr(replace(new.id::text, '-', ''), 1, 4);
     else
       new.user_id := old.user_id;
       new.role := old.role;
@@ -222,6 +228,16 @@ begin
       new.site_visit_at := old.site_visit_at;
       new.reviewed_by := old.reviewed_by;
       new.reviewed_at := old.reviewed_at;
+      -- What customers browse by (and what admin_assign_partner matches) is
+      -- fixed once the profile is submitted; only an admin changes it then.
+      -- So are the credentials the admin verified (registration, council,
+      -- identity). A rejected profile stays editable for resubmission.
+      if old.status in ('under_review', 'site_visit_scheduled', 'approved', 'suspended') then
+        new.kind := old.kind;
+        new.registration_number := old.registration_number;
+        new.council := old.council;
+        new.identity := old.identity;
+      end if;
       -- Partners may only move forward through sign-up, or resubmit after a
       -- rejection. Approval, site visits and suspension are the admin's.
       if new.status is distinct from old.status then
@@ -380,7 +396,9 @@ create or replace function public.partner_offerings_guard()
 returns trigger as $$
 begin
   new.updated_at := timezone('utc'::text, now());
-  if not public.is_admin() then
+  -- Admins, database jobs and the SQL editor / service role (no user JWT) price.
+  if not public.is_admin() and auth.uid() is not null
+     and coalesce(current_setting('allcuro.system', true), '') <> 'on' then
     if tg_op = 'INSERT' then
       new.price := null;
       new.discount_percent := null;
@@ -607,15 +625,6 @@ create policy "Admins manage faqs"
 grant select on public.faqs to anon, authenticated;
 grant insert, update, delete on public.faqs to authenticated;
 
-insert into public.faqs (question, answer, sort_order)
-select * from (values
-  ('Can I book a nurse for just 30 minutes?', 'Yes. For procedures like injections, wound dressing or catheter care, you can book a 30 or 45-minute visit without paying for a full shift.', 1),
-  ('How quickly can someone reach my home?', 'Our verified clinicians are spread across the city. For urgent needs, an available clinician can usually reach your door within 45 to 60 minutes.', 2),
-  ('Are caregivers different from registered nurses?', 'Yes. Registered nurses hold B.Sc or GNM qualifications and handle clinical care such as injections and post-operative care. Caregivers help with daily living — bathing, feeding, moving around and companionship.', 3),
-  ('Are the prices final?', 'The price shown is the starting visit charge. Medicines, dressing materials and lab charges are extra where mentioned, and you see the full breakdown before you pay.', 4),
-  ('Can I reschedule or ask for a different person?', 'Yes. You can reschedule or request a replacement through our 24/7 care desk with no penalty.', 5)
-) as v(question, answer, sort_order)
-where not exists (select 1 from public.faqs);
 
 create table if not exists public.site_settings (
     key text primary key,                  -- 'contact', 'home'

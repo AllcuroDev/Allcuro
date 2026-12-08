@@ -13,7 +13,9 @@ import '../../auth/presentation/quick_login_sheet.dart';
 import '../../equipment/data/models/equipment.dart';
 import '../../equipment/presentation/equipment_view_model.dart';
 import '../../location/presentation/location_view_model.dart';
+import '../data/coupons_service.dart';
 import 'checkout_runner.dart';
+import 'coupon_box.dart';
 
 /// Rental plans the payments function accepts (`plan`: week | month | quarter).
 const _plans = [
@@ -35,6 +37,8 @@ const _gstRate = 0.18;
 /// Rent for [days] as the payments function prices it: the monthly rate beats
 /// the daily one beyond a few weeks.
 int equipmentRent(Equipment e, int days) {
+  // A monthly rate of 0 means "not set": daily rate only.
+  if (e.perMonth <= 0) return e.perDay * days;
   if (days >= 30) return e.perMonth * (days / 30).round();
   final daily = e.perDay * days;
   return e.perMonth > 0 && e.perMonth < daily ? e.perMonth : daily;
@@ -56,7 +60,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   int _slotIdx = 0;
   bool _paying = false;
   final _addressController = TextEditingController();
-  final _couponController = TextEditingController();
+  AppliedDiscount? _discount;
 
   @override
   void initState() {
@@ -70,7 +74,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   @override
   void dispose() {
     _addressController.dispose();
-    _couponController.dispose();
     super.dispose();
   }
 
@@ -93,7 +96,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       return;
     }
     final current = ref.read(locationViewModelProvider).currentAddress;
-    final coupon = _couponController.text.trim();
+    final coupon = _discount?.code;
     setState(() => _paying = true);
     final paid = await runCheckout(context, ref, {
       'type': 'equipment',
@@ -104,7 +107,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       'address': address,
       'locality': address == current.fullAddress ? current.locality : '',
       'city': auth.userProfile['city'] ?? '',
-      if (coupon.isNotEmpty) 'couponCode': coupon,
+      if (coupon != null && coupon.isNotEmpty) 'couponCode': coupon,
     });
     if (!mounted) return;
     setState(() => _paying = false);
@@ -159,8 +162,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final equipment = e;
     final plan = _plans[_planIdx];
     final rent = equipmentRent(equipment, plan.days);
-    final gst = ((rent + _setupFee) * _gstRate).round();
-    final total = rent + _setupFee + gst + equipment.deposit;
+    final discount = (_discount?.amount ?? 0).round();
+    final gst = ((rent - discount + _setupFee) * _gstRate).round();
+    final total = rent - discount + _setupFee + gst + equipment.deposit;
 
     return AppShell(
       currentPath: '/checkout',
@@ -228,8 +232,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      CouponBox(base: rent, scope: 'equipment', onChanged: (d) => setState(() => _discount = d)),
+                      const SizedBox(height: 14),
                       _Row(label: '${equipment.name} · ${plan.label} rent', value: inr(rent)),
                       const SizedBox(height: 8),
+                      if (discount > 0) ...[
+                        _Row(label: 'Coupon discount', value: '−${inr(discount)}'),
+                        const SizedBox(height: 8),
+                      ],
                       _Row(label: 'Delivery, setup & sanitisation', value: inr(_setupFee)),
                       const SizedBox(height: 8),
                       _Row(label: 'GST (18%)', value: inr(gst)),
@@ -237,8 +247,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                       _Row(label: 'Refundable security deposit', value: inr(equipment.deposit)),
                       const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider(height: 1, color: AppColors.border)),
                       _Row(label: 'Total', value: inr(total), bold: true),
-                      const SizedBox(height: 14),
-                      CouponField(controller: _couponController),
                       const SizedBox(height: 12),
                       const SecurePaymentNote(),
                     ],

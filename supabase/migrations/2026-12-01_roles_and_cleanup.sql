@@ -2,8 +2,10 @@
 -- MIGRATION 2026-12-01 — account roles + remove the first-draft tables
 --
 -- For a project that already ran the original schema.sql. Run this ONCE in the
--- SQL editor, then re-run (they are re-runnable, in this order):
---   marketplace.sql → coupons.sql → orders.sql
+-- SQL editor, then run every file (they are re-runnable, in this order):
+--   schema.sql → services.sql → marketplace.sql → coupons.sql → orders.sql →
+--   features.sql → centre_admissions.sql → account_deletion.sql
+-- (Running it again is harmless.)
 --
 -- 1. profiles.role: the `user_role` enum ('customer','nurse','centre','admin')
 --    becomes text with a check that also allows 'doctor' and 'physiotherapist'.

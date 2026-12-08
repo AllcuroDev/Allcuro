@@ -62,7 +62,7 @@ export const PartnerPayouts: React.FC<{ onOpenOrder: (id: string) => void }> = (
     setError(err ? `${err} — run supabase/features.sql if the earnings tables don’t exist yet.` : null);
     const es = (e.data as EarningRecord[]) ?? [];
     const ps = (p.data as PayoutRecord[]) ?? [];
-    const ids = [...new Set([...es.map((x) => x.partner_id), ...ps.map((x) => x.partner_id)])];
+    const ids = [...new Set([...es.map((x) => x.partner_id), ...ps.map((x) => x.partner_id)])].filter((x): x is string => !!x);
     if (ids.length) {
       const { data } = await supabase
         .from('partners')
@@ -105,7 +105,7 @@ export const PartnerPayouts: React.FC<{ onOpenOrder: (id: string) => void }> = (
     const byPartner: Record<string, Totals> = {};
     const totals = zero();
     for (const e of earnings ?? []) {
-      const t = (byPartner[e.partner_id] ??= zero());
+      const t = (byPartner[e.partner_id ?? ''] ??= zero());
       const amt = Number(e.amount);
       for (const x of [t, totals]) {
         x.commission += Number(e.commission);
@@ -120,7 +120,7 @@ export const PartnerPayouts: React.FC<{ onOpenOrder: (id: string) => void }> = (
   }, [earnings]);
 
   const partnerRows = Object.entries(byPartner).sort((a, b) => b[1].pending - a[1].pending || b[1].processing - a[1].processing);
-  const name = (id: string) => partners[id]?.display_name || 'Partner';
+  const name = (id: string | null) => (id ? partners[id]?.display_name || 'Partner' : 'Deleted partner');
 
   const q = eQuery.trim().toLowerCase();
   const visibleEarnings = (earnings ?? []).filter(
@@ -234,7 +234,7 @@ export const PartnerPayouts: React.FC<{ onOpenOrder: (id: string) => void }> = (
                       return (
                         <tr key={id}>
                           <td>
-                            <div className="partner-name-bold">{name(id)}</div>
+                            <div className="partner-name-bold">{name(id || null)}</div>
                             <div className="date-sub">{[p ? KIND_LABEL[p.kind] : null, p?.city].filter(Boolean).join(' · ')}</div>
                           </td>
                           <td>{p?.commission_percent != null ? `${p.commission_percent}% (own)` : `${commission || '—'}% (default)`}</td>
@@ -246,7 +246,7 @@ export const PartnerPayouts: React.FC<{ onOpenOrder: (id: string) => void }> = (
                           <td>{inr(t.paid)}</td>
                           <td>{bank ? <span className="order-badge tone-green">On file</span> : <span className="order-badge tone-red">Missing</span>}</td>
                           <td>
-                            <button className="btn-sm-primary" disabled={t.pendingN === 0} onClick={() => setCreating(id)}>
+                            <button className="btn-sm-primary" disabled={t.pendingN === 0 || !id} onClick={() => setCreating(id)}>
                               <Send size={13} /> Create payout
                             </button>
                           </td>

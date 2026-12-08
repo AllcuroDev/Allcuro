@@ -10,7 +10,7 @@ import { toast } from './toast'
 // discount) itself and records the use once the order is paid.
 
 /** What the booking is for; a coupon can be limited to some of these. */
-export type CouponScope = 'nurse' | 'centre' | 'equipment' | 'medicine'
+export type CouponScope = 'nurse' | 'doctor' | 'physiotherapist' | 'centre' | 'equipment' | 'medicine'
 
 export interface AppliedDiscount {
   couponId: string

@@ -30,6 +30,11 @@ abstract class Centre with _$Centre {
     @Default('') String about,
     @Default(<String>[]) List<String> roomTypes,
     @Default(<String>[]) List<String> photos,
+
+    /// `partners.is_available` — the centre's "Accepting new placements"
+    /// switch. False: families can't book online (the payments function
+    /// refuses too).
+    @Default(true) bool isAvailable,
   }) = _Centre;
 
   factory Centre.fromJson(Map<String, dynamic> json) => _$CentreFromJson(json);

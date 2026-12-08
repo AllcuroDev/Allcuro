@@ -18,7 +18,8 @@ mixin _$ShiftOption {
 
  String get label; int get price; bool get available;/// 'per visit', 'per shift', 'per day'… (partner_offerings.unit).
  String get unit;/// Price before the admin's discount; 0 when there is none.
- int get mrp; String? get serviceId;
+ int get mrp; String? get serviceId;/// partner_offerings_public.id — what checkout sends as `offeringId`.
+ String get offeringId;
 /// Create a copy of ShiftOption
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -31,16 +32,16 @@ $ShiftOptionCopyWith<ShiftOption> get copyWith => _$ShiftOptionCopyWithImpl<Shif
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ShiftOption&&(identical(other.label, label) || other.label == label)&&(identical(other.price, price) || other.price == price)&&(identical(other.available, available) || other.available == available)&&(identical(other.unit, unit) || other.unit == unit)&&(identical(other.mrp, mrp) || other.mrp == mrp)&&(identical(other.serviceId, serviceId) || other.serviceId == serviceId));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ShiftOption&&(identical(other.label, label) || other.label == label)&&(identical(other.price, price) || other.price == price)&&(identical(other.available, available) || other.available == available)&&(identical(other.unit, unit) || other.unit == unit)&&(identical(other.mrp, mrp) || other.mrp == mrp)&&(identical(other.serviceId, serviceId) || other.serviceId == serviceId)&&(identical(other.offeringId, offeringId) || other.offeringId == offeringId));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,label,price,available,unit,mrp,serviceId);
+int get hashCode => Object.hash(runtimeType,label,price,available,unit,mrp,serviceId,offeringId);
 
 @override
 String toString() {
-  return 'ShiftOption(label: $label, price: $price, available: $available, unit: $unit, mrp: $mrp, serviceId: $serviceId)';
+  return 'ShiftOption(label: $label, price: $price, available: $available, unit: $unit, mrp: $mrp, serviceId: $serviceId, offeringId: $offeringId)';
 }
 
 
@@ -51,7 +52,7 @@ abstract mixin class $ShiftOptionCopyWith<$Res>  {
   factory $ShiftOptionCopyWith(ShiftOption value, $Res Function(ShiftOption) _then) = _$ShiftOptionCopyWithImpl;
 @useResult
 $Res call({
- String label, int price, bool available, String unit, int mrp, String? serviceId
+ String label, int price, bool available, String unit, int mrp, String? serviceId, String offeringId
 });
 
 
@@ -68,7 +69,7 @@ class _$ShiftOptionCopyWithImpl<$Res>
 
 /// Create a copy of ShiftOption
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? label = null,Object? price = null,Object? available = null,Object? unit = null,Object? mrp = null,Object? serviceId = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? label = null,Object? price = null,Object? available = null,Object? unit = null,Object? mrp = null,Object? serviceId = freezed,Object? offeringId = null,}) {
   return _then(ShiftOption(
 label: null == label ? _self.label : label // ignore: cast_nullable_to_non_nullable
 as String,price: null == price ? _self.price : price // ignore: cast_nullable_to_non_nullable
@@ -76,7 +77,8 @@ as int,available: null == available ? _self.available : available // ignore: cas
 as bool,unit: null == unit ? _self.unit : unit // ignore: cast_nullable_to_non_nullable
 as String,mrp: null == mrp ? _self.mrp : mrp // ignore: cast_nullable_to_non_nullable
 as int,serviceId: freezed == serviceId ? _self.serviceId : serviceId // ignore: cast_nullable_to_non_nullable
-as String?,
+as String?,offeringId: null == offeringId ? _self.offeringId : offeringId // ignore: cast_nullable_to_non_nullable
+as String,
   ));
 }
 
@@ -161,10 +163,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String label,  int price,  bool available,  String unit,  int mrp,  String? serviceId)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String label,  int price,  bool available,  String unit,  int mrp,  String? serviceId,  String offeringId)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _ShiftOption() when $default != null:
-return $default(_that.label,_that.price,_that.available,_that.unit,_that.mrp,_that.serviceId);case _:
+return $default(_that.label,_that.price,_that.available,_that.unit,_that.mrp,_that.serviceId,_that.offeringId);case _:
   return orElse();
 
 }
@@ -182,10 +184,10 @@ return $default(_that.label,_that.price,_that.available,_that.unit,_that.mrp,_th
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String label,  int price,  bool available,  String unit,  int mrp,  String? serviceId)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String label,  int price,  bool available,  String unit,  int mrp,  String? serviceId,  String offeringId)  $default,) {final _that = this;
 switch (_that) {
 case _ShiftOption():
-return $default(_that.label,_that.price,_that.available,_that.unit,_that.mrp,_that.serviceId);case _:
+return $default(_that.label,_that.price,_that.available,_that.unit,_that.mrp,_that.serviceId,_that.offeringId);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -202,10 +204,10 @@ return $default(_that.label,_that.price,_that.available,_that.unit,_that.mrp,_th
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String label,  int price,  bool available,  String unit,  int mrp,  String? serviceId)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String label,  int price,  bool available,  String unit,  int mrp,  String? serviceId,  String offeringId)?  $default,) {final _that = this;
 switch (_that) {
 case _ShiftOption() when $default != null:
-return $default(_that.label,_that.price,_that.available,_that.unit,_that.mrp,_that.serviceId);case _:
+return $default(_that.label,_that.price,_that.available,_that.unit,_that.mrp,_that.serviceId,_that.offeringId);case _:
   return null;
 
 }
@@ -217,7 +219,7 @@ return $default(_that.label,_that.price,_that.available,_that.unit,_that.mrp,_th
 @JsonSerializable()
 
 class _ShiftOption implements ShiftOption {
-  const _ShiftOption({required this.label, required this.price, required this.available, this.unit = '', this.mrp = 0, this.serviceId});
+  const _ShiftOption({required this.label, required this.price, required this.available, this.unit = '', this.mrp = 0, this.serviceId, this.offeringId = ''});
   factory _ShiftOption.fromJson(Map<String, dynamic> json) => _$ShiftOptionFromJson(json);
 
 @override final  String label;
@@ -228,6 +230,8 @@ class _ShiftOption implements ShiftOption {
 /// Price before the admin's discount; 0 when there is none.
 @override@JsonKey() final  int mrp;
 @override final  String? serviceId;
+/// partner_offerings_public.id — what checkout sends as `offeringId`.
+@override@JsonKey() final  String offeringId;
 
 /// Create a copy of ShiftOption
 /// with the given fields replaced by the non-null parameter values.
@@ -242,16 +246,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ShiftOption&&(identical(other.label, label) || other.label == label)&&(identical(other.price, price) || other.price == price)&&(identical(other.available, available) || other.available == available)&&(identical(other.unit, unit) || other.unit == unit)&&(identical(other.mrp, mrp) || other.mrp == mrp)&&(identical(other.serviceId, serviceId) || other.serviceId == serviceId));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ShiftOption&&(identical(other.label, label) || other.label == label)&&(identical(other.price, price) || other.price == price)&&(identical(other.available, available) || other.available == available)&&(identical(other.unit, unit) || other.unit == unit)&&(identical(other.mrp, mrp) || other.mrp == mrp)&&(identical(other.serviceId, serviceId) || other.serviceId == serviceId)&&(identical(other.offeringId, offeringId) || other.offeringId == offeringId));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,label,price,available,unit,mrp,serviceId);
+int get hashCode => Object.hash(runtimeType,label,price,available,unit,mrp,serviceId,offeringId);
 
 @override
 String toString() {
-  return 'ShiftOption(label: $label, price: $price, available: $available, unit: $unit, mrp: $mrp, serviceId: $serviceId)';
+  return 'ShiftOption(label: $label, price: $price, available: $available, unit: $unit, mrp: $mrp, serviceId: $serviceId, offeringId: $offeringId)';
 }
 
 
@@ -262,7 +266,7 @@ abstract mixin class _$ShiftOptionCopyWith<$Res> implements $ShiftOptionCopyWith
   factory _$ShiftOptionCopyWith(_ShiftOption value, $Res Function(_ShiftOption) _then) = __$ShiftOptionCopyWithImpl;
 @override @useResult
 $Res call({
- String label, int price, bool available, String unit, int mrp, String? serviceId
+ String label, int price, bool available, String unit, int mrp, String? serviceId, String offeringId
 });
 
 
@@ -279,7 +283,7 @@ class __$ShiftOptionCopyWithImpl<$Res>
 
 /// Create a copy of ShiftOption
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? label = null,Object? price = null,Object? available = null,Object? unit = null,Object? mrp = null,Object? serviceId = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? label = null,Object? price = null,Object? available = null,Object? unit = null,Object? mrp = null,Object? serviceId = freezed,Object? offeringId = null,}) {
   return _then(_ShiftOption(
 label: null == label ? _self.label : label // ignore: cast_nullable_to_non_nullable
 as String,price: null == price ? _self.price : price // ignore: cast_nullable_to_non_nullable
@@ -287,7 +291,8 @@ as int,available: null == available ? _self.available : available // ignore: cas
 as bool,unit: null == unit ? _self.unit : unit // ignore: cast_nullable_to_non_nullable
 as String,mrp: null == mrp ? _self.mrp : mrp // ignore: cast_nullable_to_non_nullable
 as int,serviceId: freezed == serviceId ? _self.serviceId : serviceId // ignore: cast_nullable_to_non_nullable
-as String?,
+as String?,offeringId: null == offeringId ? _self.offeringId : offeringId // ignore: cast_nullable_to_non_nullable
+as String,
   ));
 }
 

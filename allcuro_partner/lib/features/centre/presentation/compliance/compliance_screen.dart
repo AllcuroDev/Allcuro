@@ -2,79 +2,51 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/ui/pick_photo.dart';
 import '../../../../core/ui/screen_header.dart';
 import '../../../../core/ui/surface.dart';
 import '../../../../core/ui/tappable.dart';
 import '../../../auth/presentation/onboarding_view_model.dart';
 
-class ComplianceScreen extends ConsumerWidget {
+/// Statutory clearances needed before ALLCURO's site visit. Each upload goes
+/// to the private `kyc-documents` bucket and is recorded in
+/// `partners.details.documents` for the admin (same as the web portal).
+class ComplianceScreen extends ConsumerStatefulWidget {
   final VoidCallback onBack;
 
   const ComplianceScreen({super.key, required this.onBack});
 
-  void _simulateUpload(BuildContext context, WidgetRef ref, ComplianceDocItem doc) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Upload ${doc.title.split('(').first.trim()}',
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.ink),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                  onPressed: () => Navigator.pop(ctx),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Upload PDF, JPG or PNG certificate (Max 15MB). Verified by ALLCURO compliance operations.',
-              style: TextStyle(fontSize: 12.5, color: AppColors.mutedForeground),
-            ),
-            const SizedBox(height: 20),
-            ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: const BoxDecoration(color: AppColors.primarySoft, shape: BoxShape.circle),
-                child: const Icon(Icons.upload_file_rounded, color: AppColors.primary),
-              ),
-              title: const Text('Choose Document from Device', style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: const Text('Select file from local storage', style: TextStyle(fontSize: 12)),
-              onTap: () {
-                ref.read(partnerOnboardingProvider.notifier).markDocUploaded(
-                      docId: doc.id,
-                      isCentre: true,
-                      fileName: '${doc.docType}.pdf',
-                    );
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Uploaded new file for ${doc.title}'),
-                    backgroundColor: AppColors.success,
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
+  @override
+  ConsumerState<ComplianceScreen> createState() => _ComplianceScreenState();
+}
+
+class _ComplianceScreenState extends ConsumerState<ComplianceScreen> {
+  String? _uploadingId;
+
+  Future<void> _upload(ComplianceDocItem doc) async {
+    final file = await pickPhoto(context, title: 'Upload ${doc.title.split('(').first.trim()}');
+    if (file == null || !mounted) return;
+    setState(() => _uploadingId = doc.id);
+    try {
+      await ref.read(partnerOnboardingProvider.notifier).uploadCentreDoc(doc, file);
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Uploaded ${doc.title}'), backgroundColor: AppColors.success));
+      }
+    } on Object catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$e'), backgroundColor: AppColors.destructive));
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingId = null);
+    }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final state = ref.watch(partnerOnboardingProvider);
     final docs = state.centreComplianceDocs;
     final uploadedCount = docs.where((d) => d.isUploaded).length;
@@ -88,7 +60,7 @@ class ComplianceScreen extends ConsumerWidget {
             ScreenHeader(
               title: 'Regulatory & KYC Compliance',
               subtitle: 'Mandatory statutory clearances to activate facility beds',
-              onBack: onBack,
+              onBack: widget.onBack,
             ),
             Expanded(
               child: ListView(
@@ -136,10 +108,7 @@ class ComplianceScreen extends ConsumerWidget {
                               width: 40,
                               height: 40,
                               alignment: Alignment.center,
-                              decoration: const BoxDecoration(
-                                color: AppColors.primarySoft,
-                                shape: BoxShape.circle,
-                              ),
+                              decoration: const BoxDecoration(color: AppColors.primarySoft, shape: BoxShape.circle),
                               child: const Icon(Icons.description_outlined, size: 20, color: AppColors.primary),
                             ),
                             const SizedBox(width: 12),
@@ -156,22 +125,38 @@ class ComplianceScreen extends ConsumerWidget {
                                     doc.isUploaded ? '${doc.fileName} · ${doc.expiry}' : 'Not uploaded yet',
                                     style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground),
                                   ),
+                                  if (doc.isUploaded && !doc.isVerified)
+                                    const Text(
+                                      'Awaiting ALLCURO verification',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.warning,
+                                      ),
+                                    ),
                                   const SizedBox(height: 6),
-                                  Tappable(
-                                    onTap: () => _simulateUpload(context, ref, doc),
-                                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(vertical: 2),
-                                      child: Text(
-                                        doc.isUploaded ? 'Re-upload / Update' : 'Upload Document',
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w800,
-                                          color: AppColors.primary,
+                                  if (_uploadingId == doc.id)
+                                    const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  else
+                                    Tappable(
+                                      onTap: _uploadingId == null ? () => _upload(doc) : () {},
+                                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 2),
+                                        child: Text(
+                                          doc.isUploaded ? 'Re-upload / Update' : 'Upload Document',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.primary,
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
                                 ],
                               ),
                             ),

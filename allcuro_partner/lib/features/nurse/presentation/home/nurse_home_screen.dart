@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/provider_role.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/ui/admin_note_card.dart';
 import '../../../../core/ui/app_shell.dart';
 import '../../../../core/ui/surface.dart';
 import '../../../../core/ui/tappable.dart';
@@ -33,6 +34,7 @@ class NurseHomeScreen extends ConsumerWidget {
   final VoidCallback onOpenReferral;
   final VoidCallback onOpenSupport;
   final VoidCallback onOpenBankAccount;
+  final VoidCallback onOpenPublicProfile;
 
   const NurseHomeScreen({
     super.key,
@@ -49,6 +51,7 @@ class NurseHomeScreen extends ConsumerWidget {
     required this.onOpenReferral,
     required this.onOpenSupport,
     required this.onOpenBankAccount,
+    required this.onOpenPublicProfile,
   });
 
   @override
@@ -69,6 +72,7 @@ class NurseHomeScreen extends ConsumerWidget {
       child: summary.when(
         data: (data) => _NurseHomeContent(
           status: status,
+          adminNote: session?.adminNote ?? '',
           name: name,
           identity: identity,
           onboardingState: onboardingState,
@@ -84,6 +88,7 @@ class NurseHomeScreen extends ConsumerWidget {
           onOpenReferral: onOpenReferral,
           onOpenSupport: onOpenSupport,
           onOpenBankAccount: onOpenBankAccount,
+          onOpenPublicProfile: onOpenPublicProfile,
         ),
         skipLoadingOnReload: true,
         loading: () => const Center(child: CircularProgressIndicator(color: AppColors.primary)),
@@ -95,6 +100,7 @@ class NurseHomeScreen extends ConsumerWidget {
 
 class _NurseHomeContent extends ConsumerWidget {
   final NurseVerificationStatus status;
+  final String adminNote;
   final String name;
   final VerifiedIdentity? identity;
   final PartnerOnboardingState onboardingState;
@@ -110,9 +116,11 @@ class _NurseHomeContent extends ConsumerWidget {
   final VoidCallback onOpenReferral;
   final VoidCallback onOpenSupport;
   final VoidCallback onOpenBankAccount;
+  final VoidCallback onOpenPublicProfile;
 
   const _NurseHomeContent({
     required this.status,
+    required this.adminNote,
     required this.name,
     required this.identity,
     required this.onboardingState,
@@ -128,6 +136,7 @@ class _NurseHomeContent extends ConsumerWidget {
     required this.onOpenReferral,
     required this.onOpenSupport,
     required this.onOpenBankAccount,
+    required this.onOpenPublicProfile,
   });
 
   /// SOS from the dashboard: tied to the visit in progress, if any.
@@ -169,6 +178,8 @@ class _NurseHomeContent extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isVerified = status == NurseVerificationStatus.verified;
     final isUnderReview = status == NurseVerificationStatus.underReview;
+    final isRejected = status == NurseVerificationStatus.rejected;
+    final isSuspended = status == NurseVerificationStatus.suspended;
     final activeVisit = summary.currentVisit;
     // Full-time partners are rostered by ALLCURO: no duty switch or date picker.
     final fullTime =
@@ -259,11 +270,23 @@ class _NurseHomeContent extends ConsumerWidget {
         // STAGE 1: ONBOARDING & ACTIVATION HUB (INCOMPLETE ONLY)
         // (Excluded from daily view when verified)
         // ========================================================
+        if (isRejected || isSuspended)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            child: AdminNoteCard(
+              suspended: isSuspended,
+              note: adminNote,
+              action: PublicProfileButton(onTap: onOpenPublicProfile),
+            ),
+          ),
         if (!isVerified && !isUnderReview) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
             child: _NurseSetupHub(
               onboarding: onboardingState,
+              // Partners may resubmit after a rejection; a suspension is ALLCURO's to lift.
+              resubmit: isRejected,
+              canSubmitStatus: !isSuspended,
               identity: identity,
               onOpenDocuments: onOpenDocuments,
               onOpenBankAccount: onOpenBankAccount,
@@ -301,6 +324,7 @@ class _NurseHomeContent extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
             child: _NurseUnderReviewCard(
               onboarding: onboardingState,
+              onOpenPublicProfile: onOpenPublicProfile,
               onAdvanceToVerified: () {
                 ref.read(authViewModelProvider.notifier).setPractitionerVerificationStatus(
                       NurseVerificationStatus.verified,
@@ -756,9 +780,13 @@ class _NurseSetupHub extends StatelessWidget {
   final VoidCallback onOpenBankAccount;
   final VoidCallback onOpenAvailability;
   final VoidCallback onSubmitForReview;
+  final bool resubmit;
+  final bool canSubmitStatus;
 
   const _NurseSetupHub({
     required this.onboarding,
+    this.resubmit = false,
+    this.canSubmitStatus = true,
     required this.identity,
     required this.onOpenDocuments,
     required this.onOpenBankAccount,
@@ -773,7 +801,7 @@ class _NurseSetupHub extends StatelessWidget {
   Widget build(BuildContext context) {
     final completedCount = onboarding.nurseCompletedStepsCount;
     final percentage = (onboarding.nurseCompletionPercentage * 100).toInt();
-    final canSubmit = onboarding.canSubmitNurseForReview;
+    final canSubmit = canSubmitStatus && onboarding.canSubmitNurseForReview;
 
     return Surface(
       padding: const EdgeInsets.all(16),
@@ -903,9 +931,9 @@ class _NurseSetupHub extends StatelessWidget {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
                 elevation: 0,
               ),
-              child: const Text(
-                'Submit Profile for Admin Verification',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+              child: Text(
+                resubmit ? 'Resubmit Profile for Admin Verification' : 'Submit Profile for Admin Verification',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
               ),
             ),
           ),
@@ -918,8 +946,13 @@ class _NurseSetupHub extends StatelessWidget {
 class _NurseUnderReviewCard extends StatelessWidget {
   final PartnerOnboardingState onboarding;
   final VoidCallback onAdvanceToVerified;
+  final VoidCallback onOpenPublicProfile;
 
-  const _NurseUnderReviewCard({required this.onboarding, required this.onAdvanceToVerified});
+  const _NurseUnderReviewCard({
+    required this.onboarding,
+    required this.onAdvanceToVerified,
+    required this.onOpenPublicProfile,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -972,6 +1005,8 @@ class _NurseUnderReviewCard extends StatelessWidget {
             time: onboarding.nursePoliceDone ? 'Consent given · awaiting check' : 'Consent not given yet',
           ),
           const _AuditStepRow(title: 'Approval & visit matching', isDone: false, time: 'Awaiting ALLCURO review'),
+          const SizedBox(height: 6),
+          PublicProfileButton(onTap: onOpenPublicProfile),
           if (AuthService.isDemo) ...[
           const SizedBox(height: 14),
           Container(
@@ -1151,3 +1186,4 @@ class _NurseCheckTile extends StatelessWidget {
     );
   }
 }
+

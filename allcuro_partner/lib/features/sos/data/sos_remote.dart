@@ -110,10 +110,19 @@ class SosRemote {
     if (client == null) throw const SosException('SOS alerts need a connection to ALLCURO (demo build). Call 112.');
     final position = await currentPosition();
     try {
-      final result = await client.rpc(
+      Future<dynamic> send(String? order) => client.rpc(
         'raise_sos',
-        params: {'p_order': orderId, 'p_lat': position?.latitude, 'p_lng': position?.longitude, 'p_note': note},
+        params: {'p_order': order, 'p_lat': position?.latitude, 'p_lng': position?.longitude, 'p_note': note.trim()},
       );
+      dynamic result;
+      try {
+        result = await send(orderId);
+      } on PostgrestException {
+        // raise_sos refuses a booking that's no longer this partner's
+        // (reassigned meanwhile); an emergency must still get through.
+        if (orderId == null) rethrow;
+        result = await send(null);
+      }
       final alert = SosAlert.tryFromRow(result);
       if (alert == null) throw const SosException('ALLCURO did not confirm the alert. Call the care desk.');
       return alert;

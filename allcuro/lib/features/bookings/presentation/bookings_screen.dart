@@ -12,12 +12,20 @@ import '../data/models/order.dart';
 import 'order_widgets.dart';
 import 'orders_providers.dart';
 
-/// The signed-in customer's bookings from Supabase `orders`, updating live.
-class BookingsScreen extends ConsumerWidget {
+/// The signed-in customer's bookings from Supabase `orders`, updating live,
+/// split into "Active & upcoming" and "Past" like the website.
+class BookingsScreen extends ConsumerStatefulWidget {
   const BookingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BookingsScreen> createState() => _BookingsScreenState();
+}
+
+class _BookingsScreenState extends ConsumerState<BookingsScreen> {
+  bool _showActive = true;
+
+  @override
+  Widget build(BuildContext context) {
     final ordersAsync = ref.watch(myOrdersProvider);
 
     return AppShell(
@@ -26,6 +34,13 @@ class BookingsScreen extends ConsumerWidget {
         padding: EdgeInsets.zero,
         children: [
           const ScreenHeader(title: 'My Bookings', subtitle: 'Nurses, centres, equipment & medicines'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+            child: _TabSwitch(
+              showActive: _showActive,
+              onChanged: (v) => setState(() => _showActive = v),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
             child: ordersAsync.when(
@@ -42,22 +57,79 @@ class BookingsScreen extends ConsumerWidget {
                   ],
                 ),
               ),
-              data: (orders) => orders.isEmpty
-                  ? EmptyState(
-                      icon: Icons.event_note_outlined,
-                      title: 'No bookings yet',
-                      message: 'Nurse visits, centre admissions, equipment rentals and medicine orders '
-                          'you book will show up here.',
-                      action: ElevatedButton(
-                        onPressed: () => context.go('/'),
-                        child: const Text('Explore services'),
-                      ),
-                    )
-                  : Column(children: [for (final o in orders) _OrderCard(order: o)]),
+              data: (orders) {
+                final list = [for (final o in orders) if (o.isActive == _showActive) o];
+                if (list.isEmpty) {
+                  return EmptyState(
+                    icon: Icons.event_note_outlined,
+                    title: orders.isEmpty
+                        ? 'No bookings yet'
+                        : (_showActive ? 'No active bookings right now.' : 'No past bookings yet.'),
+                    message: 'Nurse visits, centre admissions, equipment rentals and medicine orders '
+                        'you book will show up here.',
+                    action: ElevatedButton(
+                      onPressed: () => context.go('/'),
+                      child: const Text('Explore services'),
+                    ),
+                  );
+                }
+                return Column(children: [for (final o in list) _OrderCard(order: o)]);
+              },
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// "Active & upcoming" | "Past" segmented switch.
+class _TabSwitch extends StatelessWidget {
+  final bool showActive;
+  final ValueChanged<bool> onChanged;
+
+  const _TabSwitch({required this.showActive, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget tab(String label, bool value) {
+      final selected = showActive == value;
+      return Expanded(
+        child: Semantics(
+          selected: selected,
+          button: true,
+          child: GestureDetector(
+            onTap: () => onChanged(value),
+            behavior: HitTestBehavior.opaque,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected ? AppColors.card : Colors.transparent,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                border: selected ? Border.all(color: AppColors.border) : null,
+              ),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: selected ? AppColors.primary : AppColors.mutedForeground,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: AppColors.secondary, borderRadius: BorderRadius.circular(AppRadius.pill)),
+      child: Row(children: [tab('Active & upcoming', true), tab('Past', false)]),
     );
   }
 }

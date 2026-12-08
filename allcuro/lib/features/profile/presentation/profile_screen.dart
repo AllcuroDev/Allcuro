@@ -2,21 +2,29 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/content/site_contact.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/app_shell.dart';
 import '../../../core/ui/surface.dart';
+import '../../../core/utils/phone_call.dart';
 import '../../auth/presentation/auth_view_model.dart';
+import '../../bookings/presentation/orders_providers.dart';
+import '../../location/presentation/location_sheet.dart';
+import '../../location/presentation/location_view_model.dart';
 import '../data/models/profile.dart';
 import '../data/models/profile_menu_row.dart';
+import 'edit_profile_sheet.dart';
 import 'profile_view_model.dart';
 
 const _iconsByKey = <String, IconData>{
   'location': Icons.location_on_outlined,
   'badge': Icons.badge_outlined,
-  'wallet': Icons.account_balance_wallet_outlined,
-  'gift': Icons.card_giftcard_outlined,
+  'bookings': Icons.event_note_outlined,
   'support': Icons.support_agent_outlined,
   'faq': Icons.help_outline_rounded,
+  'privacy': Icons.privacy_tip_outlined,
+  'terms': Icons.description_outlined,
+  'delete': Icons.delete_outline_rounded,
 };
 
 class ProfileScreen extends ConsumerWidget {
@@ -54,7 +62,7 @@ class ProfileScreen extends ConsumerWidget {
   }
 }
 
-class _ProfileBody extends StatelessWidget {
+class _ProfileBody extends ConsumerWidget {
   final Profile profile;
   final Map<String, String> userProfile;
   final VoidCallback onLogout;
@@ -66,8 +74,56 @@ class _ProfileBody extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final displayName = userProfile['name'] ?? profile.name;
+    // profiles.kyc_status → 'id_verified' | 'light' (AuthService cache), as on web.
+    final verified = userProfile['kycTier'] == 'id_verified';
+    final activeBookings = (ref.watch(myOrdersProvider).valueOrNull ?? const []).where((o) => o.isActive).length;
+    final location = ref.watch(locationViewModelProvider);
+    final contact = ref.watch(siteContactProvider).valueOrNull ?? SiteContact.empty;
+
+    void toast(String message) => ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+        );
+
+    // Live hints + actions per row (web AccountPages.tsx ProfilePage).
+    (String?, VoidCallback?) rowAction(ProfileMenuRow row) => switch (row.iconKey) {
+          'bookings' => (
+              activeBookings > 0 ? '$activeBookings active' : 'View history',
+              () => context.go('/bookings'),
+            ),
+          'location' => (
+              location.savedAddresses.isEmpty
+                  ? null
+                  : '${location.currentAddress.title} · ${location.savedAddresses.length} saved',
+              () => LocationSheet.show(context),
+            ),
+          'badge' => (
+              verified ? 'Verified' : 'Unlocks live-in bookings',
+              () {
+                if (!verified) {
+                  toast('Our care desk verifies Aadhaar at your first live-in booking or high-value rental.');
+                }
+              },
+            ),
+          'support' => (
+              contact.hasPhone ? '24/7 · ${contact.phoneDisplay}' : '24/7',
+              () async {
+                if (!contact.hasPhone) {
+                  toast('The care desk number is not available right now. Please try again shortly.');
+                  return;
+                }
+                final ok = await callNumber(contact.dialNumber);
+                if (!ok && context.mounted) toast('Could not open the dialer. Call ${contact.phoneDisplay}.');
+              },
+            ),
+          'faq' => (null, () => context.push('/faq')),
+          'privacy' => (null, () => context.push('/privacy')),
+          'terms' => (null, () => context.push('/terms')),
+          'delete' => (null, () => context.push('/delete-account')),
+          _ => (null, null),
+        };
+
     final displayPhone = userProfile['phone'] != null && userProfile['phone']!.isNotEmpty
         ? '+91 ${userProfile['phone']}'
         : profile.phone;
@@ -85,9 +141,10 @@ class _ProfileBody extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: InkWell(
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                InkWell(
                   onTap: () {
                     if (context.canPop()) {
                       context.pop();
@@ -106,6 +163,30 @@ class _ProfileBody extends StatelessWidget {
                     child: const Icon(Icons.arrow_back_rounded, size: 18, color: AppColors.ink),
                   ),
                 ),
+                InkWell(
+                  onTap: () => EditProfileSheet.show(context),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppColors.card,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.edit_outlined, size: 16, color: AppColors.primary),
+                        SizedBox(width: 6),
+                        Text(
+                          'Edit',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.primary),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                ],
               ),
               Center(
                 child: Container(
@@ -154,26 +235,28 @@ class _ProfileBody extends StatelessWidget {
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.primarySoft,
+                    color: verified ? AppColors.primarySoft : AppColors.warningSoft,
                     borderRadius: BorderRadius.circular(AppRadius.pill),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Icons.verified_user_rounded,
+                        verified ? Icons.verified_user_rounded : Icons.shield_outlined,
                         size: 14,
-                        color: AppColors.primary,
+                        color: verified ? AppColors.primary : AppColors.warning,
                       ),
-                      SizedBox(width: 6),
+                      const SizedBox(width: 6),
                       Flexible(
                         child: Text(
-                          'Light KYC Active · Short Stays Unlocked',
+                          verified
+                              ? 'ID Verified · Live-in Bookings Unlocked'
+                              : 'Light KYC Active · Short Stays Unlocked',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.primary,
+                            color: verified ? AppColors.primary : AppColors.warning,
                           ),
                         ),
                       ),
@@ -220,9 +303,10 @@ class _ProfileBody extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Column(
-                children: profile.menuRows
-                    .map((r) => _MenuRowCard(row: r))
-                    .toList(),
+                children: [
+                  for (final r in profile.menuRows)
+                    _MenuRowCard(row: r, hint: rowAction(r).$1, onTap: rowAction(r).$2),
+                ],
               ),
 
               const SizedBox(height: 16),
@@ -285,24 +369,22 @@ class _ProfileBody extends StatelessWidget {
   }
 }
 
-/// Menu rows that open a page of their own, keyed by `ProfileMenuRow.iconKey`.
-const _routesByKey = <String, String>{
-  'faq': '/faq',
-};
-
 class _MenuRowCard extends StatelessWidget {
   final ProfileMenuRow row;
 
-  const _MenuRowCard({required this.row});
+  /// Live hint (falls back to [ProfileMenuRow.hint]).
+  final String? hint;
+  final VoidCallback? onTap;
+
+  const _MenuRowCard({required this.row, this.hint, this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final icon = _iconsByKey[row.iconKey] ?? Icons.circle_outlined;
-    final route = _routesByKey[row.iconKey];
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Surface(
-        onTap: route == null ? null : () => context.push(route),
+        onTap: onTap,
         padding: const EdgeInsets.all(14),
         child: Row(
           children: [
@@ -336,7 +418,7 @@ class _MenuRowCard extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    row.hint,
+                    hint ?? row.hint,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(

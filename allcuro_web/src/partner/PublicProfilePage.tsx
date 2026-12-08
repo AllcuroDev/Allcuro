@@ -239,9 +239,12 @@ export function PublicProfilePage() {
       const had = offerings.flatMap((o) => (o.service_id ? [o.service_id] : []))
       const add = picked.filter((id) => !had.includes(id))
       const drop = offerings.filter((o) => o.service_id && !picked.includes(o.service_id)).map((o) => o.id)
-      if (add.length)
-        await supabase.from('partner_offerings').insert(add.map((service_id, i) => ({ partner_id: row.id, service_id, sort_order: had.length + i })))
-      if (drop.length) await supabase.from('partner_offerings').delete().in('id', drop)
+      const added = add.length
+        ? await supabase.from('partner_offerings').insert(add.map((service_id, i) => ({ partner_id: row.id, service_id, sort_order: had.length + i })))
+        : null
+      const dropped = drop.length ? await supabase.from('partner_offerings').delete().in('id', drop) : null
+      const offeringsError = added?.error ?? dropped?.error
+      if (offeringsError) toast(`Your services weren’t all saved: ${offeringsError.message}`, 'danger')
       const { data } = await supabase
         .from('partner_offerings')
         .select('id, service_id, label, unit, price, discount_percent')

@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/ui/allcuro_chip.dart';
 import '../../../../core/ui/app_shell.dart';
 import '../../../../core/ui/empty_state.dart';
 import '../../../../core/ui/partner_avatar.dart';
@@ -13,20 +12,31 @@ import '../../../../core/utils/currency.dart';
 import '../../data/models/centre.dart';
 import 'centres_list_view_model.dart';
 
-const _filters = [
-  'All Centres',
-  'Elderly Care',
-  'Rehabilitation',
-  'Physiotherapy',
-  'Palliative Care',
-  'Dementia Care',
-];
+/// Same filters as the website's centres list (`CENTRE_FILTERS`): a centre
+/// matches when its type or any included service contains the word.
+const _filters = ['All Centres', 'Elderly', 'Rehab', 'Day-care', 'Physiotherapy', 'Palliative'];
 
-class CentresListScreen extends ConsumerWidget {
+List<Centre> filterCentres(List<Centre> centres, String filter) {
+  if (filter == _filters.first) return centres;
+  final q = filter.toLowerCase();
+  return [
+    for (final c in centres)
+      if ([c.type, ...c.services].any((t) => t.toLowerCase().contains(q))) c,
+  ];
+}
+
+class CentresListScreen extends ConsumerStatefulWidget {
   const CentresListScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CentresListScreen> createState() => _CentresListScreenState();
+}
+
+class _CentresListScreenState extends ConsumerState<CentresListScreen> {
+  String _filter = _filters.first;
+
+  @override
+  Widget build(BuildContext context) {
     final centresAsync = ref.watch(centresListViewModelProvider);
 
     return AppShell(
@@ -48,7 +58,32 @@ class CentresListScreen extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 itemCount: _filters.length,
                 separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (context, i) => AllcuroChip(_filters[i]),
+                itemBuilder: (context, i) {
+                  final filter = _filters[i];
+                  final isSelected = filter == _filter;
+                  return InkWell(
+                    onTap: () => setState(() => _filter = filter),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: isSelected ? AppColors.primary : AppColors.card,
+                        border: Border.all(color: isSelected ? AppColors.primary : AppColors.border),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                      child: Text(
+                        filter,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                          color: isSelected ? Colors.white : AppColors.secondaryForeground,
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
             const SizedBox(height: 12),
@@ -71,16 +106,25 @@ class CentresListScreen extends ConsumerWidget {
                   ),
                 ),
               ),
-              data: (centres) => centres.isEmpty
-                  ? const EmptyState(
-                      icon: Icons.apartment_rounded,
-                      title: 'No care centres listed yet',
-                      message: 'We are inspecting and onboarding care centres. '
-                          'Call our care desk and we will help you find a bed.',
-                    )
-                  : Column(
-                      children: centres.map((c) => _CentreCard(centre: c)).toList(),
-                    ),
+              data: (centres) {
+                if (centres.isEmpty) {
+                  return const EmptyState(
+                    icon: Icons.apartment_rounded,
+                    title: 'No care centres listed yet',
+                    message: 'We are inspecting and onboarding care centres. '
+                        'Call our care desk and we will help you find a bed.',
+                  );
+                }
+                final list = filterCentres(centres, _filter);
+                if (list.isEmpty) {
+                  return EmptyState(
+                    icon: Icons.apartment_rounded,
+                    title: 'No centres match “$_filter” yet',
+                    message: 'Try another filter, or call our care desk and we will help you find a bed.',
+                  );
+                }
+                return Column(children: list.map((c) => _CentreCard(centre: c)).toList());
+              },
             ),
           ),
         ],
@@ -252,6 +296,7 @@ class _CentreCard extends StatelessWidget {
                       Expanded(
                         child: Text(
                           [
+                            if (!c.isAvailable) 'Not taking admissions',
                             if (c.staffRatio.isNotEmpty) 'Staff ratio ${c.staffRatio}',
                             if (c.since > 0) 'Est. ${c.since}',
                           ].join(' · '),
@@ -264,7 +309,12 @@ class _CentreCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (c.pricePerDay > 0)
+                      if (c.pricePerDay <= 0)
+                        const Text(
+                          'Price on request',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.mutedForeground),
+                        )
+                      else
                       Text.rich(
                         TextSpan(
                           text: inr(c.pricePerDay),

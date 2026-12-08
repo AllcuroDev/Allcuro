@@ -7,21 +7,21 @@ This guide details how Supabase powers **Auth**, **PostgreSQL Database**, **Row-
 ## 1. Quick Setup in Supabase Dashboard
 
 1. Create a new project at [supabase.com](https://supabase.com).
-2. Go to **SQL Editor** → **New Query**, paste [`supabase/schema.sql`](supabase/schema.sql) → **Run**. Then run the rest in this order (each is safe to re-run): `services.sql` → `marketplace.sql` → `coupons.sql` → `orders.sql` → `features.sql`.
-   **Upgrading a project that ran the first `schema.sql`?** Run [`supabase/migrations/2026-12-01_roles_and_cleanup.sql`](supabase/migrations/2026-12-01_roles_and_cleanup.sql) once, then re-run `marketplace.sql` → `coupons.sql` → `orders.sql` → `features.sql`. It switches `profiles.role` to the new roles and removes the unused first-draft tables (`nurses`, `home_care_centres`, `bookings`, `kyc_documents`, `compliance_alerts`, `payout_splits`) — any of them that still hold rows are kept as `legacy_<name>` instead.
+2. Go to **SQL Editor** → **New Query**, paste [`supabase/schema.sql`](supabase/schema.sql) → **Run**. Then run the rest in this order (each is safe to re-run; after a change, re-run the changed file and the ones after it): `services.sql` → `marketplace.sql` → `coupons.sql` → `orders.sql` → `features.sql` → `centre_admissions.sql` → `account_deletion.sql` (optionally `seed_faqs.sql`).
+   **Upgrading a project that ran the first `schema.sql`?** Run [`supabase/migrations/2026-12-01_roles_and_cleanup.sql`](supabase/migrations/2026-12-01_roles_and_cleanup.sql) once, then run all the files above in order. It switches `profiles.role` to the new roles and removes the unused first-draft tables (`nurses`, `home_care_centres`, `bookings`, `kyc_documents`, `compliance_alerts`, `payout_splits`) — any of them that still hold rows are kept as `legacy_<name>` instead.
 3. Go to **Project Settings** $\rightarrow$ **API** to retrieve:
    - `Project URL`
    - `anon public key`
    - `service_role secret` (for backend/admin operations)
-4. Run [`supabase/services.sql`](supabase/services.sql) the same way. It creates the public services catalog (`service_categories`, `services`) and seeds all 48 services across 7 categories. Anyone can read active rows without logging in; only admins can edit. Re-running it only adds services that are missing — admin edits are never overwritten.
-5. [`supabase/marketplace.sql`](supabase/marketplace.sql) adds partner profiles and approval (`partners`, `partner_offerings`), the public views customers read (`partners_public`, `partner_offerings_public`), equipment/medicines/FAQs/site settings, discounts, storage policies for partner photos, and keeps each account's `profiles.role` / `kyc_status` in step with its partner profile. [`supabase/coupons.sql`](supabase/coupons.sql) adds coupons; [`supabase/orders.sql`](supabase/orders.sql) adds every booking and order (Cashfree payment, assignment, live GPS, OTP, visit report, ratings) — see [`supabase/BOOKING_FLOW.md`](supabase/BOOKING_FLOW.md).
+4. [`supabase/services.sql`](supabase/services.sql) creates the public services catalog (`service_categories`, `services`) and seeds 51 services across 8 categories. Anyone can read active rows without logging in; only admins can edit. Re-running it only adds services that are missing — admin edits are never overwritten.
+5. [`supabase/marketplace.sql`](supabase/marketplace.sql) adds partner profiles and approval (`partners`, `partner_offerings`), the public views customers read (`partners_public`, `partner_offerings_public`), equipment/medicines/FAQs/site settings, discounts, storage policies for partner photos, and keeps each account's `profiles.role` / `kyc_status` in step with its partner profile. [`supabase/coupons.sql`](supabase/coupons.sql) adds coupons; [`supabase/orders.sql`](supabase/orders.sql) adds every booking and order (Cashfree payment, assignment, live GPS, OTP, visit report, ratings) — see [`supabase/BOOKING_FLOW.md`](supabase/BOOKING_FLOW.md). [`supabase/features.sql`](supabase/features.sql) adds saved addresses, earnings & payouts, SOS, notifications and centre inventory; [`supabase/centre_admissions.sql`](supabase/centre_admissions.sql) lets a centre read and answer its admissions; [`supabase/account_deletion.sql`](supabase/account_deletion.sql) backs "Delete my account" — see [`supabase/FEATURES_API.md`](supabase/FEATURES_API.md).
 6. **Turn on phone sign-in.** Authentication → Sign In / Providers → **Phone** → enable, then connect an SMS provider (Twilio, MessageBird, Vonage or Textlocal). Customers and partners both sign in with an SMS code; nothing works until this is on. For testing without sending SMS, add numbers under **Test phone numbers & OTPs** on the same page.
 
 ### How a partner goes live
 1. A nurse, doctor/physio or care centre signs up in the partner portal (`/partner` on the website) with their phone number. Their answers are saved to `public.partners` as they go.
 2. They fill in their **Public profile** (photo, bio, skills, languages, services they offer; for centres: rooms, beds, photos) and press **Submit for approval**. Status → `under_review`.
 3. In the admin panel, **Partners & Approvals** shows the queue. The admin reviews their details, sets **prices and discounts** (per service or custom shift rate; centres get a daily/monthly price), then **Approve & go live**, **Request changes** (with a note the partner sees), schedules a **site visit** (centres) or later **Suspend**s.
-4. Only `approved` partners appear on the website and customer app (`partners_public` view). Partners can never set their own price, discount, rating or approval: the `partners_guard` and `partner_offerings_guard` triggers reset those fields unless the editor is an admin.
+4. Only `approved` partners appear on the website and customer app (`partners_public` view). Partners can never set their own price, discount, rating, commission or approval: the `partners_guard`, `partners_commission_guard` and `partner_offerings_guard` triggers reset those fields unless the editor is an admin. Once submitted, a partner's type (`kind`), registration number, council and identity are locked too, until the admin requests changes (`rejected`).
 
 ### Everything the admin edits
 | Admin section | Table(s) | Shown on |
@@ -32,7 +32,8 @@ This guide details how Supabase powers **Auth**, **PostgreSQL Database**, **Row-
 | Medicines | `medicines` | /medicines |
 | Site Content & FAQs | `site_settings`, `faqs` | Phone/WhatsApp/email, home headline, FAQ |
 | Coupons & Discounts | `coupons`, `coupon_redemptions` | Checkout |
-| Bookings & Orders, Live Shifts, Payouts | `orders`, `order_events`, `partner_locations` | Customer bookings, partner visits |
+| Bookings & Orders, Live Shifts | `orders`, `order_events`, `partner_locations`, `sos_alerts` (RPCs `admin_assign_partner`, `admin_set_order_status`, `admin_update_sos`) | Customer bookings, partner visits |
+| Payouts | `partner_earnings`, `partner_payouts`, `site_settings.payouts` (RPCs `admin_create_payout`, `admin_settle_payout`) | Partner earnings screens |
 
 ### Where each feature's data lives
 | Feature | Stored in |
@@ -41,6 +42,8 @@ This guide details how Supabase powers **Auth**, **PostgreSQL Database**, **Row-
 | Partner sign-up, KYC (registration, Aadhaar last 4), documents, bank, skills, freelance / full-time (`employment_type`, `details.engagement`), freelance dates & times (`details.availability`), "Taking visits" (`is_available`) | `partners` (+ `details` jsonb); files in the `kyc-documents` bucket |
 | Care centre rooms & beds, care staff, rental equipment | `centre_rooms`, `centre_staff`, `centre_equipment` (bed totals on `partners` update themselves) |
 | Customer saved addresses | `customer_addresses` |
+| Centre's answer to an admission | `orders.centre_response` (+ note, time) via `centre_respond_admission` |
+| Deleted accounts | orders kept with `customer_id` null and `customer_deleted_at`; earnings/payouts kept with `partner_id` null |
 | Partner earnings (after commission) & bank payouts | `partner_earnings` (created when an order completes), `partner_payouts` (admin); commission in `site_settings.payouts` or `partners.commission_percent` |
 | SOS alerts | `sos_alerts` (raise_sos / admin_update_sos) |
 | In-app notifications | `notifications` (written by triggers on orders, approvals, payouts, SOS) |
@@ -117,7 +120,7 @@ Without the keys the apps run on their bundled demo data. The customer app loads
    select id, 'admin', 'Admin', email from auth.users where email = 'you@example.com'
    on conflict (id) do update set role = 'admin';
    ```
-3. Sign in from the admin panel's **Services Catalog** section to add, edit, hide or upload images for services.
+3. Sign in to the admin panel with that email and password.
 
 ---
 

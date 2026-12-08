@@ -131,7 +131,8 @@ class NurseVisitViewModel extends AutoDisposeFamilyAsyncNotifier<NurseVisit?, St
     if (blocker != null) throw VisitActionException(blocker);
     _saveTimer?.cancel();
     _unsaved = null;
-    final early = visit.isEarlyAt(DateTime.now()) ? earlyReason : null;
-    _apply(await VisitsRemote.completeVisit(_id, visit.report, early));
+    // Send a given reason as is: the server decides "early" by its own clock
+    // and ignores the reason once the booked time is over.
+    _apply(await VisitsRemote.completeVisit(_id, visit.report, earlyReason));
   }
 }

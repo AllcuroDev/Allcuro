@@ -21,12 +21,19 @@ class Room {
     this.amenities = const [],
   });
 
-  Room copyWith({String? id, List<BedSlot>? beds}) => Room(
+  Room copyWith({
+    String? id,
+    String? ward,
+    String? roomNumber,
+    String? ratePerDay,
+    List<BedSlot>? beds,
+    List<String>? amenities,
+  }) => Room(
     id: id ?? this.id,
-    ward: ward,
-    roomNumber: roomNumber,
-    ratePerDay: ratePerDay,
+    ward: ward ?? this.ward,
+    roomNumber: roomNumber ?? this.roomNumber,
+    ratePerDay: ratePerDay ?? this.ratePerDay,
     beds: beds ?? this.beds,
-    amenities: amenities,
+    amenities: amenities ?? this.amenities,
   );
 }

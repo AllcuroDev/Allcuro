@@ -261,12 +261,13 @@ void main() {
       expect(n.markedRead().isRead, isTrue);
     });
 
-    test('payouts open earnings; account updates open nothing', () {
+    test('payouts open earnings; account updates open the profile (as on the web)', () {
       final payout = PartnerNotification.tryFromRow(row({'kind': 'payout', 'link': '', 'order_id': null}))!;
       expect(payout.routeFor(ProviderRole.nurse), '/nurse/earnings');
       expect(payout.routeFor(ProviderRole.centre), '/centre/revenue');
       final account = PartnerNotification.tryFromRow(row({'kind': 'account', 'link': '', 'order_id': null}))!;
-      expect(account.routeFor(ProviderRole.nurse), isNull);
+      expect(account.routeFor(ProviderRole.nurse), '/profile');
+      expect(account.routeFor(ProviderRole.centre), '/profile');
       final reassigned = PartnerNotification.tryFromRow(row({'link': '', 'order_id': null}))!;
       expect(reassigned.routeFor(ProviderRole.nurse), isNull);
     });

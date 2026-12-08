@@ -74,6 +74,24 @@ class NursePerformance {
     feedbacks: [],
   );
 
+  /// This summary with the admin-maintained rating from `public.partners`.
+  NursePerformance withRating(double rating, int count) => NursePerformance(
+        totalJobsCompleted: totalJobsCompleted,
+        monthlyJobsCompleted: monthlyJobsCompleted,
+        weeklyJobsCompleted: weeklyJobsCompleted,
+        attendanceRate: attendanceRate,
+        onTimeArrivalRate: onTimeArrivalRate,
+        averageRating: rating,
+        totalRatingsCount: count,
+        ratingDistribution: ratingDistribution,
+        totalComplaints: totalComplaints,
+        resolvedComplaints: resolvedComplaints,
+        thisMonthEarnings: thisMonthEarnings,
+        thisWeekEarnings: thisWeekEarnings,
+        pendingPayout: pendingPayout,
+        feedbacks: feedbacks,
+      );
+
   /// Whether there's anything real to show (completed visits or reviews).
   bool get hasActivity => totalJobsCompleted > 0 || totalRatingsCount > 0;
 

@@ -77,10 +77,14 @@ class PartnerNotification {
     if (link.startsWith(visitPrefix) && link.length > visitPrefix.length) {
       return nurseShell ? link : null;
     }
+    // A new paid admission (supabase/centre_admissions.sql links '/centre/requests').
+    if (link.startsWith(AppRoutes.centreRequests)) return nurseShell ? null : AppRoutes.centreRequests;
     if (kind == NotificationKind.payout) return nurseShell ? AppRoutes.nurseEarnings : AppRoutes.centreRevenue;
     if (nurseShell && kind == NotificationKind.visit && link.isNotEmpty && orderId != null) {
       return AppRoutes.nurseVisit(orderId!);
     }
+    // Approval / changes requested / suspended — same as the web portal.
+    if (kind == NotificationKind.account) return AppRoutes.profile;
     return null;
   }
 }

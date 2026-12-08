@@ -37,6 +37,9 @@ class _SosSheetState extends State<SosSheet> {
   bool _raising = false;
   String? _error;
 
+  /// "What's happening?" — optional, sent as `raise_sos`'s `p_note`.
+  final _note = TextEditingController();
+
   @override
   void initState() {
     super.initState();
@@ -47,6 +50,7 @@ class _SosSheetState extends State<SosSheet> {
   void dispose() {
     final channel = _channel;
     if (channel != null) unawaited(SosRemote.unwatch(channel));
+    _note.dispose();
     super.dispose();
   }
 
@@ -72,7 +76,7 @@ class _SosSheetState extends State<SosSheet> {
       _error = null;
     });
     try {
-      final alert = await SosRemote.raise(orderId: widget.orderId);
+      final alert = await SosRemote.raise(orderId: widget.orderId, note: _note.text.trim());
       if (!mounted) return;
       _follow(alert);
     } on SosException catch (e) {
@@ -133,6 +137,25 @@ class _SosSheetState extends State<SosSheet> {
               ),
             if (canRaise) ...[
               const SizedBox(height: 8),
+              TextField(
+                controller: _note,
+                maxLines: 2,
+                maxLength: 500,
+                textCapitalization: TextCapitalization.sentences,
+                style: const TextStyle(fontSize: 14, color: AppColors.ink),
+                decoration: InputDecoration(
+                  labelText: 'What’s happening? (optional)',
+                  hintText: 'e.g. Patient collapsed, need an ambulance',
+                  hintStyle: const TextStyle(color: AppColors.mutedForeground, fontSize: 13),
+                  isDense: true,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    borderSide: const BorderSide(color: AppColors.sosRed, width: 1.5),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
               FilledButton.icon(
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.sosRed,

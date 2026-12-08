@@ -13,7 +13,8 @@ import type { CheckoutRequest } from '../lib/cashfree'
 import { contentReady } from '../state/content'
 import { NotFound } from './CategoryPage'
 
-const CENTRE_FILTERS = ['All Centres', 'Elderly', 'Rehab', 'Physiotherapy', 'Palliative']
+/** Same filters as the app's CentresListScreen: a centre matches when its type or a service contains the word. */
+const CENTRE_FILTERS = ['All Centres', 'Elderly', 'Rehab', 'Day-care', 'Physiotherapy', 'Palliative']
 
 /** Verified care centres (the app's CentresListScreen). */
 export function CentresPage() {
@@ -59,7 +60,9 @@ export function CentresPage() {
               </p>
               <CentrePrice c={c} />
               <span className="muted small">
-                {[c.staffRatio && `Staff ratio ${c.staffRatio}`, c.since && `Est. ${c.since}`].filter(Boolean).join(' · ')}
+                {[!c.available && 'Not taking admissions', c.staffRatio && `Staff ratio ${c.staffRatio}`, c.since && `Est. ${c.since}`]
+                  .filter(Boolean)
+                  .join(' · ')}
               </span>
             </div>
           </Link>
@@ -156,14 +159,15 @@ export function CentrePage({ id }: { id: string }) {
           </div>
         </div>
       </div>
-      {c.pricePerDay != null ? (
+      {/* Bookable online only with an admin-set price while the centre takes admissions (the payments function checks both). */}
+      {c.pricePerDay != null && c.available ? (
         <ActionBar label="Starting from" amount={`${inr(c.pricePerDay)} / day`}>
           <Link to={`/centres/${c.id}/book`} className="btn btn-primary btn-lg">
             Check Availability
           </Link>
         </ActionBar>
       ) : (
-        <ActionBar label="Pricing" amount="On request">
+        <ActionBar label={c.available ? 'Pricing' : 'Admissions'} amount={c.available ? 'On request' : 'Not taking new admissions'}>
           <a href={site.phoneHref} className="btn btn-primary btn-lg">
             Call {site.phoneDisplay}
           </a>
@@ -185,7 +189,7 @@ export function CentreBookingPage({ id }: { id: string }) {
   const [paying, setPaying] = useState(false)
   const [error, setError] = useState('')
   if (!c) return contentReady() ? <NotFound /> : <PageLoading />
-  if (c.pricePerDay == null) return <NotFound />
+  if (c.pricePerDay == null || !c.available) return <NotFound />
 
   const roomOptions = centreRooms(c)
   const r = roomOptions[room] ?? roomOptions[0]
@@ -196,7 +200,7 @@ export function CentreBookingPage({ id }: { id: string }) {
   ]
 
   const submit = () => {
-    if (!patient.name.trim()) return setError('Please enter the patient’s name.')
+    if (patient.name.trim().length < 2) return setError('Please enter the patient’s name.')
     if (!parseInt(patient.age, 10)) return setError('Please enter the patient’s age.')
     setError('')
     requireLogin(() => setPaying(true), {
@@ -316,9 +320,9 @@ export function CentreBookingPage({ id }: { id: string }) {
         )}
       </div>
 
-      <ActionBar label="Total estimate" amount={inr(billTotal(lines))}>
+      <ActionBar label="Total payable" amount={inr(billTotal(lines))}>
         <button type="button" className="btn btn-primary btn-lg" onClick={submit}>
-          Confirm Admission & Get Pass
+          Pay & Book Admission
         </button>
       </ActionBar>
 

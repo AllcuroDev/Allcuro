@@ -17,6 +17,13 @@ final orderProvider = StreamProvider.autoDispose.family<Order?, String>((ref, id
   return ref.watch(ordersSourceProvider).watchOrder(id);
 });
 
+/// Status history of a booking (order_events), refetched whenever the order
+/// row changes (keyed on its status / updated_at, like the website).
+final orderEventsProvider = FutureProvider.autoDispose.family<List<OrderEvent>, String>((ref, orderId) {
+  ref.watch(orderProvider(orderId).select((o) => (o.valueOrNull?.status, o.valueOrNull?.updatedAt)));
+  return ref.watch(ordersSourceProvider).fetchEvents(orderId);
+});
+
 /// The partner assigned to a booking (partners_public by orders.partner_id).
 final partnerInfoProvider = FutureProvider.family<PartnerInfo?, String>((ref, partnerId) {
   return ref.watch(ordersSourceProvider).fetchPartner(partnerId);

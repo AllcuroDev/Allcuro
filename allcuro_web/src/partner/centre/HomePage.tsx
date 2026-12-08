@@ -9,8 +9,8 @@ import {
   setupProgress,
   submitCentreForReview,
   useCompliance,
+  useAdmissions,
   useEquipment,
-  useRequests,
   useRooms,
   useStaff,
 } from './state'
@@ -59,6 +59,7 @@ export function CentreHomePage() {
 
       <div className="pc-home-grid">
         <div className="pc-home-main">
+          {(status === 'rejected' || status === 'suspended') && <AdminNote suspended={status === 'suspended'} note={s.adminNote} />}
           {!isVerified && !isUnderReview && <SetupHub />}
           {isUnderReview && <SiteVisitCard />}
           {isVerified && <LiveDashboard />}
@@ -79,6 +80,40 @@ export function CentreHomePage() {
   )
 }
 
+// ---------------------------------------------------------------- rejected / suspended
+
+/** The app's AdminNoteCard: "Changes requested" / "Suspended" with the admin's note. */
+function AdminNote({ suspended, note }: { suspended: boolean; note: string }) {
+  return (
+    <PCard as="section" className="pc-review">
+      <div className="pc-card-head">
+        <span className="pc-head-icon">
+          <PIcon name="shield" size={18} />
+        </span>
+        <h2>{suspended ? 'Profile suspended' : 'Changes requested'}</h2>
+        <PBadge tone={suspended ? 'danger' : 'warn'}>{suspended ? 'Suspended' : 'Changes requested'}</PBadge>
+      </div>
+      <p className="p-muted pc-small">
+        {suspended
+          ? 'Your profile is hidden from families. Contact support.'
+          : 'ALLCURO reviewed your profile and asked for a few changes. Fix them, then submit again.'}
+      </p>
+      {note.trim() && (
+        <div className="p-note pa-warn-note" role="status">
+          <span>
+            <strong>Note from ALLCURO:</strong> {note.trim()}
+          </span>
+        </div>
+      )}
+      <div className="pc-review-links">
+        <Link to={PR.publicProfile} className="p-btn p-btn-outline p-btn-sm">
+          <PIcon name="user" size={16} /> Edit public profile
+        </Link>
+      </div>
+    </PCard>
+  )
+}
+
 // ---------------------------------------------------------------- stage 1: setup hub
 
 function SetupHub() {
@@ -90,11 +125,19 @@ function SetupHub() {
   const p = setupProgress(s, rooms, staff, equipment, docs)
   const pct = Math.round(p.percentage * 100)
   const [busy, run] = useBusy()
+  // Centres may resubmit after a rejection; a suspension is ALLCURO's to lift.
+  const resubmit = s.centreStatus === 'rejected'
+  const canSubmit = p.canSubmit && s.centreStatus !== 'suspended'
 
   const submit = () =>
     run('submit', async () => {
-      await submitCentreForReview()
-      toast('Application submitted! ALLCURO will contact you to schedule a site visit.')
+      try {
+        await submitCentreForReview()
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'Could not submit. Please try again.', 'danger')
+        return
+      }
+      toast('Application submitted. ALLCURO will review it and schedule a site visit.')
     })
 
   const steps: { n: number; title: string; subtitle: string; done: boolean; status: string; to: string }[] = [
@@ -193,8 +236,8 @@ function SetupHub() {
           Compliance documents, bank account and at least one room are required before you can submit.
         </p>
       )}
-      <button type="button" className="p-btn p-btn-primary p-btn-block pc-pill-btn" disabled={!p.canSubmit || !!busy} onClick={submit}>
-        {busy ? 'Submitting…' : 'Submit for Review'}
+      <button type="button" className="p-btn p-btn-primary p-btn-block pc-pill-btn" disabled={!canSubmit || !!busy} onClick={submit}>
+        {busy ? 'Submitting…' : resubmit ? 'Resubmit for Review' : 'Submit for Review & Schedule Site Visit'}
       </button>
     </PCard>
   )
@@ -286,8 +329,9 @@ function SiteVisitCard() {
 // ---------------------------------------------------------------- stage 3: live dashboard
 
 function LiveDashboard() {
+  const s = usePartnerSession()
   const rooms = useRooms()
-  const req = useRequests()
+  const req = useAdmissions(s.partnerIds.centre)
   const { total, occupied, vacant, occupancy } = bedCounts(rooms)
   const preview = req.pending.slice(0, 2)
 

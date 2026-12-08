@@ -28,6 +28,8 @@
 --   awaiting_payment → paid → assigned → en_route → arrived → in_progress → completed
 --                    ↘ payment_failed                 (admin) → cancelled
 -- Centre / equipment / medicine: awaiting_payment → paid → confirmed → in_progress → completed
+--   (centres: the centre accepts → confirmed, centre_admissions.sql; the admin
+--   does the rest with admin_set_order_status; any open order → cancelled)
 -- ==============================================================================
 
 do $$
@@ -283,7 +285,9 @@ begin
   if not found then raise exception 'You can rate a booking once it is completed.'; end if;
   -- Visits: the partner's public rating is the average of their rated visits;
   -- centres: of their rated admissions.
-  perform refresh_partner_rating(coalesce(rated.partner_id, nullif(rated.item->>'partnerId', '')::uuid));
+  perform refresh_partner_rating(case when rated.type = 'centre'
+                                      then nullif(rated.item->>'partnerId', '')::uuid
+                                      else rated.partner_id end);
 end $$;
 
 -- partners.rating / review_count from the customers' ratings on orders. The
@@ -430,7 +434,8 @@ end $$;
 -- 6. ADMIN
 -- ------------------------------------------------------------------------------
 
--- Assigns (or reassigns) an approved partner of the right kind to a paid visit.
+-- Assigns (or reassigns) an approved partner of the right kind to a paid visit
+-- (a nurse visit also takes a caregiver).
 -- Reassigning resets the trip and unlocks the OTP.
 create or replace function public.admin_assign_partner(p_order uuid, p_partner uuid, p_note text default '')
 returns public.orders language plpgsql security definer set search_path = public as $$
@@ -446,7 +451,11 @@ begin
   end if;
   select * into p from partners where id = p_partner;
   if not found or p.status <> 'approved' then raise exception 'Pick an approved partner.'; end if;
-  if p.kind <> o.visit_kind then raise exception 'This visit needs a %, not a %.', o.visit_kind, p.kind; end if;
+  -- Caregiver services are booked as nurse-kind visits, so a caregiver can
+  -- take a nurse visit too.
+  if p.kind <> o.visit_kind and not (o.visit_kind = 'nurse' and p.kind = 'caregiver') then
+    raise exception 'This visit needs a %, not a %.', o.visit_kind, p.kind;
+  end if;
   perform _act('admin', coalesce(nullif(p_note, ''), 'Assigned to ' || p.display_name));
   update orders set
     partner_id = p.id, assigned_at = now(), status = 'assigned',
@@ -468,7 +477,22 @@ begin
   if not is_admin() then raise exception 'Admins only.'; end if;
   select * into o from orders where id = p_order for update;
   if not found then raise exception 'Order not found.'; end if;
-  if o.payment_status <> 'paid' and p_status not in ('cancelled') then
+  if o.status = p_status then return o; end if;
+  if o.status in ('completed', 'cancelled') then
+    raise exception 'This booking is already %.', o.status;
+  end if;
+  -- Visits move through admin_assign_partner and the partner's functions;
+  -- the admin can only close (complete) or cancel them here.
+  if o.type = 'visit' and p_status not in ('completed', 'cancelled') then
+    raise exception 'Assign a partner to move a visit along; here a visit can only be completed or cancelled.';
+  end if;
+  if o.type <> 'visit' and p_status not in ('confirmed', 'in_progress', 'completed', 'cancelled') then
+    raise exception 'Choose confirmed, in progress, completed or cancelled.';
+  end if;
+  if o.type = 'visit' and p_status = 'completed' and o.partner_id is null then
+    raise exception 'Assign a partner before completing this visit.';
+  end if;
+  if o.payment_status <> 'paid' and p_status <> 'cancelled' then
     raise exception 'This order hasn’t been paid.';
   end if;
   perform _act('admin', p_note);
@@ -507,6 +531,9 @@ begin
     on conflict (order_id) do nothing;
   end if;
   if o.coupon_id is not null and o.discount > 0 then
+    -- Serialise redemptions of the same coupon (two payments racing for its
+    -- last use). The customer has paid, so the use is always recorded.
+    perform 1 from coupons where id = o.coupon_id for update;
     insert into coupon_redemptions (coupon_id, user_id, booking_ref, order_amount, discount_amount)
     values (o.coupon_id, o.customer_id, o.code, o.subtotal, o.discount);
   end if;

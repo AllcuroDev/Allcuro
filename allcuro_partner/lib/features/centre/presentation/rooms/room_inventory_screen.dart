@@ -22,11 +22,37 @@ class RoomInventoryScreen extends ConsumerWidget {
     required this.onProfileTap,
   });
 
-  void _showAddRoomDialog(BuildContext context) {
+  void _showAddRoomDialog(BuildContext context, {Room? room}) {
     showDialog(
       context: context,
-      builder: (context) => const AddEditRoomDialog(),
+      builder: (context) => AddEditRoomDialog(room: room),
     );
+  }
+
+  Future<void> _confirmRemove(BuildContext context, WidgetRef ref, Room room) async {
+    final occupied = room.beds.where((b) => b.occupied).length;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Remove ${room.roomNumber}?'),
+        content: Text(
+          occupied > 0
+              ? 'This room has $occupied occupied bed${occupied == 1 ? '' : 's'}. Removing it takes all its beds off your listing.'
+              : 'Its ${room.beds.length} bed${room.beds.length == 1 ? '' : 's'} will be taken off your listing.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.destructive),
+            child: const Text('Remove room'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    ref.read(partnerOnboardingProvider.notifier).removeRoom(room.id);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Removed ${room.roomNumber}')));
   }
 
   @override
@@ -166,6 +192,8 @@ class RoomInventoryScreen extends ConsumerWidget {
                                 onToggleBed: (bedId) {
                                   ref.read(partnerOnboardingProvider.notifier).toggleBedStatus(room.id, bedId);
                                 },
+                                onEdit: () => _showAddRoomDialog(context, room: room),
+                                onRemove: () => _confirmRemove(context, ref, room),
                               ),
                             ),
                           ),
@@ -185,8 +213,10 @@ class RoomInventoryScreen extends ConsumerWidget {
 class _RoomCard extends StatelessWidget {
   final Room room;
   final ValueChanged<String> onToggleBed;
+  final VoidCallback onEdit;
+  final VoidCallback onRemove;
 
-  const _RoomCard({required this.room, required this.onToggleBed});
+  const _RoomCard({required this.room, required this.onToggleBed, required this.onEdit, required this.onRemove});
 
   @override
   Widget build(BuildContext context) {
@@ -211,6 +241,18 @@ class _RoomCard extends StatelessWidget {
                   fontWeight: FontWeight.w800,
                   color: AppColors.primary,
                 ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.mutedForeground),
+                tooltip: 'Edit room',
+                onPressed: onEdit,
+                visualDensity: VisualDensity.compact,
+              ),
+              IconButton(
+                icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.mutedForeground),
+                tooltip: 'Remove room',
+                onPressed: onRemove,
+                visualDensity: VisualDensity.compact,
               ),
             ],
           ),

@@ -202,6 +202,7 @@ export function Footer() {
                 Become a partner
               </Link>
               <Link to="/#faq">FAQs</Link>
+              <Link to="/privacy">Privacy Policy</Link>
               <button type="button" className="footer-top-btn" onClick={toTop} aria-label="Back to top">
                 <ArrowUpIcon size={16} />
               </button>

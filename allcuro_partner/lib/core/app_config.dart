@@ -17,4 +17,15 @@ class AppConfig {
 
   /// ALLCURO's operations desk, for "Can't make it?" and SOS. Empty = not set.
   static const supportPhone = String.fromEnvironment('ALLCURO_SUPPORT_PHONE');
+
+  /// The 24x7 care desk to call from Support — [supportPhone] when set, else
+  /// the same number the web portal uses (`nurse/data.ts` SOS_PHONE).
+  static String get careDeskPhone => supportPhone.isNotEmpty ? supportPhone : '+918047189000';
+
+  /// The public site (ALLCURO_SITE_URL), for links shared from the app.
+  static const _siteUrl = String.fromEnvironment('ALLCURO_SITE_URL', defaultValue: 'https://allcuro.com');
+
+  /// Partner sign-up link shared by "Refer a colleague" — the web portal's
+  /// welcome page (`/partner/welcome`).
+  static String get partnerSignupUrl => '${_siteUrl.replaceAll(RegExp(r'/+$'), '')}/partner/welcome';
 }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/auth_view_model.dart';
+import '../content/legal_content.dart';
 import '../../features/auth/presentation/bank_account_screen.dart';
 import '../../features/auth/presentation/engagement_select_screen.dart';
 import '../../features/auth/presentation/phone_auth_screen.dart';
@@ -37,7 +38,10 @@ import '../../features/nurse/presentation/signup/nurse_signup_screen.dart';
 import '../../features/nurse/presentation/support/support_screen.dart';
 import '../../features/nurse/presentation/training/training_screen.dart';
 import '../../features/nurse/presentation/visits/visit_assignment_listener.dart';
+import '../../features/profile/presentation/delete_account_screen.dart';
+import '../../features/profile/presentation/legal_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
+import '../../features/profile/presentation/public_profile_screen.dart';
 import '../provider_role.dart';
 import 'app_routes.dart';
 import 'shell_navigation.dart';
@@ -70,6 +74,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return null;
       }
 
+      // Privacy Policy and Terms are readable at any stage, signed in or not.
+      if (path == AppRoutes.privacy || path == AppRoutes.terms) {
+        return null;
+      }
+
       // Still reading the persisted session from disk — park on the splash screen
       if (session == null) {
         return AppRoutes.splash;
@@ -78,6 +87,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         final onPreAuthRoute =
             path == AppRoutes.welcome || path == AppRoutes.phoneAuth;
         return onPreAuthRoute ? null : AppRoutes.welcome;
+      }
+      // Any signed-in partner may delete their account, however far sign-up
+      // got. Once deleted the session is cleared and the rule above sends
+      // them to welcome.
+      if (path == AppRoutes.deleteAccount) {
+        return null;
       }
       if (session.role == null) {
         return path == AppRoutes.roleSelect ? null : AppRoutes.roleSelect;
@@ -121,6 +136,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       // Guard against cross-role route mismatch
       if (!path.startsWith(ownShellPrefix) &&
           path != AppRoutes.profile &&
+          path != AppRoutes.publicProfile &&
           path != AppRoutes.bankAccount) {
         return home;
       }
@@ -178,6 +194,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.profile,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => ProfileScreen(onBack: () => context.pop()),
+      ),
+      GoRoute(
+        path: AppRoutes.privacy,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const LegalScreen(doc: privacyPolicy),
+      ),
+      GoRoute(
+        path: AppRoutes.terms,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const LegalScreen(doc: termsAndConditions),
+      ),
+      GoRoute(
+        path: AppRoutes.deleteAccount,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const DeleteAccountScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.publicProfile,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => PublicProfileScreen(onBack: () => context.pop()),
       ),
       GoRoute(
         path: AppRoutes.bankAccount,
@@ -323,6 +359,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     onOpenReferral: () => context.push(AppRoutes.nurseReferral),
                     onOpenSupport: () => context.push(AppRoutes.nurseSupport),
                     onOpenBankAccount: () => context.push(AppRoutes.bankAccount),
+                    onOpenPublicProfile: () => context.push(AppRoutes.publicProfile),
                   );
                 },
               ),
@@ -381,6 +418,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     onOpenListing: () => context.push(AppRoutes.centreListing),
                     onOpenEquipment: () => context.push(AppRoutes.centreEquipment),
                     onOpenBankAccount: () => context.push(AppRoutes.bankAccount),
+                    onOpenPublicProfile: () => context.push(AppRoutes.publicProfile),
                     onOpenRevenue: () => context.push(AppRoutes.centreRevenue),
                     onOpenReviews: () => context.push(AppRoutes.centreReviews),
                     onOpenCompliance: () => context.push(AppRoutes.centreCompliance),

@@ -1030,8 +1030,8 @@ export function BankAccountPage() {
     account: s.bank?.account ?? '',
     confirm: s.bank?.account ?? '',
     ifsc: s.bank?.ifsc ?? '',
-    pan: (s.signup.bankPan as string | undefined) ?? '',
-    accountType: (s.signup.bankAccountType as string | undefined) ?? 'Current Account',
+    pan: s.bank?.pan ?? (s.signup.bankPan as string | undefined) ?? '',
+    accountType: s.bank?.accountType ?? (s.signup.bankAccountType as string | undefined) ?? 'Current Account',
   }))
   const [submitted, setSubmitted] = useState(false)
 
@@ -1059,7 +1059,10 @@ export function BankAccountPage() {
       bankName: form.bankName.trim(),
       account: form.account.trim(),
       ifsc: form.ifsc.trim().toUpperCase(),
-      upi: s.bank?.upi,
+      // partners.bank keys shared with the app (allcuro_partner onboarding_view_model updateBankAccount).
+      accountType: form.accountType,
+      pan: form.pan.trim().toUpperCase(),
+      ...(s.bank?.upi ? { upi: s.bank.upi } : {}),
     })
     saveSignup({ bankAccountType: form.accountType, bankPan: form.pan.trim().toUpperCase() })
     toast('Bank account and payout details updated successfully')

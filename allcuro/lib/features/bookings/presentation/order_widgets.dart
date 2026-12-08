@@ -74,16 +74,28 @@ class BillCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Bill', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: AppColors.ink)),
+          Row(
+            children: [
+              const Expanded(
+                child: Text('Bill', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: AppColors.ink)),
+              ),
+              _PaymentPill(order: order),
+            ],
+          ),
           const SizedBox(height: 10),
+          if (order.lines.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: _BillRow(label: order.title, value: inr(order.amount)),
+            ),
           for (final l in order.lines)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: _BillRow(label: l.label, value: l.amount < 0 ? '- ${inr(-l.amount)}' : inr(l.amount)),
             ),
           const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Divider(height: 1, color: AppColors.border)),
-          _BillRow(label: order.isPaid ? 'Paid' : 'Total', value: inr(order.amount), bold: true),
-          if (order.isPaid && order.paymentMethod.isNotEmpty) ...[
+          _BillRow(label: order.wasPaid ? 'Total paid' : 'Total', value: inr(order.amount), bold: true),
+          if (order.wasPaid && order.paymentMethod.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
               'via ${order.paymentMethod.replaceAll('_', ' ')}',
@@ -91,6 +103,34 @@ class BillCard extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Paid / Refunded / Failed / Pending — web PaymentCard's pill.
+class _PaymentPill extends StatelessWidget {
+  final Order order;
+
+  const _PaymentPill({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    final label = switch (order.paymentStatus) {
+      'refunded' => 'Refunded',
+      'paid' => 'Paid',
+      'failed' => 'Failed',
+      _ => 'Pending',
+    };
+    final warm = !order.wasPaid;
+    final bg = warm ? AppColors.warningSoft : AppColors.primarySoft;
+    final fg = warm ? AppColors.warning : AppColors.primary;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(AppRadius.pill)),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: fg),
       ),
     );
   }

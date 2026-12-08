@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/provider_role.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/router/app_routes.dart';
 import '../../auth/presentation/auth_view_model.dart';
+import '../../centre/presentation/home/centre_home_view_model.dart';
+import '../../centre/presentation/requests/centre_requests_view_model.dart';
 import '../data/partner_notification.dart';
 import 'notifications_provider.dart';
 
@@ -24,6 +27,11 @@ class PartnerNotificationsListener extends ConsumerWidget {
       ref.read(incomingNotificationProvider.notifier).state = null;
       final role = ref.read(authViewModelProvider).valueOrNull?.role ?? ProviderRole.nurse;
       final route = n.routeFor(role);
+      // A new paid admission: reload the centre's requests and home stats.
+      if (route == AppRoutes.centreRequests) {
+        ref.invalidate(centreRequestsViewModelProvider);
+        ref.invalidate(centreHomeViewModelProvider);
+      }
       final sos = n.kind == NotificationKind.sos;
       final messenger = ScaffoldMessenger.maybeOf(context);
       messenger?.hideCurrentSnackBar();

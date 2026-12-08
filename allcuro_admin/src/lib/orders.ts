@@ -89,10 +89,24 @@ export interface OrderRecord {
   review: string;
   admin_note: string;
   cancel_reason: string;
+  /** Centre admissions: the centre's answer (supabase/centre_admissions.sql). */
+  centre_response?: CentreResponse | null;
+  centre_response_note?: string;
+  centre_response_at?: string | null;
   created_at: string;
   updated_at: string;
   partner?: OrderPartner | null;
 }
+
+export type CentreResponse = 'accepted' | 'declined' | 'waitlisted';
+
+export const CENTRE_RESPONSE_LABEL: Record<CentreResponse, string> = {
+  accepted: 'Centre accepted',
+  declined: 'Centre declined',
+  waitlisted: 'Centre waitlisted',
+};
+
+export const centreResponseTone = (r: CentreResponse): Tone => (r === 'accepted' ? 'green' : r === 'declined' ? 'red' : 'amber');
 
 export interface OrderEvent {
   id: number;

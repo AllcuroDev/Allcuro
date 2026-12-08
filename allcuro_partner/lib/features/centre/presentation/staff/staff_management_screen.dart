@@ -13,10 +13,10 @@ class StaffManagementScreen extends ConsumerWidget {
 
   const StaffManagementScreen({super.key, required this.onBack});
 
-  void _showAddStaffDialog(BuildContext context) {
+  void _showAddStaffDialog(BuildContext context, {StaffMember? member}) {
     showDialog(
       context: context,
-      builder: (context) => const AddEditStaffDialog(),
+      builder: (context) => AddEditStaffDialog(member: member),
     );
   }
 
@@ -122,6 +122,7 @@ class StaffManagementScreen extends ConsumerWidget {
                         padding: const EdgeInsets.only(bottom: 12),
                         child: _StaffRow(
                           member: member,
+                          onEdit: () => _showAddStaffDialog(context, member: member),
                           onDelete: () {
                             ref.read(partnerOnboardingProvider.notifier).removeStaffMember(member.id);
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -162,8 +163,9 @@ class StaffManagementScreen extends ConsumerWidget {
 class _StaffRow extends StatelessWidget {
   final StaffMember member;
   final VoidCallback onDelete;
+  final VoidCallback onEdit;
 
-  const _StaffRow({required this.member, required this.onDelete});
+  const _StaffRow({required this.member, required this.onDelete, required this.onEdit});
 
   @override
   Widget build(BuildContext context) {
@@ -223,6 +225,12 @@ class _StaffRow extends StatelessWidget {
                 color: member.certificateExpiring ? AppColors.warning : AppColors.success,
               ),
             ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.mutedForeground),
+            tooltip: 'Edit',
+            onPressed: onEdit,
+            visualDensity: VisualDensity.compact,
           ),
           IconButton(
             icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.mutedForeground),

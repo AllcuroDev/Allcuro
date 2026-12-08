@@ -3159,3 +3159,79 @@ a.place-card:hover {
     min-height: 36px;
   }
 }
+
+/* ---------- Legal pages (Privacy Policy, Terms, Delete Account) ---------- */
+.legal {
+  line-height: 1.65;
+}
+
+.legal p,
+.legal ul {
+  margin-bottom: 12px;
+}
+
+.legal h2 {
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin: 24px 0 10px;
+}
+
+.legal ul {
+  padding-left: 22px;
+  list-style: disc;
+}
+
+.legal li + li {
+  margin-top: 6px;
+}
+
+.legal a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-weight: 500;
+}
+
+.legal-contact {
+  list-style: none !important;
+  padding-left: 0 !important;
+  display: grid;
+  gap: 8px;
+}
+
+.legal-contact li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.legal-action {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+
+.legal-action form {
+  width: 100%;
+}
+
+.legal-action a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.legal-blockers {
+  padding-left: 22px;
+  list-style: disc;
+  color: #b42318;
+}
+
+.legal-blockers li + li {
+  margin-top: 6px;
+}

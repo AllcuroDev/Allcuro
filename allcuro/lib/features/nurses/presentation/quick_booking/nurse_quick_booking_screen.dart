@@ -5,26 +5,115 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/app_shell.dart';
 import '../../../../core/ui/care_icon.dart';
+import '../../../../core/ui/empty_state.dart';
 import '../../../../core/ui/screen_header.dart';
 import '../../../../core/ui/surface.dart';
 import '../../../../core/utils/currency.dart';
+import '../../../checkout/data/coupons_service.dart';
 import '../../../checkout/presentation/checkout_runner.dart';
+import '../../../checkout/presentation/coupon_box.dart';
 import '../../../location/presentation/location_view_model.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 import '../../../auth/presentation/quick_login_sheet.dart';
 import '../../../services/data/master_services_catalog.dart';
 import '../../../services/data/services_repository.dart';
+import '../../data/models/nurse.dart';
+import '../../data/models/shift_option.dart';
+import '../nurse_detail/nurse_detail_view_model.dart';
 
-/// Every nursing service with a price, from the Supabase catalog.
-List<MasterServiceItem> _nursingServices() =>
-    MasterServicesCatalog.allServices.where((s) => s.isNursing && s.finalPrice != null).toList();
+/// Link to the booking form, carrying whatever has been chosen so far —
+/// same params as the website's `bookingPath` (service, nurse, option, slot).
+String bookingPath({String? service, String? nurse, String? option, String? slot}) {
+  final q = <String, String>{
+    if (service != null && service.isNotEmpty) 'service': service,
+    if (nurse != null && nurse.isNotEmpty) 'nurse': nurse,
+    if (option != null && option.isNotEmpty) 'option': option,
+    if (slot != null && slot.isNotEmpty) 'slot': slot,
+  };
+  return Uri(path: '/nurse-quick-booking', queryParameters: q.isEmpty ? null : q).toString();
+}
 
-/// The admin's top five (Services catalog → "Quick Book Nurse"), topped up in
-/// catalog order when fewer than five are set.
-List<MasterServiceItem> _topFive(List<MasterServiceItem> all) {
-  final ranked = all.where((s) => s.quickBookRank != null).toList()
-    ..sort((a, b) => a.quickBookRank!.compareTo(b.quickBookRank!));
-  return [...ranked, ...all.where((s) => s.quickBookRank == null)].take(5).toList();
+/// Hospital Companion services are non-clinical: the desk assigns a companion, not a nurse.
+const _companionCategory = 'Hospital Companion';
+
+/// One bookable choice: a catalog service, or a chosen partner's own rate
+/// (booked as that partner's offering — `offeringId` in the payments request).
+class _BookOption {
+  final String id;
+  final String title;
+  final String duration;
+  final int price;
+  final String iconKey;
+  final String? offeringId;
+  final int? rank;
+
+  /// Coupon scope = the visit kind the payments function will give this
+  /// booking ('nurse' | 'doctor' | 'physiotherapist').
+  final CouponScope kind;
+
+  const _BookOption({
+    required this.id,
+    required this.title,
+    required this.duration,
+    required this.price,
+    required this.iconKey,
+    this.offeringId,
+    this.rank,
+    this.kind = 'nurse',
+  });
+}
+
+/// Every nursing service with a price (plus the one picked in the app, e.g. a
+/// doctor visit or a companion service). A chosen partner's own rate wins
+/// over the catalog price. Mirrors `allcuro_web/src/pages/NurseBookingPage.tsx`.
+List<_BookOption> _bookOptions({String? serviceId, Nurse? nurse}) {
+  final services = MasterServicesCatalog.allServices;
+  final out = <_BookOption>[];
+  for (final x in services) {
+    ShiftOption? shift;
+    for (final sh in nurse?.shifts ?? const <ShiftOption>[]) {
+      if (sh.serviceId == x.id) {
+        shift = sh;
+        break;
+      }
+    }
+    if (!x.isNursing && x.id != serviceId && shift == null) continue;
+    final price = shift?.price ?? x.finalPrice;
+    if (price == null) continue;
+    final offeringId = shift == null || shift.offeringId.isEmpty ? null : shift.offeringId;
+    out.add(_BookOption(
+      id: x.id,
+      title: x.name,
+      duration: x.duration,
+      price: price,
+      iconKey: x.iconKey,
+      offeringId: offeringId,
+      rank: x.quickBookRank,
+      kind: offeringId != null && nurse != null
+          ? visitKindFrom(nurse.kind)
+          : visitKindFrom('${x.professional} ${x.mainCategory}'),
+    ));
+  }
+  // The admin's "Quick Book Nurse" picks lead, then the rest in catalog order.
+  final ranked = out.where((o) => o.rank != null).toList()..sort((a, b) => a.rank!.compareTo(b.rank!));
+  final sorted = [...ranked, ...out.where((o) => o.rank == null)];
+  // A partner's own rates that aren't tied to a catalog service ("rate-2").
+  final rates = <_BookOption>[];
+  final shifts = nurse?.shifts ?? const <ShiftOption>[];
+  for (var i = 0; i < shifts.length; i++) {
+    final sh = shifts[i];
+    if (sh.serviceId != null && services.any((x) => x.id == sh.serviceId)) continue;
+    rates.add(_BookOption(
+      id: 'rate-$i',
+      title: sh.label,
+      duration: sh.unit,
+      price: sh.price,
+      iconKey: 'nursing',
+      offeringId: sh.offeringId.isEmpty ? null : sh.offeringId,
+      kind: visitKindFrom(nurse!.kind),
+    ));
+  }
+  return [...rates.reversed, ...sorted];
 }
 
 const _timeSlots = [
@@ -35,7 +124,19 @@ const _timeSlots = [
 ];
 
 class NurseQuickBookingScreen extends ConsumerStatefulWidget {
-  const NurseQuickBookingScreen({super.key});
+  /// Catalog service to start with (`?service=`).
+  final String? serviceId;
+
+  /// Partner slug / id to book (`?nurse=`).
+  final String? nurseId;
+
+  /// Option chosen on the partner's card: a service id or `rate-<i>` (`?option=`).
+  final String? optionId;
+
+  /// Arrival time chosen on the partner's card (`?slot=`).
+  final String? slot;
+
+  const NurseQuickBookingScreen({super.key, this.serviceId, this.nurseId, this.optionId, this.slot});
 
   @override
   ConsumerState<NurseQuickBookingScreen> createState() =>
@@ -44,13 +145,14 @@ class NurseQuickBookingScreen extends ConsumerStatefulWidget {
 
 class _NurseQuickBookingScreenState
     extends ConsumerState<NurseQuickBookingScreen> {
-  String? _selectedId; // null → the first of the top five
-  int _selectedSlotIdx = 0; // Default to Instant
+  String? _selectedId; // null → the first option
+  late final List<String> _slots;
+  late int _selectedSlotIdx; // Default to Instant
+  AppliedDiscount? _discount;
   final _nameController = TextEditingController();
   final _ageController = TextEditingController();
   final _addressController = TextEditingController();
   final _notesController = TextEditingController();
-  final _couponController = TextEditingController();
   String _gender = 'Male';
   bool _isBooking = false;
 
@@ -60,13 +162,18 @@ class _NurseQuickBookingScreenState
     _ageController.dispose();
     _addressController.dispose();
     _notesController.dispose();
-    _couponController.dispose();
     super.dispose();
   }
 
   @override
   void initState() {
     super.initState();
+    _selectedId = widget.optionId ?? widget.serviceId;
+    // A time picked on the partner's card is kept (an "instant" one maps to ours).
+    final picked = widget.slot?.trim() ?? '';
+    final custom = picked.isNotEmpty && !picked.startsWith('⚡');
+    _slots = [if (custom && !_timeSlots.contains(picked)) picked, ..._timeSlots];
+    _selectedSlotIdx = custom ? _slots.indexOf(picked) : _slots.indexOf(_timeSlots.first);
     // Start from the address picked in the header (GPS or saved), if any.
     final current = ref.read(locationViewModelProvider).currentAddress;
     if (current.id != 'unset' && current.addressLine.trim().isNotEmpty) {
@@ -89,7 +196,7 @@ class _NurseQuickBookingScreenState
       return;
     }
 
-    final all = _nursingServices();
+    final all = _bookOptions(serviceId: widget.serviceId, nurse: _nurse);
     if (all.isEmpty) return;
     final patientName = _nameController.text.trim();
     final address = _addressController.text.trim();
@@ -100,7 +207,7 @@ class _NurseQuickBookingScreenState
       );
       return;
     }
-    final selectedService = all.firstWhere((s) => s.id == _selectedId, orElse: () => _topFive(all).first);
+    final selectedService = all.firstWhere((s) => s.id == _selectedId, orElse: () => all.first);
     setState(() => _isBooking = true);
     final location = ref.read(locationViewModelProvider.notifier);
     final current = ref.read(locationViewModelProvider).currentAddress;
@@ -108,16 +215,20 @@ class _NurseQuickBookingScreenState
     // picked in the header; otherwise the tracker geocodes the address.
     final sameAddress = address == current.fullAddress;
     final coords = sameAddress || current.lat == null ? await location.visitCoordinates() : null;
-    final coupon = _couponController.text.trim();
+    final coupon = _discount?.code;
+    final slot = _slots[_selectedSlotIdx];
 
-    // The care desk assigns a verified nurse once paid; the price is worked
-    // out by the payments function from the catalog.
+    // The payments function prices this itself: a partner's offering when one
+    // was chosen on their profile, else the catalog service.
     final paid = mounted
         ? await runCheckout(context, ref, {
             'type': 'visit',
-            'serviceId': selectedService.id,
-            'slot': _timeSlots[_selectedSlotIdx],
-            'instant': _selectedSlotIdx == 0,
+            if (selectedService.offeringId != null)
+              'offeringId': selectedService.offeringId
+            else
+              'serviceId': selectedService.id,
+            'slot': slot,
+            'instant': slot == _timeSlots.first,
             'patient': {
               'name': patientName,
               'age': age,
@@ -130,7 +241,7 @@ class _NurseQuickBookingScreenState
             'city': ref.read(authViewModelProvider).userProfile['city'] ?? '',
             if (coords != null) 'lat': coords.lat,
             if (coords != null) 'lng': coords.lng,
-            if (coupon.isNotEmpty) 'couponCode': coupon,
+            if (coupon != null && coupon.isNotEmpty) 'couponCode': coupon,
           })
         : null;
 
@@ -139,8 +250,14 @@ class _NurseQuickBookingScreenState
     if (paid != null) context.go('/bookings/${paid.order.id}');
   }
 
-  /// "Other": every nursing service outside the top five, in a sheet.
-  void _pickOther(List<MasterServiceItem> others, String selectedId) {
+  Nurse? get _nurse {
+    final id = widget.nurseId;
+    if (id == null || id.isEmpty) return null;
+    return ref.read(nurseDetailViewModelProvider(id)).valueOrNull;
+  }
+
+  /// "Other": every service outside the top five, in a sheet.
+  void _pickOther(List<_BookOption> others, String selectedId) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -157,7 +274,7 @@ class _NurseQuickBookingScreenState
             const Padding(
               padding: EdgeInsets.only(bottom: 8),
               child: Text(
-                'All nursing services',
+                'All services',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.ink),
               ),
             ),
@@ -165,9 +282,9 @@ class _NurseQuickBookingScreenState
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                 leading: CareIcon(CareIcons.forItem(s.id, s.iconKey), color: AppColors.primary, size: 22),
-                title: Text(s.name, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                title: Text(s.title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
                 subtitle: s.duration.isEmpty ? null : Text(s.duration, style: const TextStyle(fontSize: 11.5)),
-                trailing: Text(inr(s.finalPrice!), style: const TextStyle(fontWeight: FontWeight.w800)),
+                trailing: Text(inr(s.price), style: const TextStyle(fontWeight: FontWeight.w800)),
                 selected: s.id == selectedId,
                 onTap: () {
                   setState(() => _selectedId = s.id);
@@ -183,7 +300,36 @@ class _NurseQuickBookingScreenState
   @override
   Widget build(BuildContext context) {
     ref.watch(servicesCatalogProvider); // rebuild once the live catalog lands
-    final all = _nursingServices();
+    final nurseId = widget.nurseId ?? '';
+    final nurseAsync = nurseId.isEmpty ? null : ref.watch(nurseDetailViewModelProvider(nurseId));
+    final nurse = nurseAsync?.valueOrNull;
+    final loading = nurseAsync?.isLoading == true;
+    final all = _bookOptions(serviceId: widget.serviceId, nurse: nurse);
+    MasterServiceItem? picked;
+    for (final x in MasterServicesCatalog.allServices) {
+      if (x.id == widget.serviceId) picked = x;
+    }
+    if (all.isEmpty && !loading && MasterServicesCatalog.allServices.isNotEmpty) {
+      // Prices for this booking aren't set yet: the care desk confirms them.
+      return AppShell(
+        currentPath: '/nurse-quick-booking',
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            ScreenHeader(
+              title: 'Book a Visit',
+              subtitle: 'Prices for this booking aren’t set yet',
+              onBack: () => context.canPop() ? context.pop() : context.go('/'),
+            ),
+            const EmptyState(
+              icon: Icons.support_agent_outlined,
+              title: 'Price on request',
+              message: 'Our care desk will confirm the price and assign a verified professional.',
+            ),
+          ],
+        ),
+      );
+    }
     if (all.isEmpty) {
       return AppShell(
         currentPath: '/nurse-quick-booking',
@@ -192,7 +338,7 @@ class _NurseQuickBookingScreenState
           children: [
             ScreenHeader(
               title: 'Quick Nurse Booking',
-              subtitle: 'Loading nursing services…',
+              subtitle: 'Loading services…',
               onBack: () => context.canPop() ? context.pop() : context.go('/'),
             ),
             const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
@@ -200,14 +346,16 @@ class _NurseQuickBookingScreenState
         ),
       );
     }
-    final quick = _topFive(all);
+    final quick = all.take(5).toList();
     final selectedService = all.firstWhere((s) => s.id == _selectedId, orElse: () => quick.first);
     final inQuick = quick.any((s) => s.id == selectedService.id);
     final others = all.where((s) => !quick.any((q) => q.id == s.id)).toList();
-    final basePrice = selectedService.finalPrice!;
-    final platformFee = 99;
-    final gst = ((basePrice + platformFee) * 0.18).toInt();
-    final totalPrice = basePrice + platformFee + gst;
+    final companion = picked != null && picked.mainCategory == _companionCategory && selectedService.id == picked.id;
+    final basePrice = selectedService.price;
+    final discount = (_discount?.amount ?? 0).round();
+    const platformFee = 99;
+    final gst = ((basePrice - discount + platformFee) * 0.18).floor();
+    final totalPrice = basePrice - discount + platformFee + gst;
 
     return AppShell(
       currentPath: '/nurse-quick-booking',
@@ -259,8 +407,8 @@ class _NurseQuickBookingScreenState
                       height: 20,
                       child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                     )
-                  : const Text(
-                      'Pay & Book Nurse',
+                  : Text(
+                      companion ? 'Pay & Book Companion' : nurse != null ? 'Pay & Book ${nurse.name.split(' ').first}' : 'Pay & Book Nurse',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
                     ),
             ),
@@ -271,8 +419,14 @@ class _NurseQuickBookingScreenState
         padding: EdgeInsets.zero,
         children: [
           ScreenHeader(
-            title: 'Quick Nurse Booking',
-            subtitle: 'Verified home nursing delivered in 30-45 mins',
+            title: companion
+                ? 'Book a Hospital Companion'
+                : nurse != null
+                    ? 'Book ${nurse.name}'
+                    : 'Quick Nurse Booking',
+            subtitle: companion
+                ? 'Non-clinical support during a hospital visit'
+                : 'Verified home nursing delivered in 30-45 mins',
             onBack: () {
               if (context.canPop()) {
                 context.pop();
@@ -293,14 +447,16 @@ class _NurseQuickBookingScreenState
                     color: AppColors.primarySoft,
                     borderRadius: BorderRadius.circular(AppRadius.lg),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      Icon(Icons.verified_user_rounded, color: AppColors.primary, size: 20),
-                      SizedBox(width: 10),
+                      const Icon(Icons.verified_user_rounded, color: AppColors.primary, size: 20),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          '100% Govt ID & HPR Registered Nurses · Police Checked · Clinical Grade Safety',
-                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.primary),
+                          companion
+                              ? 'Govt ID & police-verified companions · Non-clinical support only'
+                              : '100% Govt ID & HPR Registered Nurses · Police Checked · Clinical Grade Safety',
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.primary),
                         ),
                       ),
                     ],
@@ -309,8 +465,8 @@ class _NurseQuickBookingScreenState
                 const SizedBox(height: 18),
 
                 // 1. Select Service Type
-                const Text(
-                  '1. What do you need?',
+                Text(
+                  companion ? '1. Select service' : '1. What do you need?',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
                 ),
                 const SizedBox(height: 10),
@@ -325,16 +481,16 @@ class _NurseQuickBookingScreenState
                     for (final s in quick)
                       _QuickTile(
                         asset: CareIcons.forItem(s.id, s.iconKey),
-                        label: s.name,
-                        sub: inr(s.finalPrice!),
+                        label: s.title,
+                        sub: inr(s.price),
                         selected: s.id == selectedService.id,
                         onTap: () => setState(() => _selectedId = s.id),
                       ),
                     if (others.isNotEmpty)
                       _QuickTile(
                         asset: CareIcons.seeAll,
-                        label: inQuick ? 'Other' : selectedService.name,
-                        sub: inQuick ? '${others.length} more' : inr(selectedService.finalPrice!),
+                        label: inQuick ? 'Other' : selectedService.title,
+                        sub: inQuick ? '${others.length} more' : inr(selectedService.price),
                         selected: !inQuick,
                         onTap: () => _pickOther(others, selectedService.id),
                       ),
@@ -348,7 +504,7 @@ class _NurseQuickBookingScreenState
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
                 ),
                 const SizedBox(height: 10),
-                ..._timeSlots.asMap().entries.map((entry) {
+                ..._slots.asMap().entries.map((entry) {
                   final idx = entry.key;
                   final slot = entry.value;
                   final isSelected = _selectedSlotIdx == idx;
@@ -488,8 +644,14 @@ class _NurseQuickBookingScreenState
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     children: [
-                      _PriceRow(label: selectedService.name, amount: inr(basePrice)),
+                      CouponBox(base: basePrice, scope: selectedService.kind, onChanged: (d) => setState(() => _discount = d)),
+                      const SizedBox(height: 14),
+                      _PriceRow(label: selectedService.title, amount: inr(basePrice)),
                       const SizedBox(height: 6),
+                      if (discount > 0) ...[
+                        _PriceRow(label: 'Coupon discount', amount: '−${inr(discount)}'),
+                        const SizedBox(height: 6),
+                      ],
                       _PriceRow(label: 'ALLCURO Quality & Safety Fee', amount: inr(platformFee)),
                       const SizedBox(height: 6),
                       _PriceRow(label: 'GST (18%)', amount: inr(gst)),
@@ -502,8 +664,6 @@ class _NurseQuickBookingScreenState
                         amount: inr(totalPrice),
                         isBold: true,
                       ),
-                      const SizedBox(height: 14),
-                      CouponField(controller: _couponController),
                       const SizedBox(height: 12),
                       const SecurePaymentNote(),
                     ],

@@ -2,12 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../data/centre_inventory_mapping.dart' show rateFromLabel;
 import '../../data/models/bed_slot.dart';
 import '../../data/models/room.dart';
 import '../../../auth/presentation/onboarding_view_model.dart';
 
+/// Add a room (ward, number, beds, price, amenities) — or, given [room], edit
+/// it (web: RoomDialog.tsx).
 class AddEditRoomDialog extends ConsumerStatefulWidget {
-  const AddEditRoomDialog({super.key});
+  final Room? room;
+
+  const AddEditRoomDialog({super.key, this.room});
 
   @override
   ConsumerState<AddEditRoomDialog> createState() => _AddEditRoomDialogState();
@@ -40,6 +45,26 @@ class _AddEditRoomDialogState extends ConsumerState<AddEditRoomDialog> {
     'TV & Wi-Fi',
   ];
 
+  List<int> _bedOptions = const [1, 2, 3, 4, 6];
+
+  @override
+  void initState() {
+    super.initState();
+    final room = widget.room;
+    if (room == null) return;
+    if (!_wards.contains(room.ward)) _wards.add(room.ward);
+    _selectedWard = room.ward;
+    _roomNumCtrl.text = room.roomNumber;
+    final rate = rateFromLabel(room.ratePerDay);
+    _rateCtrl.text = rate == rate.roundToDouble() ? '${rate.toInt()}' : '$rate';
+    _bedCount = room.beds.length;
+    if (!_bedOptions.contains(_bedCount)) _bedOptions = ([..._bedOptions, _bedCount]..sort());
+    _selectedAmenities.addAll(room.amenities);
+    for (final a in room.amenities) {
+      if (!_allAmenities.contains(a)) _allAmenities.add(a);
+    }
+  }
+
   @override
   void dispose() {
     _roomNumCtrl.dispose();
@@ -49,6 +74,32 @@ class _AddEditRoomDialogState extends ConsumerState<AddEditRoomDialog> {
 
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
+
+    final existing = widget.room;
+    if (existing != null) {
+      final title = _roomNumCtrl.text.trim();
+      // Keep the first beds (and their occupancy); add new ones as needed.
+      final beds = existing.beds.take(_bedCount).toList();
+      for (var i = beds.length; i < _bedCount; i++) {
+        beds.add(BedSlot(
+          id: 'b-${existing.id}-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}-${i + 1}',
+          label: 'Bed $title-${String.fromCharCode(65 + i)}',
+          occupied: false,
+        ));
+      }
+      ref.read(partnerOnboardingProvider.notifier).updateRoom(existing.copyWith(
+            ward: _selectedWard,
+            roomNumber: title,
+            ratePerDay: '₹${_rateCtrl.text.trim()}/day',
+            beds: beds,
+            amenities: _selectedAmenities.toList(),
+          ));
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Updated $title'), backgroundColor: AppColors.success),
+      );
+      return;
+    }
 
     final roomId = 'r-${DateTime.now().millisecondsSinceEpoch}';
     final beds = List.generate(
@@ -100,9 +151,9 @@ class _AddEditRoomDialogState extends ConsumerState<AddEditRoomDialog> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Add Room & Beds',
-                        style: TextStyle(
+                      Text(
+                        widget.room == null ? 'Add Room & Beds' : 'Edit Room & Beds',
+                        style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
                           color: AppColors.ink,
@@ -184,7 +235,7 @@ class _AddEditRoomDialogState extends ConsumerState<AddEditRoomDialog> {
                                   borderSide: const BorderSide(color: AppColors.border),
                                 ),
                               ),
-                              items: [1, 2, 3, 4, 6]
+                              items: _bedOptions
                                   .map((n) => DropdownMenuItem(
                                         value: n,
                                         child: Text('$n Bed${n > 1 ? 's' : ''}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
@@ -279,7 +330,10 @@ class _AddEditRoomDialogState extends ConsumerState<AddEditRoomDialog> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
                         elevation: 0,
                       ),
-                      child: const Text('Add Room to Inventory', style: TextStyle(fontWeight: FontWeight.w800)),
+                      child: Text(
+                        widget.room == null ? 'Add Room to Inventory' : 'Save Room',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
                     ),
                   ),
                 ],

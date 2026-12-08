@@ -15,5 +15,5 @@ class NurseRepository {
   Future<bool> setDutyStatus(bool onDuty, String timing, {ProviderRole? role}) =>
       _service.setDutyStatus(onDuty, timing, role: role);
 
-  Future<NursePerformance> getPerformance() => _service.fetchPerformance();
+  Future<NursePerformance> getPerformance({ProviderRole? role}) => _service.fetchPerformance(role: role);
 }

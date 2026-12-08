@@ -13,9 +13,10 @@
 -- calls the functions below, which only work for a signed-in user:
 --   validate_coupon(code, amount, applies_to)   -> discount preview
 --   best_auto_discount(amount, applies_to)      -> best automatic discount
---   redeem_coupon(code, amount, applies_to, booking_ref)   at payment
--- `code` is null in redeem_coupon for an automatic discount (pass its id via
--- p_coupon_id instead).
+-- The `payments` Edge Function calls these as the customer when it prices a
+-- booking; the use is recorded by mark_order_paid (orders.sql) once Cashfree
+-- confirms the payment. redeem_coupon(coupon_id, amount, applies_to,
+-- booking_ref) is kept for the service role only.
 -- ==============================================================================
 
 do $$
@@ -203,10 +204,13 @@ end $$;
 
 revoke all on function public.validate_coupon(text, numeric, text) from public, anon;
 revoke all on function public.best_auto_discount(numeric, text) from public, anon;
-revoke all on function public.redeem_coupon(uuid, numeric, text, text) from public, anon;
+-- redeem_coupon is no longer called by the apps: mark_order_paid (orders.sql)
+-- records the redemption when Cashfree confirms the payment. Calling it as
+-- well would count the same use twice, so it is admin / service role only.
+revoke all on function public.redeem_coupon(uuid, numeric, text, text) from public, anon, authenticated;
 grant execute on function public.validate_coupon(text, numeric, text) to authenticated;
 grant execute on function public.best_auto_discount(numeric, text) to authenticated;
-grant execute on function public.redeem_coupon(uuid, numeric, text, text) to authenticated;
+grant execute on function public.redeem_coupon(uuid, numeric, text, text) to service_role;
 
 -- Starter coupons matching the codes the website used to hard-code (only when empty).
 insert into public.coupons (kind, code, title, discount_type, discount_value, max_discount, per_user_limit, first_booking_only)

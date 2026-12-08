@@ -5,8 +5,11 @@ import '../../../../core/theme/app_theme.dart';
 import '../../data/models/staff_member.dart';
 import '../../../auth/presentation/onboarding_view_model.dart';
 
+/// Add a care staff member — or, given [member], edit them (web: StaffDialog.tsx).
 class AddEditStaffDialog extends ConsumerStatefulWidget {
-  const AddEditStaffDialog({super.key});
+  final StaffMember? member;
+
+  const AddEditStaffDialog({super.key, this.member});
 
   @override
   ConsumerState<AddEditStaffDialog> createState() => _AddEditStaffDialogState();
@@ -19,6 +22,19 @@ class _AddEditStaffDialogState extends ConsumerState<AddEditStaffDialog> {
   final _rateCtrl = TextEditingController();
   StaffRoleType _selectedRole = StaffRoleType.gnmNurse;
   String _selectedRatio = '1:4';
+  static const _ratios = {'1:1': '1:1 (Dedicated)', '1:2': '1:2 (High Care)', '1:3': '1:3 (Standard)', '1:4': '1:4 (Assisted)'};
+
+  @override
+  void initState() {
+    super.initState();
+    final m = widget.member;
+    if (m == null) return;
+    _nameCtrl.text = m.name;
+    _selectedRole = m.roleType;
+    _expCtrl.text = '${m.experienceYears}';
+    _rateCtrl.text = m.shiftRate == m.shiftRate.roundToDouble() ? '${m.shiftRate.toInt()}' : '${m.shiftRate}';
+    _selectedRatio = m.ratio.isEmpty ? '1:4' : m.ratio;
+  }
 
   @override
   void dispose() {
@@ -31,8 +47,9 @@ class _AddEditStaffDialogState extends ConsumerState<AddEditStaffDialog> {
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
 
+    final existing = widget.member;
     final staff = StaffMember(
-      id: 's-${DateTime.now().millisecondsSinceEpoch}',
+      id: existing?.id ?? 's-${DateTime.now().millisecondsSinceEpoch}',
       name: _nameCtrl.text.trim(),
       roleType: _selectedRole,
       qualification:
@@ -40,16 +57,23 @@ class _AddEditStaffDialogState extends ConsumerState<AddEditStaffDialog> {
       experienceYears: int.tryParse(_expCtrl.text.trim()) ?? 0,
       ratio: _selectedRatio,
       shiftRate: double.tryParse(_rateCtrl.text.trim()) ?? 0,
-      isCertified: true,
-      certificateExpiring: false,
+      isCertified: existing?.isCertified ?? true,
+      certificateExpiring: existing?.certificateExpiring ?? false,
     );
 
-    ref.read(partnerOnboardingProvider.notifier).addStaffMember(staff);
+    final notifier = ref.read(partnerOnboardingProvider.notifier);
+    if (existing != null) {
+      notifier.updateStaffMember(staff);
+    } else {
+      notifier.addStaffMember(staff);
+    }
     Navigator.of(context).pop();
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Added ${staff.name} (${staff.roleLabel}) to duty roster'),
+        content: Text(
+          existing != null ? 'Updated ${staff.name}' : 'Added ${staff.name} (${staff.roleLabel}) to duty roster',
+        ),
         backgroundColor: AppColors.success,
       ),
     );
@@ -75,9 +99,9 @@ class _AddEditStaffDialogState extends ConsumerState<AddEditStaffDialog> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Add Care Staff & Nurse',
-                        style: TextStyle(
+                      Text(
+                        widget.member == null ? 'Add Care Staff & Nurse' : 'Edit Care Staff',
+                        style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
                           color: AppColors.ink,
@@ -206,11 +230,10 @@ class _AddEditStaffDialogState extends ConsumerState<AddEditStaffDialog> {
                                   borderSide: const BorderSide(color: AppColors.border),
                                 ),
                               ),
-                              items: const [
-                                DropdownMenuItem(value: '1:1', child: Text('1:1 (Dedicated)')),
-                                DropdownMenuItem(value: '1:2', child: Text('1:2 (High Care)')),
-                                DropdownMenuItem(value: '1:3', child: Text('1:3 (Standard)')),
-                                DropdownMenuItem(value: '1:4', child: Text('1:4 (Assisted)')),
+                              items: [
+                                for (final e in _ratios.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+                                if (!_ratios.containsKey(_selectedRatio))
+                                  DropdownMenuItem(value: _selectedRatio, child: Text(_selectedRatio)),
                               ],
                               onChanged: (v) {
                                 if (v != null) setState(() => _selectedRatio = v);
@@ -255,7 +278,10 @@ class _AddEditStaffDialogState extends ConsumerState<AddEditStaffDialog> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
                         elevation: 0,
                       ),
-                      child: const Text('Add Staff to Roster', style: TextStyle(fontWeight: FontWeight.w800)),
+                      child: Text(
+                        widget.member == null ? 'Add Staff to Roster' : 'Save Staff Member',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
                     ),
                   ),
                 ],

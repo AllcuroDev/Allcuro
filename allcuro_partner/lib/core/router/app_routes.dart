@@ -10,6 +10,12 @@ class AppRoutes {
   static const engagementSelect = '/work-type';
   static const identityVerification = '/verify-identity';
   static const profile = '/profile';
+  static const publicProfile = '/public-profile';
+
+  /// Legal pages — same paths as the website and the customer app.
+  static const privacy = '/privacy';
+  static const terms = '/terms';
+  static const deleteAccount = '/delete-account';
 
   static const nurseSignup = '/nurse/signup';
   static const nurseHome = '/nurse/home';

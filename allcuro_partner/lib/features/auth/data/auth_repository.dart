@@ -41,6 +41,10 @@ class AuthSession {
   /// has actually set one.
   final DateTime? centreSiteVisitAt;
 
+  /// `partners.admin_note` for the active role — why ALLCURO requested
+  /// changes or suspended the profile. Empty when there is none.
+  final String adminNote;
+
   const AuthSession({
     required this.isLoggedIn,
     this.role,
@@ -54,6 +58,7 @@ class AuthSession {
     this.clinicianEngagement,
     this.centreName,
     this.centreSiteVisitAt,
+    this.adminNote = '',
   });
 
   static const initial = AuthSession(isLoggedIn: false);
@@ -70,6 +75,22 @@ class AuthSession {
     ProviderRole.centre => 'Care centre',
     null => 'Partner',
   };
+
+  /// Whether the active role's profile was sent back by ALLCURO for changes.
+  bool get isRejected => switch (role) {
+        ProviderRole.centre => centreVerificationStatus == CentreVerificationStatus.rejected,
+        ProviderRole.nurse || ProviderRole.clinician =>
+          practitionerVerificationStatus == NurseVerificationStatus.rejected,
+        null => false,
+      };
+
+  /// Whether the active role's profile is suspended by ALLCURO.
+  bool get isSuspended => switch (role) {
+        ProviderRole.centre => centreVerificationStatus == CentreVerificationStatus.suspended,
+        ProviderRole.nurse || ProviderRole.clinician =>
+          practitionerVerificationStatus == NurseVerificationStatus.suspended,
+        null => false,
+      };
 
   /// Freelance / full-time for whichever visit-based role is active.
   PartnerEngagement? get engagement => switch (role) {
@@ -139,6 +160,7 @@ class AuthSession {
       clinicianEngagement: clinicianEngagement,
       centreName: centreName,
       centreSiteVisitAt: centreSiteVisitAt,
+      adminNote: adminNote,
     );
   }
 }
@@ -156,9 +178,11 @@ class AuthRepository {
     final loggedIn = await _service.isLoggedIn();
     if (!loggedIn) return AuthSession.initial;
     if (syncFromServer) await _service.syncStatusesFromServer();
+    final role = await _service.getPersistedRole();
     return AuthSession(
       isLoggedIn: true,
-      role: await _service.getPersistedRole(),
+      role: role,
+      adminNote: role == null ? '' : await _service.getAdminNote(role),
       nurseVerificationStatus: await _service.getNurseVerificationStatus(),
       clinicianVerificationStatus: await _service.getClinicianVerificationStatus(),
       centreVerificationStatus: await _service.getCentreVerificationStatus(),

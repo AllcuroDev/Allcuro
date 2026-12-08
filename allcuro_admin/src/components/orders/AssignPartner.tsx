@@ -3,12 +3,15 @@ import { MapPin, Search, Star, UserCheck } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { ACTIVE_VISIT_STATUSES, VISIT_KIND_LABEL, type OrderRecord } from '../../lib/orders';
 
-// Picks an approved partner of the visit's kind and calls
+// Picks an approved partner of the visit's kind (a nurse visit can also go to
+// a caregiver — caregiver services are booked as nurse visits) and calls
 // admin_assign_partner (also used to reassign — that resets the trip and the
-// OTP lock server-side).
+// OTP lock server-side). A partner the customer booked from their profile
+// (item.requestedPartnerId) is listed first.
 
 type Candidate = {
   id: string;
+  kind: string;
   display_name: string;
   city: string;
   locality: string;
@@ -62,6 +65,7 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState<string | null>(null);
+  const requestedId = typeof order.item?.requestedPartnerId === 'string' ? order.item.requestedPartnerId : null;
 
   useEffect(() => {
     if (!order.visit_kind) return;
@@ -70,9 +74,9 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
       const [p, active] = await Promise.all([
         supabase
           .from('partners')
-          .select('id, display_name, city, locality, experience_years, employment_type, rating, review_count, is_available, phone, details')
+          .select('id, kind, display_name, city, locality, experience_years, employment_type, rating, review_count, is_available, phone, details')
           .eq('status', 'approved')
-          .eq('kind', order.visit_kind),
+          .in('kind', order.visit_kind === 'nurse' ? ['nurse', 'caregiver'] : [order.visit_kind]),
         supabase.from('orders').select('partner_id').not('partner_id', 'is', null).in('status', ACTIVE_VISIT_STATUSES),
       ]);
       if (!live) return;
@@ -102,6 +106,7 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
         (!q || `${c.display_name} ${c.city} ${c.locality} ${c.phone}`.toLowerCase().includes(q)),
     );
     const busy = (c: Candidate) => busyCount[c.id] ?? 0;
+    const asked = (c: Candidate) => Number(c.id === requestedId);
     const cmp: Record<Sort, (a: Candidate, b: Candidate) => number> = {
       near: (a, b) =>
         proximity(b) - proximity(a) ||
@@ -112,9 +117,9 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
       rating: (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.review_count - a.review_count,
       experience: (a, b) => b.experience_years - a.experience_years,
     };
-    return out.sort(cmp[sort]);
+    return out.sort((a, b) => asked(b) - asked(a) || cmp[sort](a, b));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, busyCount, query, sort, onlyAvailable, order.city, order.locality]);
+  }, [rows, busyCount, query, sort, onlyAvailable, order.city, order.locality, requestedId]);
 
   const assign = async (c: Candidate) => {
     const re = order.partner_id && order.partner_id !== c.id;
@@ -197,7 +202,11 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
                   <tr key={c.id} className={current ? 'assign-current' : ''}>
                     <td>
                       <div className="partner-name-bold">{c.display_name || 'Unnamed'}</div>
-                      <div className="date-sub">{c.phone || '—'}</div>
+                      <div className="date-sub">
+                        {c.phone || '—'}
+                        {c.kind === 'caregiver' && ' · Caregiver'}
+                      </div>
+                      {c.id === requestedId && <span className="order-badge tone-purple">Booked by the customer</span>}
                     </td>
                     <td>
                       <div>{[c.locality, c.city].filter(Boolean).join(', ') || '—'}</div>

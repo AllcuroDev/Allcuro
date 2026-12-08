@@ -1,13 +1,23 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../data/auth_repository.dart';
+import '../data/auth_service.dart';
 import 'auth_view_model.dart';
 
+const _resendCooldownSeconds = 30;
+
+enum _Step { phone, otp, profile }
+
 /// In-flow Quick Login Bottom Sheet:
-/// Displays a smooth phone + OTP verification flow without navigating away from
-/// the user's current booking or procedure selection.
+/// Real Supabase phone OTP (same as the full /auth/phone screen) without
+/// navigating away from the current booking. Mirrors the website's
+/// `LoginForm.tsx`: phone → OTP → profile details only when the account has
+/// not finished setup yet.
 class QuickLoginSheet extends ConsumerStatefulWidget {
   final String title;
   final String subtitle;
@@ -44,77 +54,198 @@ class QuickLoginSheet extends ConsumerStatefulWidget {
 }
 
 class _QuickLoginSheetState extends ConsumerState<QuickLoginSheet> {
-  int _step = 1; // 1: Phone input, 2: OTP verification, 3: Quick Name
+  late _Step _step;
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _otpController = TextEditingController();
-  final TextEditingController _nameController = TextEditingController(text: 'Customer');
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _emergencyController = TextEditingController();
+  String _city = onboardingCities.first;
+  String _phone = '';
   bool _isLoading = false;
   String? _errorMessage;
+  Timer? _resendTimer;
+  int _resendSecondsLeft = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Signed in earlier but never finished setup: go straight to the profile step.
+    final auth = ref.read(authViewModelProvider);
+    if (auth.status == AuthStatus.authenticated) {
+      _step = _Step.profile;
+      _prefillProfile(auth.userProfile);
+    } else {
+      _step = _Step.phone;
+    }
+  }
 
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _phoneController.dispose();
     _otpController.dispose();
     _nameController.dispose();
+    _emailController.dispose();
+    _emergencyController.dispose();
     super.dispose();
   }
 
-  void _sendOtp() async {
-    final phone = _phoneController.text.trim();
-    if (phone.length < 10) {
-      setState(() => _errorMessage = 'Please enter a valid 10-digit mobile number');
-      return;
-    }
+  void _prefillProfile(Map<String, String> profile) {
+    _nameController.text = profile['name'] ?? '';
+    _emailController.text = profile['email'] ?? '';
+    _emergencyController.text = profile['emergencyContact'] ?? '';
+    final city = profile['city'] ?? '';
+    if (city.isNotEmpty) _city = city;
+  }
 
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-
-    await Future.delayed(const Duration(milliseconds: 600));
-
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      _step = 2;
+  void _startResendCooldown() {
+    _resendTimer?.cancel();
+    setState(() => _resendSecondsLeft = _resendCooldownSeconds);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return timer.cancel();
+      if (_resendSecondsLeft <= 1) {
+        timer.cancel();
+        setState(() => _resendSecondsLeft = 0);
+      } else {
+        setState(() => _resendSecondsLeft -= 1);
+      }
     });
   }
 
-  void _verifyOtp() async {
-    final otp = _otpController.text.trim();
-    if (otp.length < 4) {
-      setState(() => _errorMessage = 'Please enter a valid 4-digit OTP (e.g. 1234)');
+  Future<void> _sendOtp({bool resend = false}) async {
+    final phone = _phoneController.text.replaceAll(RegExp(r'\D'), '');
+    if (phone.length != 10) {
+      setState(() => _errorMessage = 'Enter a valid 10-digit mobile number.');
       return;
     }
-
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
+    try {
+      await ref.read(authRepositoryProvider).sendOtp(phone);
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _phone = phone;
+        _step = _Step.otp;
+        if (!resend) _otpController.clear();
+      });
+      _startResendCooldown();
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = resend ? 'Could not resend code. Try again later.' : 'Something went wrong. Please try again.';
+      });
+    }
+  }
 
-    await Future.delayed(const Duration(milliseconds: 600));
+  Future<void> _verifyOtp() async {
+    final otp = _otpController.text.trim();
+    if (otp.length != 6) {
+      setState(() => _errorMessage = 'Enter the 6-digit code we sent you.');
+      return;
+    }
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+    try {
+      await ref.read(authRepositoryProvider).verifyOtp(phone: _phone, otp: otp);
+      final auth = ref.read(authViewModelProvider.notifier);
+      await auth.onOtpVerified();
+      if (!mounted) return;
+      final state = ref.read(authViewModelProvider);
+      if (state.status == AuthStatus.onboarded) {
+        _finish();
+      } else {
+        // New / incomplete account: one-time profile details.
+        _resendTimer?.cancel();
+        setState(() {
+          _isLoading = false;
+          _step = _Step.profile;
+          _prefillProfile(state.userProfile);
+        });
+      }
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = 'Verification failed. Please try again.';
+      });
+    }
+  }
 
-    if (!mounted) return;
-    // Complete verification in view model
-    await ref.read(authViewModelProvider.notifier).onOtpVerified();
-    await ref.read(authViewModelProvider.notifier).onOnboardingCompleted(
-          name: _nameController.text.trim().isEmpty ? 'Customer' : _nameController.text.trim(),
-          email: 'user@allcuro.health',
-          city: 'Bengaluru',
-          emergencyContact: '+91 98765 43210',
-        );
+  Future<void> _saveProfile() async {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      setState(() => _errorMessage = 'Please enter your full name.');
+      return;
+    }
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+    try {
+      await ref.read(authViewModelProvider.notifier).onOnboardingCompleted(
+            name: name,
+            email: _emailController.text.trim(),
+            city: _city,
+            emergencyContact: _emergencyController.text.trim(),
+          );
+      if (!mounted) return;
+      _finish();
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = 'Could not complete profile setup. Please try again.';
+      });
+    }
+  }
 
-    if (!mounted) return;
+  void _finish() {
+    final messenger = ScaffoldMessenger.of(context);
     Navigator.of(context).pop(true);
     widget.onSuccess?.call();
-
-    ScaffoldMessenger.of(context).showSnackBar(
+    messenger.showSnackBar(
       const SnackBar(
         content: Text('✓ Successfully logged in! You can now proceed.'),
         backgroundColor: AppColors.primary,
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  String get _headerSubtitle {
+    switch (_step) {
+      case _Step.phone:
+        return widget.subtitle;
+      case _Step.otp:
+        return 'Enter the 6-digit code sent to +91 $_phone';
+      case _Step.profile:
+        return 'One-time details to unlock verified home visits, care centre stays and emergency dispatch.';
+    }
   }
 
   @override
@@ -157,8 +288,8 @@ class _QuickLoginSheetState extends ConsumerState<QuickLoginSheet> {
                     color: AppColors.primarySoft,
                     borderRadius: BorderRadius.circular(AppRadius.lg),
                   ),
-                  child: const Icon(
-                    Icons.lock_clock_rounded,
+                  child: Icon(
+                    _step == _Step.profile ? Icons.person_add_alt_1_rounded : Icons.lock_clock_rounded,
                     color: AppColors.primary,
                     size: 24,
                   ),
@@ -169,7 +300,7 @@ class _QuickLoginSheetState extends ConsumerState<QuickLoginSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        widget.title,
+                        _step == _Step.profile ? 'Complete Your Setup' : widget.title,
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
@@ -178,9 +309,7 @@ class _QuickLoginSheetState extends ConsumerState<QuickLoginSheet> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        _step == 1
-                            ? widget.subtitle
-                            : 'Enter the 4-digit code sent to +91 ${_phoneController.text}',
+                        _headerSubtitle,
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.mutedForeground,
@@ -219,177 +348,15 @@ class _QuickLoginSheetState extends ConsumerState<QuickLoginSheet> {
               const SizedBox(height: 14),
             ],
 
-            // STEP 1: Phone Input
-            if (_step == 1) ...[
-              const Text(
-                'Mobile Number',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.ink),
-              ),
-              const SizedBox(height: 6),
-              Container(
-                decoration: BoxDecoration(
-                  color: AppColors.secondary,
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                      decoration: const BoxDecoration(
-                        border: Border(right: BorderSide(color: AppColors.border)),
-                      ),
-                      child: const Text(
-                        '🇮🇳 +91',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.ink),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        controller: _phoneController,
-                        keyboardType: TextInputType.phone,
-                        autofocus: true,
-                        maxLength: 10,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        decoration: const InputDecoration(
-                          hintText: 'Enter 10 digit number',
-                          hintStyle: TextStyle(fontSize: 14, color: AppColors.mutedForeground),
-                          border: InputBorder.none,
-                          counterText: '',
-                        ),
-                        onSubmitted: (_) => _sendOtp(),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: _isLoading ? null : _sendOtp,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 15),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
-                    elevation: 0,
-                  ),
-                  child: _isLoading
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Text(
-                          'Send OTP Verification',
-                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
-                        ),
-                ),
-              ),
-            ],
-
-            // STEP 2: OTP Verification
-            if (_step == 2) ...[
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    '4-Digit OTP Code',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.ink),
-                  ),
-                  InkWell(
-                    onTap: () => setState(() => _step = 1),
-                    child: const Text(
-                      'Change number',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.primary),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  color: AppColors.secondary,
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: TextField(
-                  controller: _otpController,
-                  keyboardType: TextInputType.number,
-                  autofocus: true,
-                  maxLength: 4,
-                  textAlign: TextAlign.center,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.ink, letterSpacing: 16),
-                  decoration: const InputDecoration(
-                    hintText: '••••',
-                    hintStyle: TextStyle(fontSize: 22, color: AppColors.mutedForeground, letterSpacing: 16),
-                    border: InputBorder.none,
-                    counterText: '',
-                  ),
-                  onSubmitted: (_) => _verifyOtp(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              // Test OTP chip for demo convenience
-              InkWell(
-                onTap: () {
-                  _otpController.text = '1234';
-                  _verifyOtp();
-                },
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppColors.primarySoft,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.flash_on_rounded, size: 13, color: AppColors.primary),
-                      SizedBox(width: 4),
-                      Text(
-                        'Auto-fill Demo OTP (1234)',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.primary),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: _isLoading ? null : _verifyOtp,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 15),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
-                    elevation: 0,
-                  ),
-                  child: _isLoading
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Text(
-                          'Verify & Continue Booking',
-                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
-                        ),
-                ),
-              ),
-            ],
+            if (_step == _Step.phone) ..._phoneStep(),
+            if (_step == _Step.otp) ..._otpStep(),
+            if (_step == _Step.profile) ..._profileStep(),
 
             const SizedBox(height: 12),
             Center(
               child: Text(
-                '🔒 100% Secure & ABDM Encrypted verification',
+                '🔒 We only use your number for booking updates and OTPs.',
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w600,
@@ -399,6 +366,275 @@ class _QuickLoginSheetState extends ConsumerState<QuickLoginSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  List<Widget> _phoneStep() => [
+        const _Label('Mobile Number'),
+        const SizedBox(height: 6),
+        Container(
+          decoration: _boxDecoration,
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                decoration: const BoxDecoration(
+                  border: Border(right: BorderSide(color: AppColors.border)),
+                ),
+                child: const Text(
+                  '🇮🇳 +91',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.ink),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _phoneController,
+                  keyboardType: TextInputType.phone,
+                  autofocus: true,
+                  maxLength: 10,
+                  autofillHints: const [AutofillHints.telephoneNumberNational],
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    hintText: 'Enter 10 digit number',
+                    hintStyle: TextStyle(fontSize: 14, color: AppColors.mutedForeground),
+                    border: InputBorder.none,
+                    counterText: '',
+                  ),
+                  onSubmitted: (_) => _sendOtp(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        _PrimaryButton(label: 'Send OTP Verification', loading: _isLoading, onPressed: _sendOtp),
+      ];
+
+  List<Widget> _otpStep() {
+    final canResend = _resendSecondsLeft == 0 && !_isLoading;
+    return [
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          const _Label('6-Digit OTP Code'),
+          InkWell(
+            onTap: _isLoading
+                ? null
+                : () {
+                    _resendTimer?.cancel();
+                    setState(() {
+                      _step = _Step.phone;
+                      _errorMessage = null;
+                      _resendSecondsLeft = 0;
+                    });
+                  },
+            child: const Text(
+              'Change number',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.primary),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 6),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: _boxDecoration,
+        child: TextField(
+          controller: _otpController,
+          keyboardType: TextInputType.number,
+          autofocus: true,
+          maxLength: 6,
+          textAlign: TextAlign.center,
+          autofillHints: const [AutofillHints.oneTimeCode],
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.ink, letterSpacing: 12),
+          decoration: const InputDecoration(
+            hintText: '••••••',
+            hintStyle: TextStyle(fontSize: 22, color: AppColors.mutedForeground, letterSpacing: 12),
+            border: InputBorder.none,
+            counterText: '',
+          ),
+          onChanged: (v) {
+            if (v.length == 6 && !_isLoading) _verifyOtp();
+          },
+          onSubmitted: (_) => _verifyOtp(),
+        ),
+      ),
+      const SizedBox(height: 8),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Text(
+              AuthService.isDemo
+                  ? 'Demo mode: use ${AuthService.demoOtp} as verification code'
+                  : 'Didn’t get it? Check the number above.',
+              style: const TextStyle(fontSize: 11, color: AppColors.mutedForeground),
+            ),
+          ),
+          InkWell(
+            onTap: canResend ? () => _sendOtp(resend: true) : null,
+            child: Text(
+              _resendSecondsLeft > 0 ? 'Resend in ${_resendSecondsLeft}s' : 'Resend code',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: canResend ? AppColors.primary : AppColors.mutedForeground,
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 16),
+      _PrimaryButton(label: 'Verify & Continue', loading: _isLoading, onPressed: _verifyOtp),
+    ];
+  }
+
+  List<Widget> _profileStep() {
+    final cities = [
+      ...onboardingCities,
+      if (!onboardingCities.contains(_city)) _city,
+    ];
+    return [
+      const _Label('Full Name'),
+      const SizedBox(height: 6),
+      _TextBox(controller: _nameController, hint: 'Your full name', icon: Icons.person_outline_rounded, autofocus: true),
+      const SizedBox(height: 14),
+      const _Label('Email Address (Optional)'),
+      const SizedBox(height: 6),
+      _TextBox(
+        controller: _emailController,
+        hint: 'name@domain.com',
+        icon: Icons.email_outlined,
+        keyboardType: TextInputType.emailAddress,
+      ),
+      const SizedBox(height: 14),
+      const _Label('Primary Care Location (City / Area)'),
+      const SizedBox(height: 6),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: _boxDecoration,
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            value: _city,
+            isExpanded: true,
+            icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.mutedForeground),
+            items: [
+              for (final c in cities)
+                DropdownMenuItem(
+                  value: c,
+                  child: Text(
+                    c,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.ink),
+                  ),
+                ),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _city = v);
+            },
+          ),
+        ),
+      ),
+      const SizedBox(height: 14),
+      const _Label('Emergency Family Contact (For Safety & SOS)'),
+      const SizedBox(height: 6),
+      _TextBox(
+        controller: _emergencyController,
+        hint: '+91 phone number & relation',
+        icon: Icons.emergency_outlined,
+        keyboardType: TextInputType.text,
+      ),
+      const SizedBox(height: 16),
+      _PrimaryButton(label: 'Save & Continue', loading: _isLoading, onPressed: _saveProfile),
+    ];
+  }
+
+  static final _boxDecoration = BoxDecoration(
+    color: AppColors.secondary,
+    borderRadius: BorderRadius.circular(AppRadius.lg),
+    border: Border.all(color: AppColors.border),
+  );
+}
+
+class _Label extends StatelessWidget {
+  final String text;
+
+  const _Label(this.text);
+
+  @override
+  Widget build(BuildContext context) => Text(
+        text,
+        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.ink),
+      );
+}
+
+class _TextBox extends StatelessWidget {
+  final TextEditingController controller;
+  final String hint;
+  final IconData icon;
+  final TextInputType? keyboardType;
+  final bool autofocus;
+
+  const _TextBox({
+    required this.controller,
+    required this.hint,
+    required this.icon,
+    this.keyboardType,
+    this.autofocus = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: _QuickLoginSheetState._boxDecoration,
+      child: TextField(
+        controller: controller,
+        keyboardType: keyboardType,
+        autofocus: autofocus,
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.ink),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(fontSize: 14, color: AppColors.mutedForeground),
+          prefixIcon: Icon(icon, size: 20, color: AppColors.mutedForeground),
+          border: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(vertical: 14),
+        ),
+      ),
+    );
+  }
+}
+
+class _PrimaryButton extends StatelessWidget {
+  final String label;
+  final bool loading;
+  final VoidCallback onPressed;
+
+  const _PrimaryButton({required this.label, required this.loading, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton(
+        onPressed: loading ? null : onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.primary,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(vertical: 15),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
+          elevation: 0,
+        ),
+        child: loading
+            ? const SizedBox(
+                height: 20,
+                width: 20,
+                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+              )
+            : Text(label, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
       ),
     );
   }

@@ -1,4 +1,8 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
+import '../core/content/legal_content.dart';
+import '../features/auth/presentation/auth_view_model.dart';
 
 import '../features/auth/presentation/onboarding_screen.dart';
 import '../features/auth/presentation/phone_auth_screen.dart';
@@ -18,7 +22,9 @@ import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/nurses/presentation/nurse_detail/nurse_detail_screen.dart';
 import '../features/nurses/presentation/nurses_list/nurses_list_screen.dart';
 import '../features/nurses/presentation/quick_booking/nurse_quick_booking_screen.dart';
+import '../features/profile/presentation/delete_account_screen.dart';
 import '../features/profile/presentation/faq_screen.dart';
+import '../features/profile/presentation/legal_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
 import '../features/services/presentation/category_services_screen.dart';
 import '../features/services/presentation/service_detail_screen.dart';
@@ -47,7 +53,12 @@ final GoRouter appRouter = GoRouter(
             context.go('/welcome');
           }
         },
-        onAuthenticated: () => context.go('/onboarding'),
+        // Returning users with a complete profile skip the setup screen
+        // (web LoginForm: profile step only when status is 'authenticated').
+        onAuthenticated: () {
+          final status = ProviderScope.containerOf(context, listen: false).read(authViewModelProvider).status;
+          context.go(status == AuthStatus.onboarded ? '/' : '/onboarding');
+        },
       ),
     ),
     GoRoute(
@@ -86,7 +97,12 @@ final GoRouter appRouter = GoRouter(
     ),
     GoRoute(
       path: '/nurse-quick-booking',
-      builder: (context, state) => const NurseQuickBookingScreen(),
+      builder: (context, state) => NurseQuickBookingScreen(
+        serviceId: state.uri.queryParameters['service'],
+        nurseId: state.uri.queryParameters['nurse'],
+        optionId: state.uri.queryParameters['option'],
+        slot: state.uri.queryParameters['slot'],
+      ),
     ),
     GoRoute(
       path: '/nurses/:nurseId',
@@ -152,6 +168,19 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/faq',
       builder: (context, state) => const FaqScreen(),
+    ),
+    // Same paths as the website.
+    GoRoute(
+      path: '/privacy',
+      builder: (context, state) => const LegalScreen(doc: privacyPolicy),
+    ),
+    GoRoute(
+      path: '/terms',
+      builder: (context, state) => const LegalScreen(doc: termsAndConditions),
+    ),
+    GoRoute(
+      path: '/delete-account',
+      builder: (context, state) => const DeleteAccountScreen(),
     ),
   ],
 );

@@ -288,31 +288,63 @@ class PartnerOnboardingNotifier extends StateNotifier<PartnerOnboardingState> {
     return role != null && role.usesNurseShell ? role : null;
   }
 
-  /// Loads skills, rate, consent, bank and uploaded documents from the row.
+  /// The active role (nurse / doctor / centre), or null before one is picked.
+  ProviderRole? get _activeRole => ref.read(authViewModelProvider).valueOrNull?.role;
+
+  static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  /// The required document, marked uploaded from what was actually uploaded
+  /// (`partners.details.documents[id]`) — like the web portal's `centreDocs`.
+  static ComplianceDocItem _withUpload(ComplianceDocItem d, Map<String, dynamic> docs) {
+    final up = UploadedDoc.fromJson(docs[d.id]);
+    if (up == null) return d;
+    final when = up.uploadedAt.toLocal();
+    return ComplianceDocItem(
+      id: d.id,
+      title: d.title,
+      docType: d.docType,
+      fileName: up.fileName,
+      expiry: 'Uploaded ${when.day} ${_months[when.month - 1]} ${when.year}',
+      isUploaded: true,
+    );
+  }
+
+  static BankAccountInfo? _bankFrom(Object? raw) {
+    final bank = (raw as Map?)?.cast<String, dynamic>();
+    if (bank == null) return null;
+    return BankAccountInfo(
+      bankName: '${bank['bankName'] ?? ''}',
+      accountNumber: '${bank['account'] ?? ''}',
+      ifscCode: '${bank['ifsc'] ?? ''}',
+      accountHolderName: '${bank['holder'] ?? ''}',
+      accountType: '${bank['accountType'] ?? 'Savings Account'}',
+      panNumber: '${bank['pan'] ?? ''}',
+    );
+  }
+
+  /// Loads bank and uploaded documents from the row — plus skills, rate and
+  /// consent for nurses / doctors, and compliance documents for a centre.
   Future<void> _hydrate() async {
-    final role = _practitionerRole;
+    final role = _activeRole;
     if (role == null) return;
     final row = await PartnerRemote.fetch(role);
     if (row == null || !mounted) return;
     final details = (row['details'] as Map?)?.cast<String, dynamic>() ?? const {};
     final docs = (details['documents'] as Map?)?.cast<String, dynamic>() ?? const {};
-    final bank = (row['bank'] as Map?)?.cast<String, dynamic>();
+    if (!role.usesNurseShell) {
+      state = state.copyWith(
+        bankAccount: _bankFrom(row['bank']),
+        centreComplianceDocs: [for (final d in state.centreComplianceDocs) _withUpload(d, docs)],
+      );
+      return;
+    }
     final skills = (row['skills'] as List?)?.whereType<String>().toList() ?? const <String>[];
 
     state = state.copyWith(
       nurseSkills: skills.isEmpty ? null : List.unmodifiable(skills),
       nurseDailyRate: (details['dailyRate'] as num?)?.toDouble(),
       nursePoliceConsentDone: details['policeConsent'] == true || details['backgroundConsent'] == true,
-      bankAccount: bank == null
-          ? null
-          : BankAccountInfo(
-              bankName: '${bank['bankName'] ?? ''}',
-              accountNumber: '${bank['account'] ?? ''}',
-              ifscCode: '${bank['ifsc'] ?? ''}',
-              accountHolderName: '${bank['holder'] ?? ''}',
-              accountType: '${bank['accountType'] ?? 'Savings Account'}',
-              panNumber: '${bank['pan'] ?? ''}',
-            ),
+      bankAccount: _bankFrom(row['bank']),
       nurseDocs: [
         for (final d in state.nurseDocs)
           if (UploadedDoc.fromJson(docs[d.id]) case final up?)
@@ -362,10 +394,11 @@ class PartnerOnboardingNotifier extends StateNotifier<PartnerOnboardingState> {
     if (role != null) unawaited(PartnerRemote.saveQuietly(role, details: {'policeConsent': consented}));
   }
 
-  // Bank update
+  /// Bank update — saved to `partners.bank` for every role (centres too, like
+  /// the web portal).
   void updateBankAccount(BankAccountInfo bank) {
     state = state.copyWith(bankAccount: bank);
-    final role = _practitionerRole;
+    final role = _activeRole;
     if (role == null) return;
     unawaited(
       PartnerRemote.saveQuietly(
@@ -402,6 +435,28 @@ class PartnerOnboardingNotifier extends StateNotifier<PartnerOnboardingState> {
     markDocUploaded(docId: doc.id, isCentre: false, fileName: file.fileName);
   }
 
+  /// Uploads a centre compliance document to the private `kyc-documents`
+  /// bucket and records it in `partners.details.documents[doc.id]` for the
+  /// admin (web: `uploadPartnerDocument`). Throws [PartnerSaveException].
+  Future<void> uploadCentreDoc(ComplianceDocItem doc, PickedPhoto file) async {
+    final uploaded = await PartnerRemote.uploadDocument(
+      role: ProviderRole.centre,
+      docId: doc.id,
+      bytes: file.bytes,
+      fileName: file.fileName,
+    );
+    await PartnerRemote.save(ProviderRole.centre, details: {
+      'documents': {doc.id: uploaded.toJson()},
+    });
+    if (!mounted) return;
+    state = state.copyWith(
+      centreComplianceDocs: [
+        for (final d in state.centreComplianceDocs)
+          d.id == doc.id ? _withUpload(d, {doc.id: uploaded.toJson()}) : d,
+      ],
+    );
+  }
+
   // Room additions & edits
   void addRoom(Room room) {
     final sortOrder = state.rooms.length;
@@ -411,6 +466,17 @@ class PartnerOnboardingNotifier extends StateNotifier<PartnerOnboardingState> {
       if (id == null || !mounted) return;
       _remoteIds[room.id] = id;
       state = state.copyWith(rooms: [for (final r in state.rooms) r.id == room.id ? r.copyWith(id: id) : r]);
+    });
+  }
+
+  /// Saves an edited room (ward, number, rate, amenities, beds).
+  void updateRoom(Room room) {
+    state = state.copyWith(rooms: [for (final r in state.rooms) r.id == room.id ? room : r]);
+    _syncInventory((partnerId) async {
+      final id = _remoteIdOf(room.id);
+      if (id == null) return;
+      final current = state.rooms.where((r) => r.id == id || r.id == room.id).firstOrNull;
+      if (current != null) await CentreInventoryRemote.updateRoom(partnerId, id, current);
     });
   }
 
@@ -456,6 +522,16 @@ class PartnerOnboardingNotifier extends StateNotifier<PartnerOnboardingState> {
     });
   }
 
+  void updateStaffMember(StaffMember staff) {
+    state = state.copyWith(staffMembers: [for (final s in state.staffMembers) s.id == staff.id ? staff : s]);
+    _syncInventory((partnerId) async {
+      final id = _remoteIdOf(staff.id);
+      if (id == null) return;
+      final current = state.staffMembers.where((s) => s.id == id || s.id == staff.id).firstOrNull;
+      if (current != null) await CentreInventoryRemote.updateStaff(partnerId, id, current);
+    });
+  }
+
   void removeStaffMember(String staffId) {
     state = state.copyWith(
       staffMembers: state.staffMembers.where((s) => s.id != staffId).toList(),
@@ -477,6 +553,22 @@ class PartnerOnboardingNotifier extends StateNotifier<PartnerOnboardingState> {
         equipmentList: [for (final e in state.equipmentList) e.id == item.id ? e.copyWith(id: id) : e],
       );
     });
+  }
+
+  void updateEquipmentItem(EquipmentItem item) {
+    state = state.copyWith(equipmentList: [for (final e in state.equipmentList) e.id == item.id ? item : e]);
+    _syncInventory((partnerId) async {
+      final id = _remoteIdOf(item.id);
+      if (id == null) return;
+      final current = state.equipmentList.where((e) => e.id == id || e.id == item.id).firstOrNull;
+      if (current != null) await CentreInventoryRemote.updateEquipment(partnerId, id, current);
+    });
+  }
+
+  /// "Available for rent" ↔ "Paused" (`centre_equipment.is_available`).
+  void toggleEquipmentAvailable(String itemId) {
+    final item = state.equipmentList.where((e) => e.id == itemId).firstOrNull;
+    if (item != null) updateEquipmentItem(item.copyWith(isAvailable: !item.isAvailable));
   }
 
   void removeEquipmentItem(String itemId) {
@@ -529,6 +621,9 @@ class PartnerOnboardingNotifier extends StateNotifier<PartnerOnboardingState> {
     await ref
         .read(authViewModelProvider.notifier)
         .setCentreVerificationStatus(CentreVerificationStatus.pendingReview);
+    // partners_guard silently keeps a status a partner may not leave
+    // (approved, suspended, already under review…): show what was stored.
+    await ref.read(authViewModelProvider.notifier).refreshFromServer();
   }
 
   /// Submit a nurse / doctor for admin review: the row moves to
@@ -540,5 +635,7 @@ class PartnerOnboardingNotifier extends StateNotifier<PartnerOnboardingState> {
     await ref
         .read(authViewModelProvider.notifier)
         .setPractitionerVerificationStatus(NurseVerificationStatus.underReview);
+    // As above: the stored status is the truth.
+    await ref.read(authViewModelProvider.notifier).refreshFromServer();
   }
 }

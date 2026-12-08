@@ -5,18 +5,7 @@ import '../../../../core/provider_role.dart';
 import '../../../../core/verification_status.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 
-class StaffMember {
-  String name;
-  String qualification;
-  String role;
-
-  StaffMember({this.name = '', this.qualification = '', this.role = ''});
-
-  bool get isComplete =>
-      name.trim().isNotEmpty && qualification.trim().isNotEmpty && role.trim().isNotEmpty;
-}
-
-/// Every field collected for Home Care Centre setup & onboarding.
+/// Every field the 3-step sign-up collects (same as the web portal's CentreSignupPage).
 class CentreSignupData {
   String businessEmail = '';
   String centreName = '';
@@ -26,49 +15,23 @@ class CentreSignupData {
   /// Years the owner / team has run care services (`partners.experience_years`).
   String experienceYears = '';
   String? ownershipType;
-  String staffRatio = '';
-  String sampleFoodMenu = '';
-
-  final Map<String, String?> documents = {
-    'shop_act': null,
-    'cea': null,
-    'fire_noc': null,
-    'bio_waste': null,
-  };
-
-  final List<StaffMember> staff = [StaffMember()];
-
-  String? siteVisitSlot;
-
-  String bankAccountHolder = '';
-  String bankAccountNumber = '';
-  String bankIfsc = '';
-  String gstNumber = '';
-
-  int photoCount = 0;
-  String pricePerPackage = '';
-  final Set<String> servicesIncluded = {};
-  final Set<String> roomTypes = {};
 }
 
 class CentreSignupState {
   final int stepIndex;
   final CentreSignupData data;
-  final Set<String> uploadingIds;
   final bool isSubmitting;
   final String? error;
 
   const CentreSignupState({
     required this.stepIndex,
     required this.data,
-    this.uploadingIds = const {},
     this.isSubmitting = false,
     this.error,
   });
 
   CentreSignupState copyWith({
     int? stepIndex,
-    Set<String>? uploadingIds,
     bool? isSubmitting,
     String? error,
     bool clearError = false,
@@ -76,7 +39,6 @@ class CentreSignupState {
     return CentreSignupState(
       stepIndex: stepIndex ?? this.stepIndex,
       data: data,
-      uploadingIds: uploadingIds ?? this.uploadingIds,
       isSubmitting: isSubmitting ?? this.isSubmitting,
       error: clearError ? null : (error ?? this.error),
     );
@@ -108,26 +70,6 @@ class CentreSignupViewModel extends AutoDisposeNotifier<CentreSignupState> {
   }
 
   void touch() => state = state.copyWith();
-
-  void addStaffMember() {
-    state.data.staff.add(StaffMember());
-    touch();
-  }
-
-  void removeStaffMember(int index) {
-    if (state.data.staff.length > 1) {
-      state.data.staff.removeAt(index);
-      touch();
-    }
-  }
-
-  Future<void> mockUpload(Map<String, String?> target, String id, String fileName) async {
-    state = state.copyWith(uploadingIds: {...state.uploadingIds, id});
-    await Future.delayed(const Duration(milliseconds: 700));
-    target[id] = fileName;
-    final remaining = {...state.uploadingIds}..remove(id);
-    state = state.copyWith(uploadingIds: remaining);
-  }
 
   /// Saves the centre to `public.partners` (status → onboarding) so it shows
   /// up for the admin, then opens the centre dashboard.

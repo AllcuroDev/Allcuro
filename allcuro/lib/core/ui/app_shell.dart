@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/bookings/data/models/order.dart';
 import '../../features/bookings/presentation/orders_providers.dart';
-import '../../features/location/presentation/location_sheet.dart';
+import '../../features/location/presentation/city_picker_sheet.dart';
 import '../../features/location/presentation/location_view_model.dart';
 import '../../features/notifications/presentation/notifications_providers.dart';
 import '../theme/app_theme.dart';
@@ -123,9 +123,12 @@ class AppShell extends ConsumerWidget {
     final topPadding = MediaQuery.paddingOf(context).top;
 
     final locationState = ref.watch(locationViewModelProvider);
+    // Signed out: just the area / served city (web LocationButton); signed in:
+    // the saved address in use.
+    final signedIn = ref.watch(isSignedInProvider);
     final effectiveAddress = (address != null && address!.isNotEmpty)
         ? address!
-        : locationState.currentAddress.shortAddress;
+        : (signedIn ? locationState.currentAddress.shortAddress : ref.watch(guestPlaceLabelProvider));
     final effectiveArrivalTime =
         arrivalTime ?? locationState.currentAddress.arrivalTime;
 
@@ -421,7 +424,7 @@ class _CompactHeaderDelegate extends SliverPersistentHeaderDelegate {
                 // 1. LEFT: Quick-Commerce Location & Arrival Time Header
                 Expanded(
                   child: Tappable(
-                    onTap: onAddressTap ?? () => LocationSheet.show(context),
+                    onTap: onAddressTap ?? () => openLocationPicker(context),
                     borderRadius: BorderRadius.circular(AppRadius.sm),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,

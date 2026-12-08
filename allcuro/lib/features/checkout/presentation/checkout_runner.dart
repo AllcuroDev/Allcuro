@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../bookings/presentation/payment_failed_sheet.dart';
 import '../data/payments_service.dart';
 
 /// Runs create → Cashfree → verify for [request] and returns the paid
@@ -13,6 +14,13 @@ Future<PaidCheckout?> runCheckout(BuildContext context, WidgetRef ref, Map<Strin
     return await ref.read(checkoutFlowProvider).pay(request);
   } on PaymentException catch (e) {
     message = e.message;
+    // A booking was created but not paid: offer "View booking" / "Try again"
+    // like the website's PaymentDialog. Medicine checkout keeps its snackbar.
+    if (e.orderId != null && request['type'] != 'medicine' && context.mounted) {
+      final choice = await PaymentFailedSheet.show(context, message: message, orderId: e.orderId);
+      if (choice == PaymentFailedChoice.retry && context.mounted) return runCheckout(context, ref, request);
+      return null;
+    }
   } catch (e) {
     debugPrint('Checkout failed: $e');
     message = 'Something went wrong with the payment. No money was taken — please try again.';

@@ -120,6 +120,9 @@ final _cases = <_Case>[
   const _Case('/checkout?equipment=test-wheelchair', seeded: true, keyboard: true),
   const _Case('/profile'),
   const _Case('/faq'),
+  const _Case('/privacy'),
+  const _Case('/terms'),
+  const _Case('/delete-account'),
   const _Case('/notifications'),
   const _Case('/__sheet/quick-login', keyboard: true),
   _Case('/__sheet/quick-login', name: '/__sheet/quick-login (OTP step)', keyboard: true, steps: [

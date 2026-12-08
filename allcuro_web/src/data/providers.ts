@@ -71,6 +71,8 @@ export interface Centre {
   roomTypes: string[]
   about: string
   phone: string
+  /** partners.is_available — the centre's "Accepting new placements" switch. */
+  available: boolean
 }
 
 export interface Equipment {

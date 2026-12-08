@@ -22,11 +22,20 @@ export function CentreListingPage() {
   const ratioErr = !/^\d+\s*:\s*\d+$/.test(draft.ratio.trim()) ? 'Use a ratio like 1:4' : null
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
 
-  const save = () => {
+  const [busy, setBusy] = useState(false)
+
+  const save = async () => {
     setTried(true)
-    if (priceErr || ratioErr) return
-    saveListing({ ...draft, ratio: draft.ratio.replace(/\s/g, '') })
-    toast('Listing updated')
+    if (priceErr || ratioErr || busy) return
+    setBusy(true)
+    try {
+      await saveListing({ ...draft, ratio: draft.ratio.replace(/\s/g, '') })
+      toast('Listing updated')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not save your listing.', 'danger')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -38,7 +47,7 @@ export function CentreListingPage() {
           noValidate
           onSubmit={(e) => {
             e.preventDefault()
-            save()
+            void save()
           }}
         >
           <div className="p-form-grid">
@@ -72,8 +81,8 @@ export function CentreListingPage() {
             </PCard>
           </div>
 
-          <button type="submit" className="p-btn p-btn-primary p-btn-block pc-pill-btn" disabled={!dirty}>
-            Save changes
+          <button type="submit" className="p-btn p-btn-primary p-btn-block pc-pill-btn" disabled={!dirty || busy}>
+            {busy ? 'Saving…' : 'Save changes'}
           </button>
         </form>
       </PBody>

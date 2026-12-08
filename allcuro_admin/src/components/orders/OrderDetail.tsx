@@ -17,10 +17,12 @@ import { supabase } from '../../lib/supabase';
 import {
   ACTIVE_VISIT_STATUSES,
   ASSIGNABLE_STATUSES,
+  CENTRE_RESPONSE_LABEL,
   ORDER_SELECT,
   PAYMENT_LABEL,
   ago,
   canCancel,
+  centreResponseTone,
   channelName,
   copyText,
   fmtDateTime,
@@ -279,6 +281,20 @@ export const OrderDetail: React.FC<Props> = ({ orderId, onClose, onChanged }) =>
             <div>Booked time ended {ago(order.ends_at, now)} — the visit is still open.</div>
           </div>
         )}
+        {order.type === 'centre' && (order.status === 'paid' || order.status === 'confirmed') && (order.centre_response === 'declined' || order.centre_response === 'waitlisted') && (
+          <div className={`order-alert ${order.centre_response === 'waitlisted' ? 'is-amber' : ''}`}>
+            <AlertTriangle size={16} />
+            <div>
+              <b>{CENTRE_RESPONSE_LABEL[order.centre_response]}</b> — {fmtDateTime(order.centre_response_at)}
+              {order.centre_response_note && <div>“{order.centre_response_note}”</div>}
+              <div>
+                {order.centre_response === 'declined'
+                  ? 'Call the family to rebook another centre, or cancel and refund the payment.'
+                  : 'The family is waiting for a bed. Follow up with the centre and the family.'}
+              </div>
+            </div>
+          </div>
+        )}
         {order.status === 'cancelled' && (
           <div className="order-alert is-grey">
             <Ban size={16} />
@@ -373,6 +389,26 @@ export const OrderDetail: React.FC<Props> = ({ orderId, onClose, onChanged }) =>
                     <>
                       <dt>Duration</dt>
                       <dd>{minutesLabel(order.duration_minutes)}</dd>
+                    </>
+                  )}
+                  {order.type === 'centre' && (
+                    <>
+                      <dt>Centre response</dt>
+                      <dd>
+                        {order.centre_response ? (
+                          <>
+                            <span className={`order-badge tone-${centreResponseTone(order.centre_response)}`}>
+                              {CENTRE_RESPONSE_LABEL[order.centre_response]}
+                            </span>{' '}
+                            <span className="date-sub">{fmtDateTime(order.centre_response_at)}</span>
+                            {order.centre_response_note && <div>“{order.centre_response_note}”</div>}
+                          </>
+                        ) : order.payment_status === 'paid' ? (
+                          <span className="date-sub">Waiting for the centre</span>
+                        ) : (
+                          '—'
+                        )}
+                      </dd>
                     </>
                   )}
                   <dt>Updated</dt>

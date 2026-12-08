@@ -79,8 +79,11 @@ class PartnerNotificationsNotifier extends AsyncNotifier<List<PartnerNotificatio
     final current = state.valueOrNull;
     if (current == null || current.every((n) => n.isRead)) return;
     final now = DateTime.now();
+    // Explicit ids: a null list would also mark this account's customer-app
+    // notifications read (mark_notifications_read ignores the audience).
+    final unread = [for (final n in current) if (!n.isRead) n.id];
     state = AsyncValue.data([for (final n in current) n.markedRead(now)]);
-    await NotificationsRemote.markRead(null);
+    await NotificationsRemote.markRead(unread);
   }
 
   void _onChange(PostgresChangePayload payload) {

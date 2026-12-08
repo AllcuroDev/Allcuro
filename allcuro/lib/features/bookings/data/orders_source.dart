@@ -52,6 +52,23 @@ class OrdersSource {
         .map((rows) => rows.isEmpty ? null : PartnerLocation.fromRow(rows.first));
   }
 
+  /// Status history (order_events), oldest first — web `useOrderEvents`.
+  Future<List<OrderEvent>> fetchEvents(String orderId) async {
+    final client = supabaseOrNull;
+    if (client == null || _uid == null) return const [];
+    try {
+      final rows = await client
+          .from('order_events')
+          .select('id, status, actor, note, created_at')
+          .eq('order_id', orderId)
+          .order('created_at');
+      return [for (final r in rows) OrderEvent.fromRow(r)];
+    } catch (e) {
+      debugPrint('Orders: events of $orderId not loaded — $e');
+      return const [];
+    }
+  }
+
   Future<PartnerInfo?> fetchPartner(String partnerId) async {
     final client = supabaseOrNull;
     if (client == null) return null;

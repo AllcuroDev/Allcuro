@@ -1,4 +1,6 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -34,6 +36,19 @@ class AssignedVisitsNotifier extends AsyncNotifier<List<NurseVisit>> {
 
     final channel = VisitsRemote.watch(partnerId, _onChange);
     if (channel != null) ref.onDispose(() => VisitsRemote.unwatch(channel));
+
+    // A reassignment to someone else isn't delivered by realtime (RLS hides
+    // the row), so refetch when the app comes back and once a minute while
+    // it's in the foreground — same as the web portal (nurse/orders.ts).
+    final lifecycle = AppLifecycleListener(onResume: () => unawaited(refresh()));
+    final poll = Timer.periodic(const Duration(seconds: 60), (_) {
+      final appState = WidgetsBinding.instance.lifecycleState;
+      if (appState == null || appState == AppLifecycleState.resumed) unawaited(refresh());
+    });
+    ref.onDispose(() {
+      lifecycle.dispose();
+      poll.cancel();
+    });
     return sortVisits(await VisitsRemote.fetchAssigned(partnerId));
   }
 
@@ -44,7 +59,10 @@ class AssignedVisitsNotifier extends AsyncNotifier<List<NurseVisit>> {
       await future;
       return;
     }
-    state = await AsyncValue.guard(() async => sortVisits(await VisitsRemote.fetchAssigned(partnerId)));
+    final next = await AsyncValue.guard(() async => sortVisits(await VisitsRemote.fetchAssigned(partnerId)));
+    // Keep showing the last good list if a background refetch fails (offline).
+    if (next.hasError && state.hasValue) return;
+    state = next;
   }
 
   /// Puts a row an RPC returned into the list straight away.

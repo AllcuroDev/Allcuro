@@ -1,17 +1,20 @@
 // Centre-side models and reference lists — the web twin of
-// allcuro_partner/lib/features/centre/data. Nothing here is seeded: there is no
-// placements / revenue / reviews backend yet, and rooms, staff, equipment and
-// documents are whatever the centre adds itself (see ./state.ts).
+// allcuro_partner/lib/features/centre/data. Nothing here is seeded: admissions
+// come from public.orders (./admissions.ts), revenue from partner_earnings, and
+// rooms, staff, equipment and documents are whatever the centre adds itself
+// (see ./state.ts).
 
 // ---------------------------------------------------------------- models
 
-/** One incoming placement request (models/placement_request_summary.dart). */
+/** One paid admission waiting for the centre's answer (models/placement_request_summary.dart). */
 export interface PlacementRequest {
   id: string
   careType: string
   familyContact: string
   preference: string
   duration: string
+  /** orders.centre_response = 'waitlisted'. */
+  waitlisted: boolean
 }
 
 /** One bed inside a room (models/bed_slot.dart). */

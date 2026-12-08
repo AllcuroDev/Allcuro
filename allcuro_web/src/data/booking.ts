@@ -62,6 +62,20 @@ export function visitBill(serviceLabel: string, base: number, discount = 0): Bil
 
 export const billTotal = (lines: BillLine[]) => lines.reduce((sum, l) => sum + l.amount, 0)
 
+export type VisitKind = 'nurse' | 'doctor' | 'physiotherapist'
+
+/**
+ * A home visit's kind, worked out exactly like the payments function's kindFrom():
+ * from the booked partner's kind, or a catalog service's "professional" text +
+ * category. Coupons are scoped per visit kind, so the preview must use the same.
+ */
+export function visitKindFrom(text: string): VisitKind {
+  const s = text.toLowerCase()
+  if (s.includes('physio')) return 'physiotherapist'
+  if (s.includes('doctor') || s.includes('physician') || s.startsWith('dr')) return 'doctor'
+  return 'nurse'
+}
+
 // Coupons and automatic discounts come from the admin panel: see lib/coupons.ts.
 
 /** Link to the booking form, carrying whatever has been chosen so far. */

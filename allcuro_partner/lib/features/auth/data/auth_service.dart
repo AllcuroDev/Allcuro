@@ -42,6 +42,10 @@ class AuthService {
   static const _nurseEngagementKey = 'auth.nurse_engagement';
   static const _clinicianEngagementKey = 'auth.clinician_engagement';
 
+  /// `partners.admin_note` per role — why ALLCURO asked for changes or
+  /// suspended the profile (shown on home and profile).
+  static String _adminNoteKey(ProviderRole role) => 'auth.${role.name}_admin_note';
+
   static const demoOtp = PhoneAuth.demoOtp;
   static bool get isDemo => PhoneAuth.isDemo;
 
@@ -90,13 +94,16 @@ class AuthService {
     try {
       rows = await client
           .from('partners')
-          .select('role, kind, status, display_name, site_visit_at, identity, details')
+          .select('role, kind, status, display_name, admin_note, site_visit_at, identity, details')
           .eq('user_id', userId);
     } catch (_) {
       return; // Offline — keep the cached statuses.
     }
     for (final row in rows.cast<Map<String, dynamic>>()) {
       final status = row['status'] as String? ?? 'incomplete';
+      for (final role in ProviderRole.values) {
+        if (role.name == row['role']) await _setAdminNote(role, row['admin_note'] as String? ?? '');
+      }
       switch (row['role']) {
         case 'centre':
           await setCentreVerificationStatus(_centreStatusFromDb(status));
@@ -152,6 +159,8 @@ class AuthService {
         'onboarding' => NurseVerificationStatus.onboarding,
         'under_review' || 'site_visit_scheduled' => NurseVerificationStatus.underReview,
         'approved' => NurseVerificationStatus.verified,
+        'rejected' => NurseVerificationStatus.rejected,
+        'suspended' => NurseVerificationStatus.suspended,
         _ => _byName(NurseVerificationStatus.values, status) ?? NurseVerificationStatus.incomplete,
       };
 
@@ -160,6 +169,8 @@ class AuthService {
         'under_review' => CentreVerificationStatus.pendingReview,
         'site_visit_scheduled' => CentreVerificationStatus.siteVisitScheduled,
         'approved' => CentreVerificationStatus.verified,
+        'rejected' => CentreVerificationStatus.rejected,
+        'suspended' => CentreVerificationStatus.suspended,
         _ => _byName(CentreVerificationStatus.values, status) ?? CentreVerificationStatus.incomplete,
       };
 
@@ -253,6 +264,21 @@ class AuthService {
     }
   }
 
+  /// The admin's note for [role] (empty when there is none).
+  Future<String> getAdminNote(ProviderRole role) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_adminNoteKey(role))?.trim() ?? '';
+  }
+
+  Future<void> _setAdminNote(ProviderRole role, String note) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (note.trim().isEmpty) {
+      await prefs.remove(_adminNoteKey(role));
+    } else {
+      await prefs.setString(_adminNoteKey(role), note.trim());
+    }
+  }
+
   /// Doctor or physiotherapist, picked on the role screen.
   Future<ClinicianProfession?> getClinicianProfession() async {
     final prefs = await SharedPreferences.getInstance();
@@ -336,5 +362,8 @@ class AuthService {
     await prefs.remove(_clinicianProfessionKey);
     await prefs.remove(_nurseEngagementKey);
     await prefs.remove(_clinicianEngagementKey);
+    for (final role in ProviderRole.values) {
+      await prefs.remove(_adminNoteKey(role));
+    }
   }
 }

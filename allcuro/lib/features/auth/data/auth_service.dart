@@ -13,6 +13,19 @@ class AuthException implements Exception {
   String toString() => message;
 }
 
+/// Areas offered in the profile setup — same list as the website's
+/// `onboardingCities` (`allcuro_web/src/state/auth.ts`).
+const onboardingCities = [
+  'Indiranagar, Bengaluru',
+  'Koramangala, Bengaluru',
+  'HSR Layout, Bengaluru',
+  'Whitefield, Bengaluru',
+  'Jayanagar, Bengaluru',
+  'Bandra West, Mumbai',
+  'South Delhi, New Delhi',
+  'Jubilee Hills, Hyderabad',
+];
+
 /// Customer sign-in: phone OTP through Supabase Auth ([PhoneAuth]), with the
 /// profile kept in `public.profiles` — the same data the website uses
 /// (`allcuro_web/src/state/auth.ts`). SharedPreferences is only a cache so

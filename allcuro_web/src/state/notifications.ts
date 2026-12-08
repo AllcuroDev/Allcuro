@@ -112,7 +112,8 @@ export async function markNotificationsRead(ids?: string[]) {
   const changed = new Set(inbox.get().items.filter(hit).map((n) => n.id))
   if (!changed.size) return
   inbox.set((s) => ({ ...s, items: s.items.map((n) => (changed.has(n.id) ? { ...n, read_at: stamp } : n)) }))
-  const { error } = await supabase.rpc('mark_notifications_read', { p_ids: ids ?? null })
+  // Always the explicit ids: p_ids = null would also clear this account's partner-portal notifications.
+  const { error } = await supabase.rpc('mark_notifications_read', { p_ids: [...changed] })
   // Put the badge back if the server didn't take it.
   if (error) inbox.set((s) => ({ ...s, items: s.items.map((n) => (changed.has(n.id) ? { ...n, read_at: null } : n)) }))
 }

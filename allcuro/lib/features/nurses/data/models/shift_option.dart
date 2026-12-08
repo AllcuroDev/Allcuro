@@ -16,6 +16,9 @@ abstract class ShiftOption with _$ShiftOption {
     /// Price before the admin's discount; 0 when there is none.
     @Default(0) int mrp,
     String? serviceId,
+
+    /// partner_offerings_public.id — what checkout sends as `offeringId`.
+    @Default('') String offeringId,
   }) = _ShiftOption;
 
   factory ShiftOption.fromJson(Map<String, dynamic> json) => _$ShiftOptionFromJson(json);

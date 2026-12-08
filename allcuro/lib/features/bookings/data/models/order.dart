@@ -195,6 +195,8 @@ class Order {
   final String? partnerId;
   final DateTime? paidAt;
   final DateTime? assignedAt;
+  final DateTime? enRouteAt;
+  final DateTime? arrivedAt;
   final DateTime? startedAt;
   final DateTime? endsAt;
   final DateTime? completedAt;
@@ -202,7 +204,13 @@ class Order {
   final int? rating;
   final String review;
   final String cancelReason;
+
+  /// Centre admissions: the centre's answer (`orders.centre_response`) —
+  /// '' (not yet), 'accepted', 'declined' or 'waitlisted' — and its note.
+  final String centreResponse;
+  final String centreResponseNote;
   final DateTime? createdAt;
+  final DateTime? updatedAt;
 
   const Order({
     required this.id,
@@ -232,6 +240,8 @@ class Order {
     this.partnerId,
     this.paidAt,
     this.assignedAt,
+    this.enRouteAt,
+    this.arrivedAt,
     this.startedAt,
     this.endsAt,
     this.completedAt,
@@ -239,7 +249,10 @@ class Order {
     this.rating,
     this.review = '',
     this.cancelReason = '',
+    this.centreResponse = '',
+    this.centreResponseNote = '',
     this.createdAt,
+    this.updatedAt,
   });
 
   factory Order.fromRow(Map<String, dynamic> r) {
@@ -273,6 +286,8 @@ class Order {
       partnerId: partner.isEmpty ? null : partner,
       paidAt: _date(r['paid_at']),
       assignedAt: _date(r['assigned_at']),
+      enRouteAt: _date(r['en_route_at']),
+      arrivedAt: _date(r['arrived_at']),
       startedAt: _date(r['started_at']),
       endsAt: _date(r['ends_at']),
       completedAt: _date(r['completed_at']),
@@ -280,12 +295,22 @@ class Order {
       rating: (r['rating'] as num?)?.toInt(),
       review: _text(r['review']),
       cancelReason: _text(r['cancel_reason']),
+      centreResponse: _text(r['centre_response']),
+      centreResponseNote: _text(r['centre_response_note']).trim(),
       createdAt: _date(r['created_at']),
+      updatedAt: _date(r['updated_at']),
     );
   }
 
   bool get isVisit => type == OrderType.visit;
   bool get isPaid => paymentStatus == 'paid';
+  bool get isRefunded => paymentStatus == 'refunded';
+
+  /// Money was taken at some point (refunded orders were paid first).
+  bool get wasPaid => isPaid || isRefunded;
+
+  /// Active & upcoming (web `isActive`): paid…in progress.
+  bool get isActive => OrderStatus.active.contains(status);
   bool get isClosed => OrderStatus.closed.contains(status);
 
   /// The start OTP is readable (rpc my_order_otp) only in these states.
@@ -328,13 +353,17 @@ abstract final class OrderStatus {
   static const otpVisible = {paid, assigned, enRoute, arrived};
   static const tracking = {assigned, enRoute, arrived, inProgress};
   static const closed = {completed, cancelled, paymentFailed};
+  static const active = {paid, assigned, confirmed, enRoute, arrived, inProgress};
 
   /// Short label for a badge / list row. [partnerName] is the assigned
   /// partner's display name, when known.
   static String label(Order o, {String? partnerName}) {
     final who = (partnerName ?? '').trim();
+    if (!o.isVisit && !{awaitingPayment, paymentFailed, cancelled}.contains(o.status)) {
+      return _nonVisitLabels[o.type]?[o.status] ?? 'Confirmed';
+    }
     return switch (o.status) {
-      awaitingPayment => 'Awaiting payment',
+      awaitingPayment => 'Payment pending',
       paymentFailed => 'Payment failed',
       paid => o.isVisit ? 'Finding your ${o.professional}' : 'Paid · being confirmed',
       assigned => who.isNotEmpty ? '$who assigned' : '${_cap(o.professional)} assigned',
@@ -348,7 +377,32 @@ abstract final class OrderStatus {
     };
   }
 
+  /// Web `NON_VISIT_LABELS` (allcuro_web/src/state/orders.ts).
+  static const _nonVisitLabels = <OrderType, Map<String, String>>{
+    OrderType.centre: {paid: 'Booking received', confirmed: 'Admission confirmed', inProgress: 'Admitted', completed: 'Discharged'},
+    OrderType.equipment: {paid: 'Order received', confirmed: 'Confirmed', inProgress: 'Delivered · Active rental', completed: 'Returned'},
+    OrderType.medicine: {paid: 'Order placed', confirmed: 'Pharmacist verified', inProgress: 'Out for delivery', completed: 'Delivered'},
+  };
+
   static String _cap(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+}
+
+/// One row of `order_events` — the status history of an order.
+@immutable
+class OrderEvent {
+  final String status;
+  final String actor;
+  final String note;
+  final DateTime? createdAt;
+
+  const OrderEvent({required this.status, this.actor = '', this.note = '', this.createdAt});
+
+  factory OrderEvent.fromRow(Map<String, dynamic> r) => OrderEvent(
+        status: _text(r['status']),
+        actor: _text(r['actor']),
+        note: _text(r['note']),
+        createdAt: _date(r['created_at']),
+      );
 }
 
 /// The assigned partner, from `partners_public`.

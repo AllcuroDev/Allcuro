@@ -21,6 +21,7 @@ class CentreSignupScreen extends ConsumerWidget {
         return d.centreName.trim().isNotEmpty &&
             d.centreType != null &&
             d.yearEstablished.trim().isNotEmpty &&
+            yearEstablishedError(d.yearEstablished) == null &&
             d.experienceYears.trim().isNotEmpty;
       case 1:
         return d.businessEmail.trim().contains('@');

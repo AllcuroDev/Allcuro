@@ -4,16 +4,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/provider_role.dart';
 import '../../../../core/network/partner_remote.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/ui/admin_note_card.dart';
 import '../../../../core/ui/app_shell.dart';
 import '../../../../core/ui/surface.dart';
 import '../../../../core/ui/tappable.dart';
 import '../../../../core/ui/tool_tile.dart';
 import '../../../../core/verification_status.dart';
-import '../../../auth/data/auth_service.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 import '../../../auth/presentation/onboarding_view_model.dart';
 import '../../data/models/placement_request_summary.dart';
 import 'centre_home_view_model.dart';
+
+/// "Good morning," / "Good afternoon," / "Good evening," — same as the web portal.
+String _greeting() {
+  final h = DateTime.now().hour;
+  return h < 12 ? 'Good morning,' : (h < 17 ? 'Good afternoon,' : 'Good evening,');
+}
 
 class CentreHomeScreen extends ConsumerWidget {
   final ValueChanged<int> onTabSelected;
@@ -28,6 +34,7 @@ class CentreHomeScreen extends ConsumerWidget {
   final VoidCallback onOpenPromotions;
   final VoidCallback onOpenEquipment;
   final VoidCallback onOpenBankAccount;
+  final VoidCallback onOpenPublicProfile;
 
   const CentreHomeScreen({
     super.key,
@@ -43,6 +50,7 @@ class CentreHomeScreen extends ConsumerWidget {
     required this.onOpenPromotions,
     required this.onOpenEquipment,
     required this.onOpenBankAccount,
+    required this.onOpenPublicProfile,
   });
 
   @override
@@ -61,6 +69,7 @@ class CentreHomeScreen extends ConsumerWidget {
       child: summary.when(
         data: (data) => _CentreHomeContent(
           status: status,
+          adminNote: session?.adminNote ?? '',
           centreName: session?.displayName ?? 'Your centre',
           siteVisitAt: session?.centreSiteVisitAt,
           onboardingState: onboardingState,
@@ -75,6 +84,7 @@ class CentreHomeScreen extends ConsumerWidget {
           onOpenPromotions: onOpenPromotions,
           onOpenEquipment: onOpenEquipment,
           onOpenBankAccount: onOpenBankAccount,
+          onOpenPublicProfile: onOpenPublicProfile,
         ),
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(child: Text('Could not load dashboard: $error')),
@@ -85,6 +95,7 @@ class CentreHomeScreen extends ConsumerWidget {
 
 class _CentreHomeContent extends ConsumerWidget {
   final CentreVerificationStatus status;
+  final String adminNote;
   final String centreName;
   final DateTime? siteVisitAt;
   final PartnerOnboardingState onboardingState;
@@ -99,9 +110,11 @@ class _CentreHomeContent extends ConsumerWidget {
   final VoidCallback onOpenPromotions;
   final VoidCallback onOpenEquipment;
   final VoidCallback onOpenBankAccount;
+  final VoidCallback onOpenPublicProfile;
 
   const _CentreHomeContent({
     required this.status,
+    required this.adminNote,
     required this.centreName,
     required this.siteVisitAt,
     required this.onboardingState,
@@ -116,6 +129,7 @@ class _CentreHomeContent extends ConsumerWidget {
     required this.onOpenPromotions,
     required this.onOpenEquipment,
     required this.onOpenBankAccount,
+    required this.onOpenPublicProfile,
   });
 
   @override
@@ -123,6 +137,8 @@ class _CentreHomeContent extends ConsumerWidget {
     final isVerified = status == CentreVerificationStatus.verified;
     final isUnderReview = status == CentreVerificationStatus.pendingReview ||
         status == CentreVerificationStatus.siteVisitScheduled;
+    final isRejected = status == CentreVerificationStatus.rejected;
+    final isSuspended = status == CentreVerificationStatus.suspended;
 
     final totalBeds = onboardingState.rooms.fold<int>(0, (sum, r) => sum + r.beds.length);
     final occupiedBeds = onboardingState.rooms.fold<int>(
@@ -140,8 +156,8 @@ class _CentreHomeContent extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Good morning,',
+              Text(
+                _greeting(),
                 style: TextStyle(fontSize: 14, color: AppColors.mutedForeground),
               ),
               Text(
@@ -153,9 +169,20 @@ class _CentreHomeContent extends ConsumerWidget {
               // ========================================================
               // STAGE 1: ONBOARDING & ACTIVATION HUB (INCOMPLETE)
               // ========================================================
+              if (isRejected || isSuspended) ...[
+                AdminNoteCard(
+                  suspended: isSuspended,
+                  note: adminNote,
+                  action: PublicProfileButton(onTap: onOpenPublicProfile),
+                ),
+                const SizedBox(height: 16),
+              ],
               if (!isVerified && !isUnderReview) ...[
                 _SetupProgressHub(
                   onboarding: onboardingState,
+                  // Centres may resubmit after a rejection; a suspension is ALLCURO's to lift.
+                  resubmit: isRejected,
+                  canSubmitStatus: !isSuspended,
                   onOpenCompliance: onOpenCompliance,
                   onOpenBankAccount: onOpenBankAccount,
                   onOpenRooms: onSeeRooms,
@@ -190,16 +217,12 @@ class _CentreHomeContent extends ConsumerWidget {
               if (isUnderReview) ...[
                 _SiteVisitTimelineCard(
                   status: status,
+                  onOpenPublicProfile: onOpenPublicProfile,
                   siteVisitAt: siteVisitAt,
                   onboarding: onboardingState,
                   onOpenCompliance: onOpenCompliance,
                   onOpenRooms: onSeeRooms,
                   onOpenEquipment: onOpenEquipment,
-                  onAdvanceToVerified: () {
-                    ref.read(authViewModelProvider.notifier).setCentreVerificationStatus(
-                          CentreVerificationStatus.verified,
-                        );
-                  },
                 ),
               ],
 
@@ -317,7 +340,7 @@ class _CentreHomeContent extends ConsumerWidget {
                 ? const Padding(
                     padding: EdgeInsets.symmetric(vertical: 16),
                     child: Text(
-                      "No placement requests yet. You'll see them here once families start enquiring.",
+                      "No placement requests yet. You'll see them here once families start booking.",
                       style: TextStyle(color: AppColors.mutedForeground),
                     ),
                   )
@@ -375,9 +398,13 @@ class _SetupProgressHub extends StatelessWidget {
   final VoidCallback onOpenStaff;
   final VoidCallback onOpenEquipment;
   final VoidCallback onSubmitForReview;
+  final bool resubmit;
+  final bool canSubmitStatus;
 
   const _SetupProgressHub({
     required this.onboarding,
+    this.resubmit = false,
+    this.canSubmitStatus = true,
     required this.onOpenCompliance,
     required this.onOpenBankAccount,
     required this.onOpenRooms,
@@ -390,7 +417,7 @@ class _SetupProgressHub extends StatelessWidget {
   Widget build(BuildContext context) {
     final completedCount = onboarding.centreCompletedStepsCount;
     final percentage = (onboarding.centreCompletionPercentage * 100).toInt();
-    final canSubmit = onboarding.canSubmitCentreForReview;
+    final canSubmit = canSubmitStatus && onboarding.canSubmitCentreForReview;
 
     return Surface(
       padding: const EdgeInsets.all(16),
@@ -515,9 +542,9 @@ class _SetupProgressHub extends StatelessWidget {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
                 elevation: 0,
               ),
-              child: const Text(
-                'Submit for Review & Schedule Site Visit',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+              child: Text(
+                resubmit ? 'Resubmit for Review' : 'Submit for Review & Schedule Site Visit',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
               ),
             ),
           ),
@@ -534,16 +561,16 @@ class _SiteVisitTimelineCard extends StatelessWidget {
   final VoidCallback onOpenCompliance;
   final VoidCallback onOpenRooms;
   final VoidCallback onOpenEquipment;
-  final VoidCallback onAdvanceToVerified;
+  final VoidCallback onOpenPublicProfile;
 
   const _SiteVisitTimelineCard({
     required this.status,
+    required this.onOpenPublicProfile,
     required this.siteVisitAt,
     required this.onboarding,
     required this.onOpenCompliance,
     required this.onOpenRooms,
     required this.onOpenEquipment,
-    required this.onAdvanceToVerified,
   });
 
   static String _formatVisit(DateTime d) {
@@ -653,40 +680,9 @@ class _SiteVisitTimelineCard extends StatelessWidget {
             time: visitAt != null ? 'Scheduled for ${_formatVisit(visitAt)}' : 'Not scheduled yet',
           ),
           const _AuditStepRow(title: 'Approval & listing goes live', isDone: false, time: 'Awaiting ALLCURO review'),
+          const SizedBox(height: 6),
+          PublicProfileButton(onTap: onOpenPublicProfile),
 
-          // Demo-build-only advance action (no Supabase keys).
-          if (AuthService.isDemo) ...[
-          const SizedBox(height: 14),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.secondary,
-              borderRadius: BorderRadius.circular(AppRadius.md),
-            ),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Demo build only: simulate admin approval.',
-                    style: TextStyle(fontSize: 11, color: AppColors.mutedForeground),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                TextButton(
-                  onPressed: onAdvanceToVerified,
-                  style: TextButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: AppColors.primaryForeground,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
-                  ),
-                  child: const Text('Approve & Go Live', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
-                ),
-              ],
-            ),
-          ),
-          ],
         ],
       ),
     );

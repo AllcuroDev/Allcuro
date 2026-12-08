@@ -45,6 +45,7 @@ Centre centreFromRow(Map<String, dynamic> p) {
     roomTypes: rowList(p, 'room_types'),
     about: rowText(p, 'bio'),
     phone: rowText(p, 'public_phone'),
+    isAvailable: p['is_available'] != false,
     scores: const [],
   );
 }

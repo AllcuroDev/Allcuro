@@ -12,6 +12,7 @@ import '../../../../core/utils/currency.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 import '../../../auth/presentation/quick_login_sheet.dart';
 import '../../data/models/nurse.dart';
+import '../quick_booking/nurse_quick_booking_screen.dart' show bookingPath;
 import 'nurse_detail_view_model.dart';
 
 const _checks = [
@@ -89,7 +90,7 @@ class _NurseDetail extends ConsumerWidget {
     final isAuthenticated =
         authState.status == AuthStatus.onboarded || authState.status == AuthStatus.authenticated;
 
-    void proceed() => context.push('/nurse-quick-booking');
+    void proceed() => context.push(bookingPath(nurse: nurse.id));
 
     if (isAuthenticated) {
       proceed();

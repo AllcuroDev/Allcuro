@@ -24,7 +24,11 @@ import '../../bookings/data/models/order.dart';
 class PaymentException implements Exception {
   final String message;
 
-  const PaymentException(this.message);
+  /// The booking (orders.id) created before the payment failed, if any — so
+  /// the customer can open it from the failure screen (web PaymentDialog).
+  final String? orderId;
+
+  const PaymentException(this.message, {this.orderId});
 
   @override
   String toString() => message;
@@ -188,10 +192,18 @@ class CheckoutFlow {
   /// Resolves with the paid booking; throws [PaymentException] otherwise.
   Future<PaidCheckout> pay(Map<String, dynamic> request) async {
     final checkout = await _payments.create(request);
-    await _gateway.open(checkout);
-    final order = await _payments.verify(checkout.orderId);
+    final Order order;
+    try {
+      await _gateway.open(checkout);
+      order = await _payments.verify(checkout.orderId);
+    } on PaymentException catch (e) {
+      throw PaymentException(e.message, orderId: checkout.orderId);
+    }
     if (order.paymentStatus != 'paid') {
-      throw const PaymentException('Payment was not completed. No money was taken — you can try again.');
+      throw PaymentException(
+        'Payment was not completed. No money was taken — you can try again.',
+        orderId: checkout.orderId,
+      );
     }
     return PaidCheckout(checkout, order);
   }

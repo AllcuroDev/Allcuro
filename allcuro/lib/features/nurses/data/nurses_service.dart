@@ -47,6 +47,7 @@ Nurse nurseFromRow(Map<String, dynamic> p, List<Map<String, dynamic>> offers) {
           label: rowText(o, 'label'),
           unit: rowText(o, 'unit'),
           serviceId: o['service_id'] as String?,
+          offeringId: rowText(o, 'id'),
           mrp: rowInt(o, 'price'),
           price: rowInt(o, 'final_price'),
           available: available,

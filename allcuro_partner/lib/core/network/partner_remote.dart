@@ -178,6 +178,55 @@ class PartnerRemote {
     return UploadedDoc(fileName: fileName, path: path, uploadedAt: now);
   }
 
+  /// Updates columns of the partner row [partnerId] directly (no upsert, no
+  /// `details` merge) — like the web public profile's `partners.update(patch)`.
+  /// The `partners_guard` trigger still drops anything a partner may not set.
+  /// Throws [PartnerSaveException].
+  static Future<void> update(String partnerId, Map<String, dynamic> patch) async {
+    final client = supabaseOrNull;
+    if (client == null) return;
+    try {
+      await client.from('partners').update(patch).eq('id', partnerId);
+    } on PostgrestException catch (e) {
+      debugPrint('[partners] update failed: ${e.code} ${e.message}');
+      throw PartnerSaveException('Could not save: ${e.message}');
+    } catch (e) {
+      debugPrint('[partners] update failed: $e');
+      throw const PartnerSaveException('Could not save. Check your connection and try again.');
+    }
+  }
+
+  /// Uploads a public image (profile photo → `avatars`, centre photo →
+  /// `centre-photos`) under the user's own folder, as the storage policy
+  /// requires, and returns its public URL. Same path shape as the web portal:
+  /// `<uid>/<timestamp>.<ext>`. Throws [PartnerSaveException].
+  static Future<String> uploadPublicImage({
+    required String bucket,
+    required Uint8List bytes,
+    required String fileName,
+  }) async {
+    final client = supabaseOrNull;
+    if (client == null) throw const PartnerSaveException('Uploads are unavailable.');
+    final uid = _userId;
+    if (uid == null) throw const PartnerSaveException('Please sign in again.');
+    if (bytes.length > 3 * 1024 * 1024) throw const PartnerSaveException('Choose an image under 3 MB.');
+    final dot = fileName.lastIndexOf('.');
+    final ext = dot > 0 ? fileName.substring(dot + 1).toLowerCase() : 'jpg';
+    final path = '$uid/${DateTime.now().millisecondsSinceEpoch}.$ext';
+    try {
+      await client.storage.from(bucket).uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(contentType: _contentType(ext), cacheControl: '31536000'),
+          );
+    } on StorageException catch (e) {
+      throw PartnerSaveException('Upload failed: ${e.message}');
+    } catch (_) {
+      throw const PartnerSaveException('Upload failed. Check your connection and try again.');
+    }
+    return client.storage.from(bucket).getPublicUrl(path);
+  }
+
   static String _contentType(String ext) => switch (ext) {
     'png' => 'image/png',
     'webp' => 'image/webp',

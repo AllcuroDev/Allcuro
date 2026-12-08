@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/content/site_contact.dart';
 import '../../../core/theme/app_theme.dart';
@@ -14,6 +15,7 @@ import '../../../core/ui/surface.dart';
 import '../../../core/ui/tappable.dart';
 import '../../../core/utils/currency.dart';
 import '../../../core/utils/phone_call.dart';
+import '../../checkout/data/payments_service.dart';
 import '../data/models/order.dart';
 import '../data/orders_source.dart';
 import '../data/sos_source.dart';
@@ -39,7 +41,9 @@ class OrderDetailScreen extends ConsumerWidget {
         error: (_, _) => _NotFound(message: 'Could not load this booking. Check your connection and try again.'),
         data: (order) => order == null
             ? const _NotFound(message: 'It may belong to another account, or you may need to sign in again.')
-            : _OrderView(order: order),
+            : order.status == OrderStatus.awaitingPayment
+                ? _PaymentPending(order: order)
+                : _OrderView(order: order),
       ),
     );
   }
@@ -86,9 +90,13 @@ class _OrderView extends ConsumerWidget {
             if (o.showsOtp) _OtpCard(order: o),
             if (o.isTrackable && o.status != OrderStatus.inProgress) VisitMap(order: o, partnerName: partnerName),
             if (o.status == OrderStatus.inProgress && o.endsAt != null) _VisitTimer(order: o),
-            _VisitStepper(order: o, partnerName: partner?.name),
-            if (o.partnerId != null) _PartnerCard(order: o, partner: partner),
+            _VisitStepper(order: o, partner: partner),
+            if (o.partnerId != null && o.status != OrderStatus.paymentFailed)
+              _PartnerCard(order: o, partner: partner)
+            else if (o.isActive)
+              _PartnerPlaceholder(order: o),
             if (o.status == OrderStatus.completed && o.report != null) _ReportCard(report: o.report!),
+            if (o.status == OrderStatus.inProgress) _ReportRecording(firstName: _firstName(partner?.name, o)),
             if (o.status == OrderStatus.completed) _RatingCard(order: o, partnerName: partnerName),
             _PatientCard(order: o),
             BillCard(order: o),
@@ -96,7 +104,12 @@ class _OrderView extends ConsumerWidget {
         : <Widget>[
             _StatusBanner(order: o),
             _OrderStepper(order: o),
-            _ItemsCard(order: o),
+            if (o.type == OrderType.centre)
+              ..._centreDetails(o)
+            else if (o.type == OrderType.equipment)
+              _EquipmentDetails(order: o)
+            else
+              _ItemsCard(order: o),
             _PatientCard(order: o),
             BillCard(order: o),
           ];
@@ -448,6 +461,11 @@ class _StatusBanner extends StatelessWidget {
     final detail = switch (o.status) {
       OrderStatus.paid when o.isVisit =>
         'Payment received. Our care desk is matching a verified ${o.professional} for you — you’ll see their details here.',
+      // Centre admissions: what the centre answered (supabase/centre_admissions.sql).
+      OrderStatus.paid when o.type == OrderType.centre && o.centreResponse == 'waitlisted' =>
+        'The centre has put you on its waitlist${o.centreResponseNote.isNotEmpty ? ': ${o.centreResponseNote}' : '.'} Our care desk will call you as soon as a bed is free.',
+      OrderStatus.paid when o.type == OrderType.centre && o.centreResponse == 'declined' =>
+        'The centre couldn’t take this admission${o.centreResponseNote.isNotEmpty ? ': ${o.centreResponseNote}' : '.'} Our care desk will call you to arrange another centre or a full refund.',
       OrderStatus.paid => 'Payment received. Our team will confirm your booking shortly.',
       OrderStatus.assigned => '$who will start for your address soon.',
       OrderStatus.confirmed => 'Your booking is confirmed.${o.slot.isNotEmpty ? ' ${o.slot}.' : ''}',
@@ -457,7 +475,8 @@ class _StatusBanner extends StatelessWidget {
       OrderStatus.inProgress => 'Your booking is under way.',
       OrderStatus.completed when o.isVisit => 'Visit completed. Your visit report is below.',
       OrderStatus.completed => 'Completed. Thank you for choosing ALLCURO.',
-      OrderStatus.cancelled => o.cancelReason.isNotEmpty ? 'Cancelled: ${o.cancelReason}' : 'This booking was cancelled.',
+      OrderStatus.cancelled =>
+        'This booking was cancelled${o.cancelReason.isNotEmpty ? ': ${o.cancelReason}' : '.'} Any refund goes back to your original payment method.',
       OrderStatus.paymentFailed => 'The payment did not go through, so nothing was booked. No money was taken.',
       _ => 'Waiting for the payment to be confirmed.',
     };
@@ -639,16 +658,34 @@ class _VisitTimerState extends State<_VisitTimer> {
   }
 }
 
+String _capital(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+/// "Asha" from the partner's name, else "Your nurse".
+String _firstName(String? partnerName, Order o) {
+  final first = (partnerName ?? '').trim().split(' ').first;
+  return first.isNotEmpty ? first : 'Your ${o.professional}';
+}
+
+String _durationText(int mins) => mins % 60 == 0
+    ? '${mins ~/ 60} hr${mins == 60 ? '' : 's'}'
+    : mins > 60
+        ? '${mins ~/ 60} hr ${mins % 60} min'
+        : '$mins min';
+
+/// Subtitle with the time the step was reached, like the website's StepList.
+String _stamped(String subtitle, DateTime? at) => at == null ? subtitle : '$subtitle · ${formatWhen(at)}';
+
 class _VisitStepper extends StatelessWidget {
   final Order order;
-  final String? partnerName;
+  final PartnerInfo? partner;
 
-  const _VisitStepper({required this.order, this.partnerName});
+  const _VisitStepper({required this.order, this.partner});
 
   @override
   Widget build(BuildContext context) {
     final o = order;
     final pro = o.professional;
+    final name = partner?.name ?? '';
     const flow = [
       OrderStatus.paid,
       OrderStatus.assigned,
@@ -657,51 +694,93 @@ class _VisitStepper extends StatelessWidget {
       OrderStatus.inProgress,
       OrderStatus.completed,
     ];
-    final steps = [
-      ('Booked & paid', o.paidAt != null ? formatWhen(o.paidAt!) : 'Payment received'),
+    final partnerLine = partner == null
+        ? 'An ALLCURO verified $pro'
+        : (partner!.qualification.isNotEmpty
+            ? partner!.qualification
+            : (partner!.headline.isNotEmpty ? partner!.headline : 'ALLCURO verified $pro'));
+    final raw = <(String, String, DateTime?)>[
+      ('Booking confirmed', 'Payment received · we’re matching a verified $pro', o.paidAt),
+      (name.isNotEmpty ? '$name assigned' : '${_capital(pro)} assigned', partnerLine, o.assignedAt),
+      ('On the way', 'Live location on the map', o.enRouteAt),
+      ('Arrived', 'Share your OTP to start the visit', o.arrivedAt),
       (
-        (partnerName ?? '').isNotEmpty ? '$partnerName assigned' : '${pro[0].toUpperCase()}${pro.substring(1)} assigned',
-        'Our care desk matches a verified $pro',
+        'Visit in progress',
+        o.durationMinutes != null
+            ? '${_durationText(o.durationMinutes!)} booked · timer starts with your OTP'
+            : 'Timer starts with your OTP',
+        o.startedAt,
       ),
-      ('On the way', 'Live location on the map'),
-      ('Arrived', 'Share your OTP to start'),
-      ('Visit in progress', 'Vitals and notes are logged'),
-      ('Completed', 'Visit report shared with you'),
+      ('Visit completed', 'Visit report filed with ALLCURO', o.completedAt),
     ];
-    return _Stepper(title: 'Visit status', steps: steps, current: flow.indexOf(o.status), done: o.status == OrderStatus.completed);
+    final idx = flow.indexOf(o.status);
+    return _Stepper(
+      title: 'Visit status',
+      steps: [for (final (t, sub, at) in raw) (t, _stamped(sub, at))],
+      current: idx >= 0 ? idx : raw.where((s) => s.$3 != null).length,
+      done: o.status == OrderStatus.completed,
+      stopped: o.isClosed && o.status != OrderStatus.completed,
+    );
   }
 }
 
-class _OrderStepper extends StatelessWidget {
+/// Status of a centre / equipment / medicine order, with times from
+/// `order_events` (web OrderTracker).
+class _OrderStepper extends ConsumerWidget {
   final Order order;
 
   const _OrderStepper({required this.order});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final o = order;
+    final events = ref.watch(orderEventsProvider(o.id)).valueOrNull ?? const <OrderEvent>[];
+    DateTime? firstEvent(String status) {
+      for (final e in events) {
+        if (e.status == status) return e.createdAt;
+      }
+      return null;
+    }
+
+    DateTime? at(String status) => switch (status) {
+          OrderStatus.paid => o.paidAt,
+          OrderStatus.completed => o.completedAt ?? firstEvent(status),
+          _ => firstEvent(status),
+        };
     const flow = [OrderStatus.paid, OrderStatus.confirmed, OrderStatus.inProgress, OrderStatus.completed];
-    final steps = switch (o.type) {
+    final stages = switch (o.type) {
       OrderType.centre => [
-          ('Booked & paid', 'Admission request sent to the centre'),
-          ('Confirmed', 'The centre confirms your bed and check-in'),
-          ('Admitted', 'Stay under way'),
-          ('Completed', 'Discharged'),
+          ('Booking received', 'Payment received · room reserved, deposit in escrow'),
+          ('Admission confirmed', 'The centre has confirmed your room'),
+          ('Admitted', 'Checked in at the centre'),
+          ('Discharged', 'Stay completed'),
         ],
       OrderType.equipment => [
-          ('Booked & paid', 'Rental request received'),
-          ('Confirmed', 'Delivery scheduled'),
-          ('Delivered', 'Rental under way'),
-          ('Completed', 'Returned'),
+          ('Order received', 'Payment received · equipment reserved'),
+          ('Confirmed & sanitised', 'Hospital-grade cleaning and function test'),
+          ('Delivered · Active rental', o.slot.isNotEmpty ? 'Delivery ${o.slot}' : 'Set up at home with a short demo'),
+          ('Returned', 'Rental closed · deposit refund started'),
         ],
       _ => [
-          ('Booked & paid', 'Order received by the pharmacy'),
-          ('Confirmed', 'Pharmacist checked your order'),
-          ('Out for delivery', 'On the way to you'),
-          ('Delivered', 'Order completed'),
+          ('Order placed', 'Payment received · sent to a licensed pharmacy'),
+          ('Pharmacist verified', 'Medicines and any prescription checked'),
+          ('Out for delivery', o.slot.isNotEmpty ? o.slot : 'Our delivery partner is on the way'),
+          ('Delivered', 'Handed over at your address'),
         ],
     };
-    return _Stepper(title: 'Order status', steps: steps, current: flow.indexOf(o.status), done: o.status == OrderStatus.completed);
+    final steps = [for (var i = 0; i < stages.length; i++) (stages[i].$1, _stamped(stages[i].$2, at(flow[i])))];
+    final idx = flow.indexOf(o.status);
+    return _Stepper(
+      title: switch (o.type) {
+        OrderType.centre => 'Admission status',
+        OrderType.equipment => 'Delivery status',
+        _ => 'Order status',
+      },
+      steps: steps,
+      current: idx >= 0 ? idx : flow.where((s) => at(s) != null).length,
+      done: o.status == OrderStatus.completed,
+      stopped: o.isClosed && o.status != OrderStatus.completed,
+    );
   }
 }
 
@@ -714,7 +793,10 @@ class _Stepper extends StatelessWidget {
   final int current;
   final bool done;
 
-  const _Stepper({required this.title, required this.steps, required this.current, required this.done});
+  /// Cancelled / payment failed: no step is "current".
+  final bool stopped;
+
+  const _Stepper({required this.title, required this.steps, required this.current, required this.done, this.stopped = false});
 
   @override
   Widget build(BuildContext context) {
@@ -726,7 +808,7 @@ class _Stepper extends StatelessWidget {
             title: steps[i].$1,
             subtitle: steps[i].$2,
             isDone: i < current || (done && i == current),
-            isCurrent: i == current && !done,
+            isCurrent: i == current && !done && !stopped,
             isLast: i == steps.length - 1,
           ),
       ],
@@ -848,13 +930,18 @@ class _PartnerCard extends ConsumerWidget {
               ),
             ],
           ),
-          if (careDesk.isNotEmpty) ...[
+          if (order.isActive && careDesk.isNotEmpty) ...[
             const SizedBox(height: 12),
-            const Divider(height: 1, color: AppColors.border),
-            const SizedBox(height: 10),
+            _ActionButton(
+              icon: Icons.call_rounded,
+              label: 'Call ALLCURO support',
+              primary: true,
+              onPressed: () => _dial(context, careDesk),
+            ),
+            const SizedBox(height: 8),
             Text(
-              'Need to reach your ${order.professional}? Call the ALLCURO care desk: $careDesk',
-              style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground),
+              'Our care desk connects you with your ${order.professional} and stays on the line if you need help.',
+              style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
             ),
           ],
         ],
@@ -1117,6 +1204,20 @@ class _PatientCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final o = order;
     final hasPatient = o.patient.name.isNotEmpty;
+    // Centre / equipment: address and slot are in their own card (web PatientCard).
+    if (o.type == OrderType.centre || o.type == OrderType.equipment) {
+      if (!hasPatient) return const SizedBox.shrink();
+      return InfoCard(
+        title: 'Patient',
+        children: [
+          Text(o.patient.summary, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink)),
+          if (o.patient.notes.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(o.patient.notes, style: const TextStyle(fontSize: 12, color: AppColors.primary, fontWeight: FontWeight.w600)),
+          ],
+        ],
+      );
+    }
     return InfoCard(
       title: switch (o.type) {
         OrderType.visit => 'Patient & visit address',
@@ -1219,6 +1320,441 @@ class _ItemsCard extends StatelessWidget {
               ),
             ],
           ),
+      ],
+    );
+  }
+}
+
+
+// ---------------------------------------------------------------- helpers
+
+Future<void> _dial(BuildContext context, String number) async {
+  final ok = await callNumber(number);
+  if (!ok && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open the dialer. Call $number.')));
+  }
+}
+
+Future<void> _openMaps(BuildContext context, String address) async {
+  final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(address)}');
+  var ok = false;
+  try {
+    ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (_) {}
+  if (!ok && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not open Google Maps.')));
+  }
+}
+
+/// Pill button used for the call / maps actions on a booking.
+class _ActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool primary;
+  final VoidCallback onPressed;
+
+  const _ActionButton({required this.icon, required this.label, required this.onPressed, this.primary = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill));
+    const padding = EdgeInsets.symmetric(vertical: 12, horizontal: 12);
+    final text = Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13));
+    return primary
+        ? ElevatedButton.icon(
+            onPressed: onPressed,
+            icon: Icon(icon, size: 18),
+            label: text,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              padding: padding,
+              shape: shape,
+            ),
+          )
+        : OutlinedButton.icon(
+            onPressed: onPressed,
+            icon: Icon(icon, size: 18, color: AppColors.primary),
+            label: DefaultTextStyle.merge(style: const TextStyle(color: AppColors.primary), child: text),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              side: const BorderSide(color: AppColors.border),
+              padding: padding,
+              shape: shape,
+            ),
+          );
+  }
+}
+
+/// Active visit with no partner yet (web PartnerCard placeholder).
+class _PartnerPlaceholder extends ConsumerWidget {
+  final Order order;
+
+  const _PartnerPlaceholder({required this.order});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final careDesk = ref.watch(careDeskPhoneProvider);
+    return Surface(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: const BoxDecoration(color: AppColors.primarySoft, shape: BoxShape.circle),
+                child: Icon(orderIcon(order), color: AppColors.primary, size: 22),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Your ${order.professional} will appear here',
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.ink),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Every ALLCURO professional is ID, licence and police verified.',
+                      style: TextStyle(fontSize: 12, color: AppColors.mutedForeground),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (careDesk.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _ActionButton(
+              icon: Icons.call_rounded,
+              label: 'Call ALLCURO support',
+              onPressed: () => _dial(context, careDesk),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// In-progress visit: the report is being written (web "Recording" panel).
+class _ReportRecording extends StatelessWidget {
+  final String firstName;
+
+  const _ReportRecording({required this.firstName});
+
+  @override
+  Widget build(BuildContext context) {
+    return Surface(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.monitor_heart_outlined, color: AppColors.primary, size: 18),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Vital signs & visit report',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: AppColors.ink),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(color: AppColors.secondaryAccentSoft, borderRadius: BorderRadius.circular(AppRadius.pill)),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.fiber_manual_record, size: 8, color: AppColors.secondaryAccent),
+                    SizedBox(width: 4),
+                    Text(
+                      'RECORDING',
+                      style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: 0.5, color: AppColors.secondaryAccent),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: AppColors.secondary, borderRadius: BorderRadius.circular(AppRadius.md)),
+            child: Text(
+              '$firstName is recording vitals and care notes. The full report appears here when the visit is complete.',
+              style: const TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.ink),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Documents for the centre desk — web `centreFormalities` without the OTP line.
+const _centreFormalities = [
+  'Govt Photo ID (Aadhaar / Passport) of patient',
+  'Hospital Discharge Summary & Doctor Prescription',
+  'Signed Care Agreement & Emergency Contact Consent',
+];
+
+List<Widget> _centreDetails(Order o) => [
+      _CentreCard(order: o),
+      if (o.isActive)
+        InfoCard(
+          title: 'Bring these to the centre desk',
+          icon: Icons.fact_check_outlined,
+          children: [
+            for (final line in ['Your booking code ${o.code}', ..._centreFormalities])
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.verified_user_outlined, size: 16, color: AppColors.primary),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(line, style: const TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.ink))),
+                  ],
+                ),
+              ),
+          ],
+        ),
+    ];
+
+/// Centre, room, address + Google Maps and "Call centre" (web CentreDetails).
+class _CentreCard extends ConsumerWidget {
+  final Order order;
+
+  const _CentreCard({required this.order});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final o = order;
+    final partnerId = o.item['partnerId'] is String ? o.item['partnerId'] as String : '';
+    final centrePhone = partnerId.isEmpty ? '' : (ref.watch(partnerInfoProvider(partnerId)).valueOrNull?.phone ?? '');
+    final careDesk = ref.watch(careDeskPhoneProvider);
+    final phone = centrePhone.isNotEmpty ? centrePhone : careDesk;
+    final name = '${o.item['centreName'] ?? ''}'.trim();
+    final room = '${o.item['roomType'] ?? ''}'.trim();
+    final days = o.item['days'];
+    final address = o.address.isNotEmpty ? o.address : o.fullAddress;
+    return Surface(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: const BoxDecoration(color: AppColors.primarySoft, shape: BoxShape.circle),
+                child: const Icon(Icons.apartment_outlined, color: AppColors.primary, size: 22),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name.isNotEmpty ? name : o.title,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.ink),
+                    ),
+                    if (room.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '$room${days != null && '$days'.isNotEmpty ? ' · $days days' : ''}',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primary),
+                      ),
+                    ],
+                    if (address.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(address, style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground)),
+                    ],
+                    if (o.slot.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(o.slot, style: const TextStyle(fontSize: 12, color: AppColors.ink)),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              if (address.isNotEmpty)
+                Expanded(
+                  child: _ActionButton(
+                    icon: Icons.near_me_outlined,
+                    label: 'Google Maps',
+                    onPressed: () => _openMaps(context, address),
+                  ),
+                ),
+              if (address.isNotEmpty && phone.isNotEmpty) const SizedBox(width: 10),
+              if (phone.isNotEmpty)
+                Expanded(
+                  child: _ActionButton(
+                    icon: Icons.call_rounded,
+                    label: centrePhone.isNotEmpty ? 'Call centre' : 'Call ALLCURO',
+                    primary: true,
+                    onPressed: () => _dial(context, phone),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Rental details + delivery address + equipment desk (web EquipmentDetails).
+class _EquipmentDetails extends ConsumerWidget {
+  final Order order;
+
+  const _EquipmentDetails({required this.order});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final o = order;
+    final careDesk = ref.watch(careDeskPhoneProvider);
+    final plan = '${o.item['planLabel'] ?? ''}'.trim();
+    final deposit = o.item['deposit'];
+    final rows = <(String, String)>[
+      ('Equipment', o.title),
+      if (plan.isNotEmpty) ('Plan', plan),
+      if (o.slot.isNotEmpty) ('Delivery', o.slot),
+      if (deposit is num && deposit > 0) ('Refundable deposit', inr(deposit)),
+      ('Delivery address', o.address.isNotEmpty ? o.address : o.fullAddress),
+    ];
+    return InfoCard(
+      title: 'Rental',
+      icon: Icons.inventory_2_outlined,
+      children: [
+        for (final (label, value) in rows)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 120,
+                  child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground)),
+                ),
+                Expanded(
+                  child: Text(
+                    value,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.ink),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (careDesk.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            child: _ActionButton(
+              icon: Icons.call_rounded,
+              label: 'Call equipment desk',
+              primary: true,
+              onPressed: () => _dial(context, careDesk),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A checkout whose payment hasn't been confirmed: ask Cashfree once (payments
+/// `verify`), then explain (web PaymentPending). A confirmed payment moves the
+/// order on, and the live stream swaps this for the normal tracker.
+class _PaymentPending extends ConsumerStatefulWidget {
+  final Order order;
+
+  const _PaymentPending({required this.order});
+
+  @override
+  ConsumerState<_PaymentPending> createState() => _PaymentPendingState();
+}
+
+class _PaymentPendingState extends ConsumerState<_PaymentPending> {
+  bool _checking = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _verify();
+  }
+
+  Future<void> _verify() async {
+    try {
+      await ref.read(paymentsServiceProvider).verify(widget.order.id);
+    } catch (e) {
+      debugPrint('Payment verify for ${widget.order.id}: $e');
+    }
+    if (mounted) setState(() => _checking = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final o = widget.order;
+    final careDesk = ref.watch(careDeskPhoneProvider);
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        _Header(title: o.code, subtitle: o.title, pill: OrderStatusPill(order: o), onSos: null),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+          child: _checking
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 40),
+                  child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
+                )
+              : InfoCard(
+                  title: 'Payment not completed',
+                  icon: Icons.error_outline_rounded,
+                  children: [
+                    Text(
+                      'We haven’t received the payment for this booking, so nothing was charged. If money was deducted, '
+                      'it updates here on its own within a few minutes${careDesk.isNotEmpty ? ' — or call us on $careDesk' : ''}.',
+                      style: const TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.mutedForeground),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _ActionButton(
+                            icon: Icons.replay_rounded,
+                            label: 'Book again',
+                            primary: true,
+                            onPressed: () => context.go('/'),
+                          ),
+                        ),
+                        if (careDesk.isNotEmpty) ...[
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _ActionButton(
+                              icon: Icons.call_rounded,
+                              label: 'Call support',
+                              onPressed: () => _dial(context, careDesk),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+        ),
       ],
     );
   }

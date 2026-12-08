@@ -247,10 +247,12 @@ async function priceCentre(b: Json): Promise<Priced> {
   if (!STAY_DAYS.includes(days)) throw new HttpError(400, 'Choose a stay of 7, 15 or 30 days.');
   const { data: c } = await admin
     .from('partners_public')
-    .select('id, display_name, kind, price_per_day, discount_percent, room_types, locality, city')
+    .select('id, display_name, kind, price_per_day, discount_percent, room_types, locality, city, is_available')
     .eq('id', partnerId)
     .maybeSingle();
   if (!c || c.kind !== 'centre' || c.price_per_day == null) throw new HttpError(400, 'This centre can’t be booked online yet.');
+  // The centre's "Accepting new placements" switch (partners.is_available), as the apps show it.
+  if (c.is_available === false) throw new HttpError(400, 'This centre isn’t taking new admissions right now.');
   const rooms: string[] = c.room_types?.length ? c.room_types : ['Standard bed'];
   const room = str(b.roomType, 80);
   if (!rooms.includes(room)) throw new HttpError(400, 'Choose a room type.');
@@ -289,8 +291,12 @@ async function priceEquipment(b: Json, asUser: SupabaseClient): Promise<Priced> 
   if (!e || !e.is_active) throw new HttpError(400, 'This equipment isn’t available.');
   const perDay = off(Number(e.daily_rate), e.discount_percent);
   const perMonth = off(Number(e.monthly_rate), e.discount_percent);
-  // Monthly rate beats the daily one beyond a few weeks (EquipmentCheckoutPage).
-  const rent = plan.days >= 30 ? perMonth * Math.round(plan.days / 30) : Math.min(perDay * plan.days, perMonth);
+  // Monthly rate beats the daily one beyond a few weeks (EquipmentCheckoutPage,
+  // app equipmentRent). A monthly rate of 0 means "not set": daily rate only.
+  const rent = !(perMonth > 0)
+    ? perDay * plan.days
+    : plan.days >= 30 ? perMonth * Math.round(plan.days / 30) : Math.min(perDay * plan.days, perMonth);
+  if (!(rent > 0)) throw new HttpError(400, 'This equipment has no rental price yet.');
   const d = await discountFor(asUser, b, rent, 'equipment');
   const discount = d?.amount ?? 0;
   const gst = Math.round((rent - discount + PLATFORM_FEE) * GST_RATE);
@@ -442,31 +448,40 @@ async function create(req: Request) {
 
   const phone = (user.phone ?? '').replace(/\D/g, '').slice(-10);
   const contactName = str(b.contactName, 80) || priced.patient.name || 'ALLCURO customer';
-  const { data: order, error } = await admin
-    .from('orders')
-    .insert({
-      code: `${priced.prefix}-${rand(5)}`,
-      customer_id: user.id,
-      type: priced.type,
-      visit_kind: priced.visitKind ?? null,
-      title: priced.title,
-      item: priced.item,
-      slot: priced.slot,
-      is_instant: priced.isInstant,
-      duration_minutes: priced.durationMinutes,
-      patient: priced.patient,
-      contact_name: contactName,
-      contact_phone: phone ? `+91${phone}` : '',
-      ...priced.place,
-      lines: priced.lines,
-      subtotal: priced.subtotal,
-      discount: priced.discount,
-      amount,
-      coupon_id: priced.couponId,
-    })
-    .select('*')
-    .single();
-  if (error) throw new HttpError(500, `Could not create the booking: ${error.message}`);
+  const row = {
+    customer_id: user.id,
+    type: priced.type,
+    visit_kind: priced.visitKind ?? null,
+    title: priced.title,
+    item: priced.item,
+    slot: priced.slot,
+    is_instant: priced.isInstant,
+    duration_minutes: priced.durationMinutes,
+    patient: priced.patient,
+    contact_name: contactName,
+    contact_phone: phone ? `+91${phone}` : '',
+    ...priced.place,
+    lines: priced.lines,
+    subtotal: priced.subtotal,
+    discount: priced.discount,
+    amount,
+    coupon_id: priced.couponId,
+  };
+  // orders.code is unique and only 5 random digits per prefix: retry on a clash.
+  // deno-lint-ignore no-explicit-any
+  let order: any = null;
+  for (let attempt = 0; attempt < 5 && !order; attempt++) {
+    const { data, error } = await admin
+      .from('orders')
+      .insert({ ...row, code: `${priced.prefix}-${rand(5)}` })
+      .select('*')
+      .single();
+    if (!error) order = data;
+    else if (error.code !== '23505' || !/code/.test(error.message)) {
+      throw new HttpError(500, `Could not create the booking: ${error.message}`);
+    }
+  }
+  if (!order) throw new HttpError(500, 'Could not create the booking. Please try again.');
 
   const cfOrderId = `AC${order.id.replace(/-/g, '')}`;
   const returnUrl = str(b.returnUrl, 300);

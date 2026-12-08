@@ -12,7 +12,18 @@ import '../../../../core/utils/currency.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 import '../../../auth/presentation/quick_login_sheet.dart';
 import '../../data/models/nurse.dart';
+import '../quick_booking/nurse_quick_booking_screen.dart' show bookingPath;
+import '../nurse_slot_sheet.dart';
 import 'nurses_list_view_model.dart';
+
+/// Partner-kind filters (partners.kind), as on the website's nurses list
+/// (`allcuro_web/src/data/providers.ts` → nurseFilters).
+const _kindFilters = <String, String>{
+  'Nurses': 'nurse',
+  'Doctors': 'doctor',
+  'Physiotherapists': 'physiotherapist',
+  'Caregivers': 'caregiver',
+};
 
 class NursesListScreen extends ConsumerStatefulWidget {
   final String? initialService;
@@ -28,6 +39,10 @@ class _NursesListScreenState extends ConsumerState<NursesListScreen> {
 
   static const _defaultFilters = [
     'All Nurses',
+    'Nurses',
+    'Doctors',
+    'Physiotherapists',
+    'Caregivers',
     'Elderly Care',
     'Post-Op Recovery',
     'ICU / Critical Care',
@@ -56,6 +71,8 @@ class _NursesListScreenState extends ConsumerState<NursesListScreen> {
     if (_selectedFilter == 'All Nurses') {
       return nurses;
     }
+    final kind = _kindFilters[_selectedFilter];
+    if (kind != null) return nurses.where((n) => n.kind == kind).toList();
     final q = _selectedFilter.toLowerCase();
 
     return nurses.where((n) {
@@ -122,6 +139,7 @@ class _NursesListScreenState extends ConsumerState<NursesListScreen> {
   Widget build(BuildContext context) {
     final nursesAsync = ref.watch(nursesListViewModelProvider);
     final isFiltered = _selectedFilter != 'All Nurses';
+    final isKind = _kindFilters.containsKey(_selectedFilter);
 
     return AppShell(
       currentPath: '/nurses',
@@ -130,8 +148,10 @@ class _NursesListScreenState extends ConsumerState<NursesListScreen> {
         physics: const BouncingScrollPhysics(),
         children: [
           ScreenHeader(
-            title: isFiltered ? '$_selectedFilter Nurses' : 'Nurses & Attendants',
-            subtitle: isFiltered
+            title: isKind ? _selectedFilter : (isFiltered ? '$_selectedFilter Nurses' : 'Nurses & Attendants'),
+            subtitle: isKind
+                ? 'Verified & background-checked ${_selectedFilter.toLowerCase()}'
+                : isFiltered
                 ? 'Certified nurses specialized in $_selectedFilter'
                 : 'Verified & background-checked care professionals',
             onBack: () {
@@ -229,7 +249,9 @@ class _NursesListScreenState extends ConsumerState<NursesListScreen> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Showing ${nurses.length} nurse${nurses.length == 1 ? '' : 's'} qualified for $_selectedFilter',
+                                isKind
+                                    ? 'Showing ${nurses.length} of ${allNurses.length} professionals · $_selectedFilter'
+                                    : 'Showing ${nurses.length} nurse${nurses.length == 1 ? '' : 's'} qualified for $_selectedFilter',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
@@ -260,7 +282,7 @@ class _NursesListScreenState extends ConsumerState<NursesListScreen> {
                         message: 'We are onboarding verified nurses and caregivers in your city. '
                             'Book a visit and our care desk will assign one for you.',
                         action: ElevatedButton(
-                          onPressed: () => context.push('/nurse-quick-booking'),
+                          onPressed: () => context.push(bookingPath()),
                           child: const Text('Request a nurse visit'),
                         ),
                       )
@@ -317,18 +339,27 @@ class _NurseCard extends ConsumerWidget {
     final isAuthenticated =
         authState.status == AuthStatus.onboarded || authState.status == AuthStatus.authenticated;
 
-    void proceed() => context.push('/nurse-quick-booking');
+    // Pick one of the partner's rates + an arrival time first (web NurseCard → SlotSheet).
+    void proceed(String path) => context.push(path);
 
-    if (isAuthenticated) {
-      proceed();
-    } else {
-      QuickLoginSheet.show(
-        context,
-        title: 'Quick Login to Book',
-        subtitle: 'Enter your phone number to book ${nurse.name}',
-        onSuccess: proceed,
-      );
+    void guard(String path) {
+      if (isAuthenticated) {
+        proceed(path);
+      } else {
+        QuickLoginSheet.show(
+          context,
+          title: 'Login to Book',
+          subtitle: 'Verify your mobile number to book ${nurse.name}',
+          onSuccess: () => proceed(path),
+        );
+      }
     }
+
+    if (nurse.shifts.isEmpty) {
+      guard(bookingPath(nurse: nurse.id));
+      return;
+    }
+    NurseSlotSheet.show(context, nurse, onBook: guard);
   }
 
   @override
@@ -527,3 +558,4 @@ class _NurseCard extends ConsumerWidget {
     );
   }
 }
+

@@ -18,6 +18,7 @@ import { CategoryPage, NotFound } from './pages/CategoryPage'
 import { CentreBookingPage, CentrePage, CentresPage } from './pages/CentresPages'
 import { EquipmentCheckoutPage, EquipmentPage } from './pages/EquipmentPages'
 import { MedicinesComingSoonPage } from './pages/ComingSoonPage'
+import { DeleteAccountPage, PrivacyPage, TermsPage } from './pages/LegalPages'
 import { NurseBookingPage } from './pages/NurseBookingPage'
 import { NursePage, NursesPage } from './pages/NursesPages'
 import { ServicePage } from './pages/ServicePage'
@@ -81,6 +82,9 @@ const routes: { pattern: RegExp; page: (id: string) => ReactNode; title: (id: st
   { pattern: /^\/bookings\/([\w-]+)$/, page: (id) => <BookingDetailPage key={id} id={id} />, title: (id) => `Booking ${id}` },
   { pattern: /^\/login$/, page: () => <LoginPage />, title: () => 'Sign in' },
   { pattern: /^\/profile$/, page: () => <ProfilePage />, title: () => 'My Profile' },
+  { pattern: /^\/privacy$/, page: () => <PrivacyPage />, title: () => 'Privacy Policy' },
+  { pattern: /^\/terms$/, page: () => <TermsPage />, title: () => 'Terms & Conditions' },
+  { pattern: /^\/delete-account$/, page: () => <DeleteAccountPage />, title: () => 'Delete Account' },
 ]
 
 export default function App() {

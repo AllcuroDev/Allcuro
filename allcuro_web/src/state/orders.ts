@@ -63,6 +63,10 @@ export interface Order {
   rating: number | null
   review: string
   cancel_reason: string
+  /** Centre admissions: the centre's answer (supabase/centre_admissions.sql). */
+  centre_response?: 'accepted' | 'declined' | 'waitlisted' | null
+  centre_response_note?: string
+  centre_response_at?: string | null
   created_at: string
   updated_at: string
 }

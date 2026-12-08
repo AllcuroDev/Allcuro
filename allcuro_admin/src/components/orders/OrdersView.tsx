@@ -7,6 +7,8 @@ import {
   PAYMENT_LABEL,
   TYPE_LABEL,
   VISIT_KIND_LABEL,
+  CENTRE_RESPONSE_LABEL,
+  centreResponseTone,
   channelName,
   debounce,
   fmtDateTime,
@@ -22,13 +24,14 @@ import { OrderBadge, OrderDetail } from './OrderDetail';
 // Every booking (public.orders), newest first, live: a realtime subscription
 // on orders reloads the list whenever one is created or changes.
 
-export type OrdersQuick = 'all' | 'needs_assignment' | 'active' | 'early' | 'unpaid';
+export type OrdersQuick = 'all' | 'needs_assignment' | 'active' | 'early' | 'centre_followup' | 'unpaid';
 
 const QUICK: { id: OrdersQuick; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'needs_assignment', label: 'Needs assignment' },
   { id: 'active', label: 'Active visits' },
   { id: 'early', label: 'Finished early' },
+  { id: 'centre_followup', label: 'Centre declined / waitlisted' },
   { id: 'unpaid', label: 'Unpaid / failed' },
 ];
 
@@ -55,6 +58,9 @@ const matchesQuick = (o: OrderRecord, q: OrdersQuick) => {
       return o.type === 'visit' && o.status === 'paid';
     case 'active':
       return o.type === 'visit' && ['assigned', 'en_route', 'arrived', 'in_progress'].includes(o.status);
+    case 'centre_followup':
+      // Paid admissions the centre didn't accept: call the family, rebook or refund.
+      return o.type === 'centre' && (o.status === 'paid' || o.status === 'confirmed') && (o.centre_response === 'declined' || o.centre_response === 'waitlisted');
     case 'early':
       return !!o.early_finish_reason;
     case 'unpaid':
@@ -243,9 +249,26 @@ export const OrdersView: React.FC<Props> = ({ initialQuick = 'all', onNeedsAssig
                           <AlertTriangle size={11} /> Finished early
                         </div>
                       )}
+                      {o.type === 'centre' && o.centre_response && (
+                        <div>
+                          <span
+                            className={`order-badge tone-${centreResponseTone(o.centre_response)}`}
+                            title={[o.centre_response_note, fmtDateTime(o.centre_response_at)].filter(Boolean).join(' · ')}
+                          >
+                            {CENTRE_RESPONSE_LABEL[o.centre_response]}
+                          </span>
+                        </div>
+                      )}
                     </td>
                     <td>
-                      {o.partner?.display_name ?? (o.type === 'visit' ? <span className="date-sub">Unassigned</span> : <span className="date-sub">—</span>)}
+                      {o.partner?.display_name ??
+                        (o.type === 'visit' ? (
+                          <span className="date-sub">Unassigned</span>
+                        ) : o.type === 'centre' && typeof o.item?.centreName === 'string' ? (
+                          o.item.centreName
+                        ) : (
+                          <span className="date-sub">—</span>
+                        ))}
                     </td>
                     <td className="nowrap date-sub">{fmtDateTime(o.created_at)}</td>
                   </tr>

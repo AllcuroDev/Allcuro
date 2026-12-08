@@ -1,20 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/app_config.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/screen_header.dart';
 import '../../../../core/ui/surface.dart';
 import '../../../sos/presentation/sos_sheet.dart';
+import '../requests/visit_map_card.dart' show callNumber;
+import '../visits/assigned_visits_provider.dart';
 
 /// Nurse's support & SOS screen, pushed from the "More tools" grid. The SOS
-/// button raises a real alert (`raise_sos`) and offers 112 / the care desk;
-/// chat is not wired up yet.
-class SupportScreen extends StatelessWidget {
+/// button raises a real alert (`raise_sos`, tied to the visit under way if
+/// any) and offers 112 / the care desk; chat is not wired up yet.
+class SupportScreen extends ConsumerWidget {
   final VoidCallback onBack;
 
   const SupportScreen({super.key, required this.onBack});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Same as the web portal: an SOS from here is tied to the active visit.
+    final current = currentVisitOf(ref.watch(assignedVisitsProvider).valueOrNull ?? const []);
+    final activeVisitId = current != null && current.status.sharesLocation ? current.id : null;
     return Scaffold(
       backgroundColor: AppColors.card,
       body: SafeArea(
@@ -29,7 +36,7 @@ class SupportScreen extends StatelessWidget {
                     color: AppColors.destructive,
                     borderRadius: BorderRadius.circular(AppRadius.xxl),
                     child: InkWell(
-                      onTap: () => showSosSheet(context),
+                      onTap: () => showSosSheet(context, orderId: activeVisitId),
                       borderRadius: BorderRadius.circular(AppRadius.xxl),
                       child: const Padding(
                         padding: EdgeInsets.symmetric(vertical: 18, horizontal: 16),
@@ -67,6 +74,27 @@ class SupportScreen extends StatelessWidget {
                   const SizedBox(height: 12),
                   Surface(
                     padding: const EdgeInsets.all(16),
+                    onTap: () => callNumber(context, AppConfig.careDeskPhone),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.phone_in_talk_outlined, color: AppColors.primary),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Call the ALLCURO care desk',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ),
+                        Icon(Icons.chevron_right_rounded, color: AppColors.mutedForeground),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Surface(
+                    padding: const EdgeInsets.all(16),
                     onTap: () {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('Chat coming soon — demo')),
@@ -91,7 +119,7 @@ class SupportScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                   const Text(
-                    'Support hours: Mon–Sat, 8 AM – 10 PM',
+                    'Support hours: Mon–Sat, 8 AM – 10 PM · SOS is answered 24x7',
                     style: TextStyle(fontSize: 12, color: AppColors.mutedForeground),
                   ),
                 ],

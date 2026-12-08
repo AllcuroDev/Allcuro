@@ -1042,7 +1042,11 @@ function CompletionFooter({
       setEarlyOpen(false)
       toast('Visit completed — report submitted.')
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Could not complete the visit. Try again.', 'danger')
+      const message = e instanceof Error ? e.message : 'Could not complete the visit. Try again.'
+      // The server's clock says the booked time isn't over (this device's clock
+      // is ahead): ask for the early-finish reason instead of a dead end.
+      if (reason == null && ends != null && /booked time/i.test(message)) setEarlyOpen(true)
+      else toast(message, 'danger')
     }
     setBusy(false)
   }

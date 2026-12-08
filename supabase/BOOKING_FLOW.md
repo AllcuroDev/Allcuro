@@ -4,14 +4,16 @@ Payment (Cashfree) → admin assigns a partner → partner travels (live GPS on 
 Google map) → partner enters the customer's OTP → visit report → visit runs for
 the booked time → complete.
 
-Schema: `supabase/orders.sql` (run after schema, services, marketplace, coupons).
+Schema: `supabase/orders.sql`. Run order for the whole backend (every file is re-runnable):
+`schema.sql → services.sql → marketplace.sql → coupons.sql → orders.sql → features.sql → centre_admissions.sql → account_deletion.sql`
+(+ optional `seed_faqs.sql`). A project on the very first schema runs `migrations/2026-12-01_roles_and_cleanup.sql` once first.
 Payments: `allcuro_backend/supabase/functions/payments/index.ts` (Edge Function).
 
 ## Setup (one-time, by the owner)
 
 | Where | Key | Notes |
 | --- | --- | --- |
-| Supabase SQL editor | run `supabase/orders.sql` | tables, RLS, RPCs, realtime |
+| Supabase SQL editor | run the SQL files in the order above | tables, RLS, RPCs, realtime |
 | Supabase function secrets | `CASHFREE_CLIENT_ID`, `CASHFREE_CLIENT_SECRET`, `CASHFREE_ENV` (`sandbox`/`production`), `ALLOWED_ORIGINS` | from `allcuro_backend/`: `supabase functions deploy payments --no-verify-jwt` |
 | Cashfree dashboard → Webhooks | `https://<ref>.supabase.co/functions/v1/payments/webhook` | payment success/failed |
 | Web (`allcuro_web/.env`, Vercel env) | `GOOGLE_MAPS_API_KEY` | Maps JavaScript API browser key |
@@ -32,8 +34,13 @@ Payments: `allcuro_backend/supabase/functions/payments/index.ts` (Edge Function)
 - `partner_id` (assigned), `assigned_at`, `en_route_at`, `arrived_at`, `started_at`, `ends_at`, `completed_at`, `early_finish_reason`
 - `report jsonb` (visit report, same shape as `allcuro_web/src/partner/nurse/visitReport.ts` `VisitReport`: `vitals`, `services`, `conditions`, `notes`, `partnerSignature`, `partnerSignedAt`, `patientSignature`, `patientSignedAt`, `updatedAt`), `report_updated_at`
 - `rating`, `review`, `admin_note`, `cancel_reason`, `created_at`, `updated_at`
+- `coupon_id` (redemption recorded by `mark_order_paid`)
+- centres (`centre_admissions.sql`): `centre_response` (`accepted|declined|waitlisted`), `centre_response_note`, `centre_response_at`
+- `customer_deleted_at` (`account_deletion.sql`): set when the customer deleted their account; `customer_id` is then null and contact/address/patient are scrubbed
 
-Who reads `orders`: the customer (own), the assigned partner (`partner_id` ∈ their `partners` ids), admins (all).
+`item` per type (set by the payments function): visit `{serviceId, category, professional, duration}` or `{offeringId, serviceId, requestedPartnerId, requestedPartnerName, unit}` + `couponTitle`; centre `{partnerId, centreName, roomType, days, perDay, deposit}`; equipment `{equipmentId, slug, plan, planLabel, days, rent, deposit, couponTitle}`; medicine `{items:[{id,name,pack,qty,price,mrp,rx}], prescriptionPath, prescriptionName}`.
+
+Who reads `orders`: the customer (own), the assigned partner (`partner_id` ∈ their `partners` ids), the booked centre (`type = 'centre'` and `item->>'partnerId'` ∈ their `partners` ids), admins (all).
 Nobody inserts from a client. Only admins update directly; everyone else uses the RPCs.
 
 `order_events` — `{order_id, status, actor (customer|partner|admin|system), note, created_at}`; status history.
@@ -48,7 +55,7 @@ Realtime: `orders` and `partner_locations` are in `supabase_realtime` (RLS appli
 
 Customer
 - `my_order_otp(p_order uuid) → text|null` — the 4-digit start OTP, while status is paid/assigned/en_route/arrived.
-- `rate_order(p_order, p_stars smallint, p_review text)` — after completion.
+- `rate_order(p_order, p_stars smallint, p_review text default '')` — after completion; can be changed later. Recomputes the partner's (visit) or centre's (admission) public `rating` / `review_count`.
 
 Partner (assigned visit only)
 - `partner_trip_update(p_order, p_status 'en_route'|'arrived') → orders`
@@ -60,8 +67,21 @@ Partner (assigned visit only)
 - `complete_visit(p_order, p_report jsonb, p_early_reason text|null) → orders` — needs both signatures; before `ends_at` needs a reason ≥ 10 chars (flagged to admin).
 
 Admin
-- `admin_assign_partner(p_order, p_partner uuid, p_note text default '') → orders` — approved partner whose `kind` = `visit_kind`; works for paid/assigned/en_route/arrived (reassign resets trip + OTP lock).
-- `admin_set_order_status(p_order, p_status, p_note) → orders` — fulfilment of centre/equipment/medicine, cancel, close.
+- `admin_assign_partner(p_order, p_partner uuid, p_note text default '') → orders` — approved partner whose `kind` = `visit_kind` (a `nurse` visit also accepts a `caregiver`); works for paid/assigned/en_route/arrived (reassign resets trip + OTP lock). The customer's pick, if any, is `item.requestedPartnerId`.
+- `admin_set_order_status(p_order, p_status, p_note default '') → orders`:
+  - centre / equipment / medicine: `confirmed`, `in_progress`, `completed`, `cancelled` (paid orders; an unpaid one can only be cancelled);
+  - visits: only `completed` (needs an assigned partner — closes a visit the partner couldn't) or `cancelled`; everything else goes through `admin_assign_partner` and the partner RPCs;
+  - a `completed` or `cancelled` order can't be changed (same status again is a no-op). Cancelling notes `cancel_reason`; mark the refund with `payment_status = 'refunded'` (direct admin update) after refunding in Cashfree.
+- Admins also update `orders.admin_note` and `payment_status = 'refunded'` directly (RLS: admin-only update).
+
+Centre (the booked centre's partner account)
+- `centre_respond_admission(p_order, p_response 'accepted'|'declined'|'waitlisted', p_note default '') → orders` — see FEATURES_API.md.
+
+Payments Edge Function only (service role)
+- `mark_order_paid(p_order, p_cf_payment_id, p_method) → orders` — idempotent; sets `paid`, creates the visit OTP, records the coupon redemption.
+- `mark_order_payment_failed(p_order, p_reason default '')` — only while `payment_status = 'pending'`.
+
+Triggers: every status change → `order_events` (actor from the RPC) and `notifications` (customer; assigned/reassigned/cancelled partner; centre on a new or cancelled admission); `completed` + paid → a `partner_earnings` row (visit: assigned partner; centre: the booked centre; equipment/medicine: none).
 
 ## Payments function (`POST {SUPABASE_URL}/functions/v1/payments/<route>`, `Authorization: Bearer <user access token>`, `apikey: <anon>`)
 

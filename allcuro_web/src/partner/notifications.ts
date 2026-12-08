@@ -113,7 +113,8 @@ export async function markRead(ids?: string[]) {
   if (!targets.length) return
   inboxStore.set((s) => ({ ...s, items: s.items.map((n) => (!n.read_at && targets.includes(n.id) ? { ...n, read_at: now } : n)) }))
   if (!supabase) return
-  const { error } = await supabase.rpc('mark_notifications_read', { p_ids: ids ?? null })
+  // Always explicit ids: null would also mark this account's customer-site notifications read.
+  const { error } = await supabase.rpc('mark_notifications_read', { p_ids: targets })
   if (error) {
     console.warn('Notifications not marked read:', error.message)
     inboxStore.set((s) => ({ ...s, items: before }))
@@ -129,6 +130,8 @@ export function notificationTarget(n: PartnerNotification, role: ProviderRole | 
   const visit = n.link.match(/^\/nurse\/visits?\/([^/?#]+)/)
   if (visit && UUID.test(visit[1])) return nurse ? PR.nurseVisit(visit[1]) : null
   if (n.link.startsWith('/partner/')) return n.link
+  // A new paid admission (supabase/centre_admissions.sql links '/centre/requests').
+  if (n.link.startsWith('/centre/requests')) return nurse ? null : PR.centreRequests
   if (n.kind === 'payout') return nurse ? PR.nurseEarnings : PR.centreRevenue
   if (n.kind === 'visit' && n.order_id && nurse) return PR.nurseVisit(n.order_id)
   if (n.kind === 'account') return PR.profile

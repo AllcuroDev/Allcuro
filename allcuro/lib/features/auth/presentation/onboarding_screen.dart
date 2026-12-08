@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../data/auth_service.dart';
+import 'auth_view_model.dart';
 import 'onboarding_view_model.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
@@ -14,21 +16,27 @@ class OnboardingScreen extends ConsumerStatefulWidget {
 }
 
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
-  final _nameController = TextEditingController(text: 'Abhishek Kumar');
-  final _emailController = TextEditingController(text: 'abhishek@allcuro.care');
-  final _emergencyController = TextEditingController(text: '+91 98450 12345 (Family)');
-  String _selectedCity = 'Indiranagar, Bengaluru';
+  // Start empty, or from the existing `profiles` row (cached by AuthService).
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _emergencyController = TextEditingController();
+  String _selectedCity = onboardingCities.first;
 
-  final _cities = [
-    'Indiranagar, Bengaluru',
-    'Koramangala, Bengaluru',
-    'HSR Layout, Bengaluru',
-    'Whitefield, Bengaluru',
-    'Jayanagar, Bengaluru',
-    'Bandra West, Mumbai',
-    'South Delhi, New Delhi',
-    'Jubilee Hills, Hyderabad',
-  ];
+  List<String> get _cities => [
+        ...onboardingCities,
+        if (!onboardingCities.contains(_selectedCity)) _selectedCity,
+      ];
+
+  @override
+  void initState() {
+    super.initState();
+    final profile = ref.read(authViewModelProvider).userProfile;
+    _nameController.text = profile['name'] ?? '';
+    _emailController.text = profile['email'] ?? '';
+    _emergencyController.text = profile['emergencyContact'] ?? '';
+    final city = profile['city'] ?? '';
+    if (city.isNotEmpty) _selectedCity = city;
+  }
 
   @override
   void dispose() {
@@ -169,7 +177,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 TextField(
                   controller: _nameController,
                   decoration: _inputDecoration(
-                    hintText: 'e.g. Abhishek Kumar',
+                    hintText: 'Your full name',
                     prefixIcon: Icons.person_outline_rounded,
                   ),
                   style: const TextStyle(

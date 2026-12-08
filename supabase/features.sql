@@ -130,8 +130,9 @@ returns numeric language sql stable security definer set search_path = public as
     (select (value->>'commissionPercent')::numeric from site_settings where key = 'payouts'),
     20);
 $$;
-revoke all on function public.commission_for(uuid) from public, anon;
-grant execute on function public.commission_for(uuid) to authenticated;
+-- Internal (earnings trigger). Not callable from the apps: it would show any
+-- partner's commission to any signed-in user.
+revoke all on function public.commission_for(uuid) from public, anon, authenticated;
 
 -- A completed visit (assigned partner) or centre stay (the booked centre)
 -- earns the partner its service value minus commission. Once per order.
@@ -482,6 +483,10 @@ declare
 begin
   if not is_admin() then raise exception 'Admins only.'; end if;
   if p_status not in ('acknowledged', 'resolved') then raise exception 'Status must be acknowledged or resolved.'; end if;
+  select * into a from sos_alerts where id = p_alert for update;
+  if not found then raise exception 'Alert not found.'; end if;
+  -- Resolved is final; acknowledging twice changes nothing.
+  if a.status = 'resolved' or a.status = p_status then return a; end if;
   update sos_alerts set
     status = p_status,
     acknowledged_by = coalesce(acknowledged_by, auth.uid()),

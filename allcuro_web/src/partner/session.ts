@@ -78,7 +78,16 @@ export interface PartnerSession {
   /** Display name — filled in by the sign-up wizards (centre name for a centre). */
   name: string
   /** Bank / UPI payout details saved from the bank account screen. */
-  bank: { holder: string; account: string; ifsc: string; bankName: string; upi?: string } | null
+  bank: {
+    holder: string
+    account: string
+    ifsc: string
+    bankName: string
+    /** Same keys as the app's BankAccountInfo ('Savings Account' | 'Current Account'). */
+    accountType?: string
+    pan?: string
+    upi?: string
+  } | null
   /** Free-form per-role sign-up answers saved by the wizards (skills, city, beds…). */
   signup: Record<string, unknown>
   /** Note from the admin, shown when a profile is rejected or suspended. */
@@ -237,8 +246,20 @@ const withoutMovedKeys = (g: Record<string, unknown>) => {
   return next
 }
 
+/**
+ * Each role's status as last read from the database. The sign-up answers seed
+ * the public-profile columns only while the row is still in sign-up
+ * ('incomplete'); after that the public profile page (and the app) own them,
+ * so incidental saves (documents, bank, availability) never overwrite edits.
+ */
+const dbStatus: Partial<Record<ProviderRole, DbStatus>> = {}
+
+/** Bank details saved on this device and not yet written, per role. */
+const pendingBank: Partial<Record<ProviderRole, PartnerSession['bank']>> = {}
+
 /** The row for `role`, built from the session (the wizard bag holds most answers). */
 function rowFor(s: PartnerSession, role: ProviderRole) {
+  const seed = !s.partnerIds[role] || dbStatus[role] === 'incomplete'
   const identity = role === 'clinician' ? s.clinicianIdentity : role === 'nurse' ? s.nurseIdentity : null
   const status = role === 'centre' ? s.centreStatus : role === 'clinician' ? s.clinicianStatus : s.nurseStatus
   const engagement = role === 'centre' ? null : (s.engagement?.[role] ?? null)
@@ -252,38 +273,69 @@ function rowFor(s: PartnerSession, role: ProviderRole) {
     phone: s.phone ? toE164(s.phone) : '',
     city: str(g.city),
     address: str(g.address) || identity?.address || '',
-    bank: s.bank,
+    // partners.bank is written only by saveBank (below): the cached copy may
+    // be older than one saved from the app.
+    ...(pendingBank[role] !== undefined ? { bank: pendingBank[role] } : {}),
     details: g,
   }
-  if (role === 'centre')
+  if (role === 'centre') {
+    // Like the app's PartnerRemote.save: the sign-up answers seed the public
+    // columns once, when the row is created. After that the public profile and
+    // listing pages own them (city, type, ratio, room types, accepting
+    // placements…), so later saves (bank, documents, submit) never overwrite
+    // their edits. total_beds / beds_available follow centre_rooms (DB trigger).
+    if (!seed) {
+      const { city: _city, address: _address, ...rest } = base
+      void _city
+      void _address
+      return rest
+    }
     return {
       ...base,
       centre_type: str(g.centreType),
       headline: str(g.centreType),
       year_established: Number(g.yearEstablished) || null,
       email: str(g.businessEmail),
-      staff_ratio: str(g.staffRatio),
-      food_menu: str(g.sampleFoodMenu),
-      services_included: strs(g.servicesIncluded),
-      room_types: strs(g.roomTypes),
       experience_years: Number(g.experienceYears) || 0,
-      // total_beds / beds_available are kept in step with centre_rooms by a DB trigger — never sent from here.
-      is_available: g.acceptingPlacements !== false,
     }
-  return {
-    ...base,
-    qualification: identity?.qualification || str(g.qualification),
-    headline: identity?.qualification || str(g.qualification),
+  }
+  const registration = {
     registration_number: identity?.registrationNumber ?? str(g.registrationNumber),
     council: identity?.council ?? str(g.council),
-    experience_years: Number(g.experienceYears) || 0,
     previous_employer: str(g.previousEmployer),
-    employment_type: engagement ? ENGAGEMENT_LABEL[engagement] : str(g.employmentType) || 'Full-time',
-    specialisations: strs(g.specialisations),
-    skills: strs(g.skills),
     // Only the last 4 Aadhaar digits are stored; the card photo is in details.documents.
     identity: identity ?? {},
   }
+  if (!seed) {
+    // Public-profile columns (city, headline, skills, experience, employment
+    // type…) belong to the public profile page once sign-up is done.
+    const { city: _city, ...rest } = base
+    void _city
+    return { ...rest, ...registration }
+  }
+  return {
+    ...base,
+    ...registration,
+    qualification: identity?.qualification || str(g.qualification),
+    headline: identity?.qualification || str(g.qualification),
+    experience_years: Number(g.experienceYears) || 0,
+    employment_type: engagement ? ENGAGEMENT_LABEL[engagement] : str(g.employmentType) || 'Full-time',
+    specialisations: strs(g.specialisations),
+    skills: strs(g.skills),
+  }
+}
+
+/**
+ * The details bag to write: what's in the database merged with the portal's
+ * (and details.documents one level deeper) — like the app's PartnerRemote.save
+ * — so answers and documents saved from the app are never dropped.
+ */
+function mergeDetails(current: Record<string, unknown> | null | undefined, next: Record<string, unknown>) {
+  const cur = current ?? {}
+  const merged: Record<string, unknown> = { ...cur, ...next }
+  const docs = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+  if ('documents' in cur || 'documents' in next) merged.documents = { ...docs(cur.documents), ...docs(next.documents) }
+  return merged
 }
 
 let pushChain: Promise<unknown> = Promise.resolve()
@@ -304,9 +356,22 @@ function push(role: ProviderRole | null = partnerSession.get().role, strict = fa
       return
     }
     const s = partnerSession.get()
+    const { data: existing, error: readError } = await db
+      .from('partners')
+      .select('details')
+      .eq('user_id', userId)
+      .eq('role', role)
+      .maybeSingle<{ details: Record<string, unknown> | null }>()
+    if (readError) {
+      console.warn('Partner profile not saved:', readError.message)
+      if (strict) throw new PartnerAuthError(`Could not save your profile: ${readError.message}`)
+      return
+    }
+    const row = rowFor(s, role)
+    const sentBank = pendingBank[role]
     const { data, error } = await db
       .from('partners')
-      .upsert({ user_id: userId, ...rowFor(s, role) }, { onConflict: 'user_id,role' })
+      .upsert({ user_id: userId, ...row, details: mergeDetails(existing?.details, row.details) }, { onConflict: 'user_id,role' })
       .select(ROW_COLUMNS)
       .single<PartnerRow>()
     if (error) {
@@ -314,6 +379,7 @@ function push(role: ProviderRole | null = partnerSession.get().role, strict = fa
       if (strict) throw new PartnerAuthError(`Could not save your profile: ${error.message}`)
       return
     }
+    if (sentBank !== undefined && pendingBank[role] === sentBank) delete pendingBank[role]
     applyRow(data)
   })
   pushChain = run.catch(() => undefined)
@@ -322,6 +388,7 @@ function push(role: ProviderRole | null = partnerSession.get().role, strict = fa
 
 /** Writes a DB row's admin-controlled bits (status, note, id) back into the cache. */
 function applyRow(r: PartnerRow) {
+  dbStatus[r.role] = r.status
   partnerSession.set((s) => {
     const next = { ...s, partnerIds: { ...s.partnerIds, [r.role]: r.id } }
     if (r.role === 'centre') next.centreStatus = fromDbStatus(r.status, true)
@@ -356,7 +423,9 @@ export async function refreshPartner() {
     if (!has('centre')) next.centreStatus = 'incomplete'
     next.partnerIds = {}
     next.engagement = { ...(next.engagement ?? {}) }
+    for (const role of ['nurse', 'clinician', 'centre'] as const) delete dbStatus[role]
     for (const r of rows) {
+      dbStatus[r.role] = r.status
       next.partnerIds = { ...next.partnerIds, [r.role]: r.id }
       const engagement = engagementFrom(r.details?.engagement)
       if (engagement) next.engagement[r.role] = engagement
@@ -377,7 +446,8 @@ export async function refreshPartner() {
     if (active) {
       next.name = active.display_name || next.name
       next.bank = active.bank ?? next.bank
-      next.signup = withoutMovedKeys({ ...(active.details ?? {}), ...next.signup })
+      // The database wins: it may hold answers / documents saved from the app.
+      next.signup = withoutMovedKeys({ ...next.signup, ...(active.details ?? {}) })
       next.adminNote = active.admin_note ?? ''
       Object.assign(next, rowExtras(active))
     } else {
@@ -485,9 +555,30 @@ export async function setPractitionerStatus(status: NurseVerificationStatus) {
   }
 }
 
-export const setCentreStatus = (status: CentreVerificationStatus) => {
+/** Saves the centre's status; like setPractitionerStatus, rejects (and rolls back) when it couldn't be saved. */
+export async function setCentreStatus(status: CentreVerificationStatus) {
+  const prev = partnerSession.get().centreStatus
   partnerSession.set((s) => ({ ...s, centreStatus: status }))
-  return push()
+  try {
+    await push('centre', true)
+  } catch (e) {
+    partnerSession.set((s) => ({ ...s, centreStatus: prev }))
+    throw e
+  }
+}
+
+/**
+ * Writes columns of the active role's row directly (the app's
+ * PartnerRemote.save `fields`), for pages that own them — e.g. the centre
+ * listing's staff ratio and "accepting placements". Rejects on failure.
+ */
+export async function savePartnerColumns(fields: Record<string, unknown>) {
+  const s = partnerSession.get()
+  const id = s.role ? s.partnerIds[s.role] : undefined
+  if (!supabase || !id) return
+  const { error } = await supabase.from('partners').update(fields).eq('id', id)
+  if (error) throw new PartnerAuthError(`Could not save: ${error.message}`)
+  if (typeof fields.is_available === 'boolean') partnerSession.set((x) => ({ ...x, isAvailable: fields.is_available as boolean }))
 }
 
 /**
@@ -560,6 +651,8 @@ export async function uploadKycFile(docId: string, file: File): Promise<Uploaded
 }
 
 export const saveBank = (bank: PartnerSession['bank']) => {
+  const role = partnerSession.get().role
+  if (role) pendingBank[role] = bank
   partnerSession.set((s) => ({ ...s, bank }))
   void push()
 }

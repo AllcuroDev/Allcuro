@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/content/category_art.dart';
+import '../../../core/content/service_categories.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/app_shell.dart';
 import '../../../core/ui/care_icon.dart';
@@ -17,10 +19,12 @@ class MajorServiceItem {
   final String subtitle;
   final String badge;
   final int serviceCount;
+  final String? imageUrl;
 
   const MajorServiceItem({
     required this.title,
     required this.image,
+    this.imageUrl,
     required this.route,
     required this.subtitle,
     required this.badge,
@@ -122,7 +126,47 @@ class _CategoryServicesScreenState extends ConsumerState<CategoryServicesScreen>
     ),
   ];
 
+  /// Services listed under [c] (its own category or `extra_category_ids`).
+  static List<MasterServiceItem> _servicesOf(ContentCategory c) {
+    final exact = MasterServicesCatalog.allServices
+        .where((s) => s.mainCategory == c.id || s.alsoIn.contains(c.id))
+        .toList();
+    return exact.isNotEmpty ? exact : MasterServicesCatalog.getByCategory(c.slug);
+  }
+
+  /// Categories from `service_categories` (built-in list until loaded), plus
+  /// the app's equipment entry.
+  List<MajorServiceItem> _majorServices(List<ContentCategory> categories) {
+    return [
+      for (final c in categories)
+        MajorServiceItem(
+          title: c.label,
+          image: c.illustration,
+          imageUrl: c.imageUrl,
+          route: c.route,
+          subtitle: c.blurb,
+          badge: '',
+          serviceCount: c.href == null ? _servicesOf(c).length : 0,
+        ),
+      if (!categories.any((c) => c.route == '/equipment')) _allMajorServices.last,
+    ];
+  }
+
   _CategoryMeta _getCategoryMeta(String key) {
+    final live = findCategory(ref.read(currentCategoriesProvider), key);
+    final fallback = _builtInMeta(key);
+    if (live == null) return fallback;
+    return _CategoryMeta(
+      title: live.label.isNotEmpty ? live.label : fallback.title,
+      badge: fallback.badge,
+      subtitle: live.blurb.isNotEmpty ? live.blurb : fallback.subtitle,
+      imageAsset: live.illustration,
+      imageUrl: live.imageUrl,
+      accentColor: live.ink,
+    );
+  }
+
+  _CategoryMeta _builtInMeta(String key) {
     final k = key.toLowerCase().trim();
     if (k.contains('hospital') || k.contains('companion')) {
       return const _CategoryMeta(
@@ -208,6 +252,8 @@ class _CategoryServicesScreenState extends ConsumerState<CategoryServicesScreen>
   /// displays ALL major services matching the home screen grid style.
   /// Clicking any major service takes the user into that particular service's sub-services.
   Widget _buildAllMajorServicesView(BuildContext context) {
+    ref.watch(servicesCatalogProvider); // counts update once live services load
+    final majors = _majorServices(ref.watch(currentCategoriesProvider));
     return AppShell(
       currentPath: '/category-services/all',
       child: ListView(
@@ -269,7 +315,7 @@ class _CategoryServicesScreenState extends ConsumerState<CategoryServicesScreen>
                               borderRadius: BorderRadius.circular(AppRadius.sm),
                             ),
                             child: Text(
-                              '${_allMajorServices.length} Major Services',
+                              '${majors.length} Major Services',
                               style: const TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w800,
@@ -349,16 +395,16 @@ class _CategoryServicesScreenState extends ConsumerState<CategoryServicesScreen>
                 mainAxisSpacing: 10,
                 minTileHeight: labelTileHeight(context, fixedHeight: 60 + 8, fontSize: 11.5, lineHeight: 1.18),
               ),
-              itemCount: _allMajorServices.length,
+              itemCount: majors.length,
               itemBuilder: (context, index) {
-                final item = _allMajorServices[index];
+                final item = majors[index];
                 return InkWell(
                   onTap: () => context.push(item.route),
                   borderRadius: BorderRadius.circular(18),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      CareIllustrationTile(asset: item.image),
+                      CategoryArtTile(asset: item.image, imageUrl: item.imageUrl),
                       const SizedBox(height: 8),
                       Text(
                         item.title,
@@ -401,10 +447,10 @@ class _CategoryServicesScreenState extends ConsumerState<CategoryServicesScreen>
             child: ListView.separated(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: _allMajorServices.length,
+              itemCount: majors.length,
               separatorBuilder: (_, _) => const SizedBox(height: 10),
               itemBuilder: (context, index) {
-                final item = _allMajorServices[index];
+                final item = majors[index];
                 return InkWell(
                   onTap: () => context.push(item.route),
                   borderRadius: BorderRadius.circular(14),
@@ -417,8 +463,9 @@ class _CategoryServicesScreenState extends ConsumerState<CategoryServicesScreen>
                     ),
                     child: Row(
                       children: [
-                        CareIllustrationTile(
+                        CategoryArtTile(
                           asset: item.image,
+                          imageUrl: item.imageUrl,
                           width: 54,
                           height: 52,
                           radius: 12,
@@ -440,6 +487,7 @@ class _CategoryServicesScreenState extends ConsumerState<CategoryServicesScreen>
                                       ),
                                     ),
                                   ),
+                                  if (item.serviceCount > 0) ...[
                                   const SizedBox(width: 6),
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
@@ -456,6 +504,7 @@ class _CategoryServicesScreenState extends ConsumerState<CategoryServicesScreen>
                                       ),
                                     ),
                                   ),
+                                  ],
                                 ],
                               ),
                               const SizedBox(height: 3),
@@ -504,7 +553,10 @@ class _CategoryServicesScreenState extends ConsumerState<CategoryServicesScreen>
   Widget _buildSingleCategorySubservicesView(BuildContext context) {
     final meta = _getCategoryMeta(widget.category);
     ref.watch(servicesCatalogProvider); // rebuild once live services load
-    final allCategoryServices = MasterServicesCatalog.getByCategory(widget.category);
+    final liveCategory = findCategory(ref.watch(currentCategoriesProvider), widget.category);
+    final allCategoryServices = liveCategory != null
+        ? _servicesOf(liveCategory)
+        : MasterServicesCatalog.getByCategory(widget.category);
 
     // Extract unique subcategories
     final subcategories = ['All', ...allCategoryServices.map((s) => s.subcategory).toSet()];
@@ -597,8 +649,9 @@ class _CategoryServicesScreenState extends ConsumerState<CategoryServicesScreen>
                   ),
                 ),
                 const SizedBox(width: 8),
-                CareIllustrationTile(
+                CategoryArtTile(
                   asset: meta.imageAsset,
+                  imageUrl: meta.imageUrl,
                   width: 44,
                   height: 44,
                   radius: 12,
@@ -745,6 +798,7 @@ class _CategoryMeta {
   final String badge;
   final String subtitle;
   final String imageAsset;
+  final String? imageUrl;
   final Color accentColor;
 
   const _CategoryMeta({
@@ -752,6 +806,7 @@ class _CategoryMeta {
     required this.badge,
     required this.subtitle,
     required this.imageAsset,
+    this.imageUrl,
     required this.accentColor,
   });
 }

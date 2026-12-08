@@ -417,7 +417,7 @@ export function CentreSignupPage() {
         ownershipType,
         businessEmail: businessEmail.trim(),
       })
-      setCentreStatus('onboarding')
+      return setCentreStatus('onboarding')
     })
 
   return (

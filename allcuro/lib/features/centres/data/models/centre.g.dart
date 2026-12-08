@@ -37,6 +37,7 @@ _Centre _$CentreFromJson(Map<String, dynamic> json) => _Centre(
   photos:
       (json['photos'] as List<dynamic>?)?.map((e) => e as String).toList() ??
       const <String>[],
+  isAvailable: json['isAvailable'] as bool? ?? true,
 );
 
 Map<String, dynamic> _$CentreToJson(_Centre instance) => <String, dynamic>{
@@ -62,4 +63,5 @@ Map<String, dynamic> _$CentreToJson(_Centre instance) => <String, dynamic>{
   'about': instance.about,
   'roomTypes': instance.roomTypes,
   'photos': instance.photos,
+  'isAvailable': instance.isAvailable,
 };

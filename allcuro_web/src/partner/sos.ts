@@ -135,12 +135,13 @@ export async function raiseSos(orderId: string | null, note = ''): Promise<SosAl
   sosStore.set((s) => ({ ...s, sending: true }))
   try {
     const fix = await currentFix()
-    const { data, error } = await supabase.rpc('raise_sos', {
-      p_order: orderId && /^[0-9a-f-]{36}$/i.test(orderId) ? orderId : null,
-      p_lat: fix?.lat ?? null,
-      p_lng: fix?.lng ?? null,
-      p_note: note.trim(),
-    })
+    const order = orderId && /^[0-9a-f-]{36}$/i.test(orderId) ? orderId : null
+    const send = (p_order: string | null) =>
+      supabase!.rpc('raise_sos', { p_order, p_lat: fix?.lat ?? null, p_lng: fix?.lng ?? null, p_note: note.trim() })
+    let { data, error } = await send(order)
+    // raise_sos refuses a booking that's no longer this partner's (reassigned
+    // meanwhile); an emergency must still get through, so send it without one.
+    if (error && order) ({ data, error } = await send(null))
     if (error) throw new Error(error.message || 'Couldn’t send the alert. Call instead.')
     const alert = (Array.isArray(data) ? data[0] : data) as SosAlert | null
     if (!alert?.id) throw new Error('Couldn’t send the alert. Call instead.')

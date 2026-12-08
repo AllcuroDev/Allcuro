@@ -1,18 +1,25 @@
 -- ==============================================================================
 -- ALLCURO — CORE SCHEMA: accounts (profiles), roles, admin check, equipment
 --
--- Run order on a new project (SQL editor, each file once; all are re-runnable):
---   1. schema.sql        accounts, roles, is_admin(), equipment, storage buckets
---   2. services.sql      service categories + services catalog
---   3. marketplace.sql   partners + offerings (approval, admin pricing), public
---                        views, medicines, FAQs, site settings, storage policies
---   4. coupons.sql       coupons + automatic discounts
---   5. orders.sql        bookings: Cashfree payment → assignment → live visit →
---                        OTP → visit report → rating; prescriptions bucket
---   6. features.sql      saved addresses, partner earnings & payouts, SOS,
---                        notifications, care-centre rooms / staff / equipment
--- An existing project upgrading from the first schema runs
--- migrations/2026-12-01_roles_and_cleanup.sql once instead of re-running this.
+-- Run order on a new project (SQL editor, each file in turn; every file is
+-- re-runnable, so after any change just re-run the changed file and the ones
+-- after it):
+--   1. schema.sql             accounts, roles, is_admin(), equipment, buckets
+--   2. services.sql           service categories + services catalog
+--   3. marketplace.sql        partners + offerings (approval, admin pricing),
+--                             public views, medicines, FAQs, site settings,
+--                             storage policies
+--   4. coupons.sql            coupons + automatic discounts
+--   5. orders.sql             bookings: Cashfree payment → assignment → live
+--                             visit → OTP → visit report → rating; prescriptions
+--   6. features.sql           saved addresses, partner earnings & payouts, SOS,
+--                             notifications, care-centre rooms / staff / equipment
+--   7. centre_admissions.sql  centres read and answer their admissions
+--   8. account_deletion.sql   "delete my account" (Edge Function `account`)
+--   (seed_faqs.sql            optional: starter FAQs when the table is empty)
+-- A project that ran the FIRST schema (user_role enum, nurses / bookings…
+-- tables) runs migrations/2026-12-01_roles_and_cleanup.sql once first, then
+-- files 1–8 in order.
 --
 -- Where each feature's data lives:
 --   accounts (customer / partner / admin) .... profiles
@@ -120,7 +127,12 @@ create policy "Users can view own profile or admin can view all"
 
 drop policy if exists "Users can update own profile" on public.profiles;
 create policy "Users can update own profile"
-  on public.profiles for update using (auth.uid() = id);
+  on public.profiles for update using (auth.uid() = id) with check (auth.uid() = id);
+
+-- Explicit table privileges (Supabase's default grants cover this too; RLS
+-- above decides which rows). profiles_guard (marketplace.sql) keeps role and
+-- kyc_status out of a user's reach.
+grant select, insert, update on public.profiles to authenticated;
 
 -- ------------------------------------------------------------------------------
 -- 2. EQUIPMENT RENTAL CATALOG (marketplace.sql adds the admin-edited columns)

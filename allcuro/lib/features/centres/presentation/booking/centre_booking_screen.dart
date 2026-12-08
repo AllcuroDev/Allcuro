@@ -35,7 +35,13 @@ List<RoomOption> _roomOptionsFor(Centre centre) {
   final types = centre.roomTypes.isEmpty ? const ['Standard bed'] : centre.roomTypes;
   return [
     for (final t in types)
-      RoomOption(title: t, pricePerDay: centre.pricePerDay, description: '', icon: Icons.bed_outlined),
+      // Same subtitle as the website: the first few included services.
+      RoomOption(
+        title: t,
+        pricePerDay: centre.pricePerDay,
+        description: centre.services.take(3).join(' · '),
+        icon: Icons.bed_outlined,
+      ),
   ];
 }
 
@@ -80,21 +86,22 @@ class _CentreBookingScreenState extends ConsumerState<CentreBookingScreen> {
   int _stayTotal(Centre centre, int days) => centre.pricePerDay * days;
 
   void _submitCentreBooking(Centre centre) async {
+    // Same order as the website: check the form, then ask to log in.
+    final patientName = _nameController.text.trim();
+    final age = int.tryParse(_ageController.text.trim());
+    if (patientName.length < 2 || age == null || age <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(patientName.length < 2 ? 'Please enter the patient’s name.' : 'Please enter the patient’s age.')),
+      );
+      return;
+    }
     final auth = ref.read(authViewModelProvider);
     if (auth.status != AuthStatus.onboarded && auth.status != AuthStatus.authenticated) {
       QuickLoginSheet.show(
         context,
-        title: 'Login to book this centre',
-        subtitle: 'Verify your mobile number to pay and get your admission pass',
+        title: 'Login to Confirm Admission',
+        subtitle: 'Verify your mobile number to reserve the room',
         onSuccess: () => _submitCentreBooking(centre),
-      );
-      return;
-    }
-    final patientName = _nameController.text.trim();
-    final age = int.tryParse(_ageController.text.trim());
-    if (patientName.length < 2 || age == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please add the patient\'s name and age.')),
       );
       return;
     }
@@ -131,7 +138,11 @@ class _CentreBookingScreenState extends ConsumerState<CentreBookingScreen> {
         child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
       ),
       error: (_, _) => _unavailable(context),
-      data: (centre) => centre == null ? _unavailable(context) : _buildForm(context, centre),
+      // Like the website (and the payments function): no online price, or the
+      // centre has paused admissions → nothing to book here.
+      data: (centre) => centre == null || !centre.isAvailable || centre.pricePerDay <= 0
+          ? _unavailable(context)
+          : _buildForm(context, centre),
     );
   }
 
@@ -418,18 +429,19 @@ class _CentreBookingScreenState extends ConsumerState<CentreBookingScreen> {
 
                 // 4. Admission Formalities
                 const Text(
-                  '4. Formalities Required at Centre Desk',
+                  '4. Bring These to the Centre Desk',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
                 ),
                 const SizedBox(height: 10),
                 Surface(
                   padding: const EdgeInsets.all(16),
                   child: Column(
+                    // Web `centreFormalities` (no check-in OTP for admissions).
                     children: const [
-                      _ChecklistLine(title: 'Share Check-In OTP with Centre Receptionist'),
-                      _ChecklistLine(title: 'Govt Photo ID Proof (Aadhaar / Passport)'),
+                      _ChecklistLine(title: 'Show your booking code from My Bookings at the reception desk'),
+                      _ChecklistLine(title: 'Govt Photo ID (Aadhaar / Passport) of patient'),
                       _ChecklistLine(title: 'Hospital Discharge Summary & Doctor Prescription'),
-                      _ChecklistLine(title: 'Signed Facility Care & Consent Agreement'),
+                      _ChecklistLine(title: 'Signed Care Agreement & Emergency Contact Consent'),
                     ],
                   ),
                 ),

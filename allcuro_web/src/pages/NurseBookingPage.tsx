@@ -6,7 +6,7 @@ import { PaymentDialog } from '../components/PaymentDialog'
 import { ActionBar, Bill, Field, OptionCard, PageHead, Select, StepTitle, TextArea, Spinner } from '../components/ui'
 import { useCheckoutDiscount } from '../lib/coupons'
 import { CouponBox } from '../components/CouponBox'
-import { billTotal, INSTANT_SLOT, servicePrice, timeSlots, visitBill, type QuickService } from '../data/booking'
+import { billTotal, INSTANT_SLOT, servicePrice, timeSlots, visitBill, visitKindFrom, type QuickService } from '../data/booking'
 import { kindLabel, nurseById } from '../data/providers'
 import { site } from '../data/site'
 import { categories, categoryById, isCompanionService } from '../data/categories'
@@ -102,7 +102,10 @@ export function NurseBookingPage() {
   // The full list shows until a service is chosen; a service picked on the site starts chosen.
   const [choosing, setChoosing] = useState(!optionParam && !serviceId)
   const companion = !!pickedService && !!option && isCompanionService(pickedService) && option.id === pickedService.id
-  const discounts = useCheckoutDiscount(option?.price ?? 0, 'nurse')
+  // Coupons are scoped by visit kind, worked out as the payments function does:
+  // the booked partner's kind for their own rate, else the service's professional + category.
+  const visitKind = option?.offeringId && nurse ? visitKindFrom(nurse.kind) : visitKindFrom(`${option?.service.professional ?? ''} ${option?.service.category ?? ''}`)
+  const discounts = useCheckoutDiscount(option?.price ?? 0, visitKind)
   if (!option)
     return (
       <div className="container page page-narrow">

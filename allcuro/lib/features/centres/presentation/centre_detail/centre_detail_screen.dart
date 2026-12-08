@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/content/site_contact.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/allcuro_chip.dart';
 import '../../../../core/ui/app_shell.dart';
@@ -10,6 +11,7 @@ import '../../../../core/ui/score_bar.dart';
 import '../../../../core/ui/surface.dart';
 import '../../../../core/ui/tappable.dart';
 import '../../../../core/utils/currency.dart';
+import '../../../../core/utils/phone_call.dart';
 import '../../data/models/centre.dart';
 import 'centre_detail_view_model.dart';
 
@@ -71,14 +73,18 @@ class _NotFound extends StatelessWidget {
   }
 }
 
-class _CentreDetail extends StatelessWidget {
+class _CentreDetail extends ConsumerWidget {
   final Centre centre;
   final String path;
 
   const _CentreDetail({required this.centre, required this.path});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Bookable online only with an admin-set price while the centre is taking
+    // admissions — the same checks the payments function makes.
+    final bookable = centre.isAvailable && centre.pricePerDay > 0;
+    final careDesk = ref.watch(siteContactProvider).valueOrNull?.dialNumber ?? '';
     return AppShell(
       currentPath: path,
       bottomBar: Container(
@@ -92,16 +98,21 @@ class _CentreDetail extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'STARTING FROM',
-                    style: TextStyle(
+                  Text(
+                    bookable ? 'STARTING FROM' : 'ADMISSIONS',
+                    style: const TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 1.2,
                       color: AppColors.mutedForeground,
                     ),
                   ),
-                  if (centre.pricePerDay <= 0)
+                  if (!centre.isAvailable)
+                    const Text(
+                      'Not taking new admissions',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.ink),
+                    )
+                  else if (centre.pricePerDay <= 0)
                     const Text(
                       'Price on request',
                       style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.ink),
@@ -130,8 +141,18 @@ class _CentreDetail extends StatelessWidget {
                 ],
               ),
             ),
+            // Same as the website: no online price (or not accepting) → call the care desk.
             ElevatedButton(
-              onPressed: () => context.push('/centre-booking/${centre.id}'),
+              onPressed: bookable
+                  ? () => context.push('/centre-booking/${centre.id}')
+                  : careDesk.isEmpty
+                  ? null
+                  : () async {
+                      final ok = await callNumber(careDesk);
+                      if (!ok && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Call us on $careDesk')));
+                      }
+                    },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: AppColors.primaryForeground,
@@ -144,9 +165,9 @@ class _CentreDetail extends StatelessWidget {
                 ),
                 elevation: 0,
               ),
-              child: const Text(
-                'Check Availability',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              child: Text(
+                bookable ? 'Check Availability' : 'Call care desk',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
               ),
             ),
           ],

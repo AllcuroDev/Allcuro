@@ -10,7 +10,8 @@ export type PayoutStatus = 'processing' | 'paid' | 'failed';
 /** A row of public.partner_earnings (written by the database when an order completes). */
 export interface EarningRecord {
   id: string;
-  partner_id: string;
+  /** null once the partner's profile is deleted (the record is kept). */
+  partner_id: string | null;
   order_id: string;
   order_code: string;
   title: string;
@@ -26,7 +27,8 @@ export interface EarningRecord {
 /** A row of public.partner_payouts. */
 export interface PayoutRecord {
   id: string;
-  partner_id: string;
+  /** null once the partner's profile is deleted (the record is kept). */
+  partner_id: string | null;
   amount: number;
   earnings_count: number;
   period_start: string | null;

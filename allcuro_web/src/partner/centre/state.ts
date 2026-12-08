@@ -1,5 +1,4 @@
-import { delay, persistedStore } from '../../lib/store'
-import { saveSignup, setCentreStatus, uploadedDocs, usePartnerSession, type PartnerSession } from '../session'
+import { savePartnerColumns, saveSignup, setCentreStatus, uploadedDocs, usePartnerSession, type PartnerSession } from '../session'
 import {
   deleteEquipment,
   deleteRoom,
@@ -18,19 +17,19 @@ import {
   STAFF_QUALIFICATION,
   type ComplianceDoc,
   type EquipmentItem,
-  type PlacementRequest,
   type Room,
   type StaffMember,
   type StaffRoleType,
 } from './data'
 
-// Centre state — the web twin of the app's CentreService (requests) and
-// PartnerOnboardingNotifier (rooms, staff, equipment, compliance docs).
+// Centre state — the web twin of the app's CentreService (admissions, in
+// ./admissions.ts) and PartnerOnboardingNotifier (rooms, staff, equipment,
+// compliance docs).
 //
 // Nothing is seeded. Rooms, staff and equipment are what the centre adds; they
 // live in public.centre_rooms / centre_staff / centre_equipment (./inventory.ts),
 // and the database keeps partners.total_beds / beds_available in step with the
-// rooms. There is no placements backend yet, so requests start empty.
+// rooms. Admissions are the centre's paid orders (./admissions.ts).
 
 export { CentreInventorySync } from './inventory'
 
@@ -47,45 +46,9 @@ if (typeof localStorage !== 'undefined') {
 
 const useInventory = () => inventoryStore.use()
 
-// ---------------------------------------------------------------- placement requests
+// ---------------------------------------------------------------- admissions
 
-export interface RequestsState {
-  pending: PlacementRequest[]
-  waitlisted: PlacementRequest[]
-  admittedThisMonth: number
-}
-
-export const requestsStore = persistedStore<RequestsState>('partner.centre.v2.requests', {
-  pending: [],
-  waitlisted: [],
-  admittedThisMonth: 0,
-})
-export const useRequests = () => requestsStore.use()
-
-const withoutRequest = (s: RequestsState, id: string) => ({
-  ...s,
-  pending: s.pending.filter((r) => r.id !== id),
-  waitlisted: s.waitlisted.filter((r) => r.id !== id),
-})
-
-export async function acceptRequest(id: string) {
-  await delay(300)
-  requestsStore.set((s) => ({ ...withoutRequest(s, id), admittedThisMonth: s.admittedThisMonth + 1 }))
-}
-
-export async function declineRequest(id: string) {
-  await delay(300)
-  requestsStore.set((s) => withoutRequest(s, id))
-}
-
-export async function waitlistRequest(id: string) {
-  await delay(300)
-  requestsStore.set((s) => {
-    const req = s.pending.find((r) => r.id === id)
-    if (!req) return s
-    return { ...s, pending: s.pending.filter((r) => r.id !== id), waitlisted: [...s.waitlisted, req] }
-  })
-}
+export { acceptAdmission, declineAdmission, useAdmissions, waitlistAdmission } from './admissions'
 
 // ---------------------------------------------------------------- rooms & beds
 
@@ -224,23 +187,22 @@ export interface ListingState {
 export function listingFrom(s: PartnerSession): ListingState {
   const g = s.signup
   return {
-    price: typeof g.suggestedPricePerDay === 'string' ? g.suggestedPricePerDay : '',
+    price: typeof g.suggestedPricePerDay === 'string' ? g.suggestedPricePerDay : typeof g.suggestedPricePerDay === 'number' ? String(Math.round(g.suggestedPricePerDay)) : '',
     ratio: typeof g.staffRatio === 'string' ? g.staffRatio : '',
-    accepting: g.acceptingPlacements !== false,
+    // partners.is_available is the truth (the public profile edits it too).
+    accepting: typeof s.isAvailable === 'boolean' ? s.isAvailable : g.acceptingPlacements !== false,
   }
 }
 
-export const saveListing = (l: ListingState) => saveSignup({ suggestedPricePerDay: l.price, staffRatio: l.ratio, acceptingPlacements: l.accepting })
-
-// ---------------------------------------------------------------- promotions
-
-export interface PromotionsState {
-  featured: boolean
-  campaigns: Record<string, boolean>
+/**
+ * Same as the app's ListingManagementScreen: the ratio and "accepting new
+ * placements" go to partners.staff_ratio / is_available (what families and the
+ * payments function read), mirrored in details with the suggested price.
+ */
+export async function saveListing(l: ListingState) {
+  await savePartnerColumns({ staff_ratio: l.ratio, is_available: l.accepting })
+  saveSignup({ suggestedPricePerDay: l.price, staffRatio: l.ratio, acceptingPlacements: l.accepting })
 }
-
-export const promotionsStore = persistedStore<PromotionsState>('partner.centre.v2.promotions', { featured: false, campaigns: {} })
-export const usePromotions = () => promotionsStore.use()
 
 // ---------------------------------------------------------------- setup hub
 

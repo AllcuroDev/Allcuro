@@ -716,6 +716,7 @@ function OrderTracker({ order: o }: { order: Order }) {
       />
       <div className="stack">
         <StoppedNote order={o} />
+        {type === 'centre' && <CentreResponseNote order={o} />}
 
         <section className="panel">
           <div className="panel-head">
@@ -738,6 +739,27 @@ function OrderTracker({ order: o }: { order: Order }) {
       </div>
     </div>
   )
+}
+
+/** The centre's waitlist / decline answer on a paid admission (same text as the app's status banner). */
+function CentreResponseNote({ order: o }: { order: Order }) {
+  if (o.status !== 'paid') return null
+  const note = (o.centre_response_note ?? '').trim()
+  if (o.centre_response === 'waitlisted')
+    return (
+      <p className="warn-note" role="status">
+        <AlertIcon /> The centre has put you on its waitlist{note ? `: ${note}` : '.'} Our care desk will call you as soon as a bed is
+        free.
+      </p>
+    )
+  if (o.centre_response === 'declined')
+    return (
+      <p className="warn-note" role="status">
+        <AlertIcon /> The centre couldn’t take this admission{note ? `: ${note}` : '.'} Our care desk will call you to arrange another
+        centre or a full refund.
+      </p>
+    )
+  return null
 }
 
 function CentreDetails({ order: o, phone }: { order: Order; phone: string }) {

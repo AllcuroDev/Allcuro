@@ -68,6 +68,24 @@ class CentreInventoryRemote {
   static Future<bool> updateBeds(String roomId, List<BedSlot> beds) =>
       _run('update centre_rooms', (c) => c.from('centre_rooms').update({'beds': bedsToJson(beds)}).eq('id', roomId));
 
+  /// Edits (web `patchRoom` / `patchStaff` / `patchEquipment`): the row as it
+  /// is now, without `partner_id` / `sort_order`, scoped to the centre's rows.
+  static Future<bool> updateRoom(String partnerId, String roomId, Room room) =>
+      _update('centre_rooms', partnerId, roomId, roomToRow(room, partnerId: partnerId));
+
+  static Future<bool> updateStaff(String partnerId, String staffId, StaffMember staff) =>
+      _update('centre_staff', partnerId, staffId, staffToRow(staff, partnerId: partnerId));
+
+  static Future<bool> updateEquipment(String partnerId, String itemId, EquipmentItem item) =>
+      _update('centre_equipment', partnerId, itemId, equipmentToRow(item, partnerId: partnerId));
+
+  static Future<bool> _update(String table, String partnerId, String id, Map<String, dynamic> row) {
+    final patch = Map<String, dynamic>.from(row)
+      ..remove('partner_id')
+      ..remove('sort_order');
+    return _run('update $table', (c) => c.from(table).update(patch).eq('id', id).eq('partner_id', partnerId));
+  }
+
   static Future<bool> delete(String table, String id) =>
       _run('delete $table', (c) => c.from(table).delete().eq('id', id));
 

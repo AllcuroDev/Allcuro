@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/empty_state.dart';
+import '../../../../core/ui/rating_summary_card.dart';
 import '../../../../core/ui/screen_header.dart';
 import '../../../../core/ui/surface.dart';
 import '../../data/models/nurse_performance_model.dart';
@@ -31,38 +32,59 @@ class PerformanceScreen extends ConsumerWidget {
               child: performanceAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator(color: AppColors.primary)),
                 error: (err, _) => Center(child: Text('Error: $err')),
-                data: (perf) => !perf.hasActivity
-                    ? ListView(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-                        children: const [
-                          EmptyState(
-                            icon: Icons.analytics_outlined,
-                            title: 'No performance data yet',
-                            message:
-                                'Your attendance, ratings and reviews will appear here after your first completed visit.',
-                          ),
-                        ],
-                      )
-                    : ListView(
+                data: (perf) => ListView(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
                   children: [
-                    _buildOverviewGrid(perf),
-                    const SizedBox(height: 14),
-                    _buildRatingBreakdownCard(perf),
-                    const SizedBox(height: 14),
-                    _buildEarningsMiniCard(perf),
-                    const SizedBox(height: 14),
-                    _buildComplaintsCard(perf),
-                    const SizedBox(height: 18),
+                    // Rating & review count are kept on public.partners (as on the web portal).
                     const Text(
-                      'Customer Reviews & Booking Feedback',
+                      'Your rating',
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
                     ),
                     const SizedBox(height: 10),
-                    if (perf.feedbacks.isEmpty)
-                      const EmptyState(message: 'No reviews yet.')
-                    else
-                      ...perf.feedbacks.map((f) => _FeedbackTile(feedback: f)),
+                    perf.hasRatings
+                        ? RatingSummaryCard(rating: perf.averageRating, count: perf.totalRatingsCount)
+                        : const Surface(
+                            child: EmptyState(
+                              icon: Icons.star_outline_rounded,
+                              title: 'No reviews yet',
+                              message:
+                                  'Families can rate you after a completed visit. Your rating and their feedback will show up here.',
+                            ),
+                          ),
+                    const SizedBox(height: 18),
+                    const Text(
+                      'Visits & attendance',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
+                    ),
+                    const SizedBox(height: 10),
+                    if (perf.totalJobsCompleted == 0)
+                      const Surface(
+                        child: EmptyState(
+                          icon: Icons.analytics_outlined,
+                          title: 'No performance data yet',
+                          message:
+                              'Completed visits, attendance and on-time arrival appear here after your first bookings.',
+                        ),
+                      )
+                    else ...[
+                      _buildOverviewGrid(perf),
+                      const SizedBox(height: 14),
+                      _buildRatingBreakdownCard(perf),
+                      const SizedBox(height: 14),
+                      _buildEarningsMiniCard(perf),
+                      const SizedBox(height: 14),
+                      _buildComplaintsCard(perf),
+                      const SizedBox(height: 18),
+                      const Text(
+                        'Customer Reviews & Booking Feedback',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
+                      ),
+                      const SizedBox(height: 10),
+                      if (perf.feedbacks.isEmpty)
+                        const EmptyState(message: 'No reviews yet.')
+                      else
+                        ...perf.feedbacks.map((f) => _FeedbackTile(feedback: f)),
+                    ],
                   ],
                 ),
               ),
@@ -347,3 +369,4 @@ class _FeedbackTile extends StatelessWidget {
     );
   }
 }
+

@@ -5,7 +5,7 @@ import 'models/nurse_performance_model.dart';
 /// The duty switch ("Taking visits" / "Paused") — saved as
 /// `partners.is_available` (what the admin sees when assigning, shared with
 /// the web portal) — plus the performance /
-/// earnings summary, which has no backend yet and stays empty. Assigned visits
+/// rating (`partners.rating` / `review_count`). Assigned visits
 /// come from Supabase — see `visits_remote.dart` and `assignedVisitsProvider`.
 class NurseService {
   bool _isOnDuty = false;
@@ -33,5 +33,15 @@ class NurseService {
     return _isOnDuty;
   }
 
-  Future<NursePerformance> fetchPerformance() async => NursePerformance.empty;
+  /// The only real numbers so far: the rating and review count kept on the
+  /// partner's `public.partners` row (same as the web portal's Performance
+  /// page). Visit / attendance metrics stay empty until there's a backend.
+  Future<NursePerformance> fetchPerformance({ProviderRole? role}) async {
+    if (role == null) return NursePerformance.empty;
+    final row = await PartnerRemote.fetch(role);
+    final rating = num.tryParse('${row?['rating'] ?? ''}')?.toDouble();
+    final count = (row?['review_count'] as num?)?.toInt() ?? 0;
+    if (rating == null || count <= 0) return NursePerformance.empty;
+    return NursePerformance.empty.withRating(rating, count);
+  }
 }

@@ -27,9 +27,9 @@ ALLCURO operates as a coordinated 3-sided marketplace:
 
 | Application | Audience | Core Technologies | Primary Responsibilities |
 |---|---|---|---|
-| **`allcuro`** | Patients & Families | Flutter (iOS/Android), Riverpod, GoRouter | Hyperlocal discovery, nurse shift booking, centre bed booking, equipment rental, light KYC, and Razorpay checkout. |
+| **`allcuro`** | Patients & Families | Flutter (iOS/Android), Riverpod, GoRouter | Hyperlocal discovery, nurse shift booking, centre bed booking, equipment rental, medicines, and Cashfree checkout (via the `payments` Edge Function). |
 | **`allcuro_partner`** | Nurses, Care Attendants & Care Centres | Flutter (iOS/Android), Riverpod, GoRouter | Dual-role app (Nurse vs Centre): shift acceptance, GPS check-in/out, bed occupancy management, compliance uploads, and earnings. |
-| **`allcuro_admin`** | Internal Ops, City Managers, Finance | React 19, Vite, TypeScript, Lucide | Unified KYC verification inbox, real-time booking/SOS monitor, Razorpay Route split ledger, bed occupancy matrix, and compliance tracker. |
+| **`allcuro_admin`** | Internal Ops, City Managers, Finance | React 19, Vite, TypeScript, Lucide | Unified KYC verification inbox, real-time booking/SOS monitor, partner assignment, earnings & payouts ledger, bed occupancy matrix, catalog/coupons/content. |
 
 ---
 
@@ -51,18 +51,18 @@ ALLCURO operates as a coordinated 3-sided marketplace:
 
 ---
 
-## 3. Payments & Financial Architecture (Razorpay Route)
+## 3. Payments & Financial Architecture (Cashfree + admin payouts)
+
+Backend contract: `supabase/BOOKING_FLOW.md` and `supabase/FEATURES_API.md`; SQL run order in `SUPABASE_BACKEND_GUIDE.md`.
 
 1. **Customer Checkout:**
-   - Base Price + Optional Add-ons + Platform Fee + GST (18%).
-   - Supported Rails: UPI, Netbanking, Debit/Credit Cards, EMI / Pay Later.
-2. **Automatic Split Settlement (Razorpay Route):**
-   - Customer payment arrives in ALLCURO Master Account.
-   - Platform commission retained (10%–15%).
-   - Balance transfers automatically to Partner sub-account (`acc_rzp_...`).
-3. **Escrow & Refund Protection:**
-   - Equipment deposit held in auth-and-capture escrow.
-   - Instant-refund-to-wallet or bank transfer upon booking cancellation.
+   - The `payments` Edge Function prices every booking from the catalog (base price − coupon/automatic discount + platform fee + GST 18%; centre stays and rentals add a refundable deposit) and opens a Cashfree order. Clients never send amounts.
+   - Cashfree confirms (redirect check + webhook) → `mark_order_paid` sets the order `paid` and records any coupon use.
+2. **Partner earnings & payouts:**
+   - When a paid home visit or centre stay is completed, the database records a `partner_earnings` row: service value minus ALLCURO's commission (site default in `site_settings.payouts`, 20% unless changed; per-partner override `partners.commission_percent`).
+   - The admin bundles pending earnings into a payout (`admin_create_payout`), transfers it by bank, and marks it paid or failed (`admin_settle_payout`). No automatic split settlement.
+3. **Refunds:**
+   - Cancellations are refunded in the Cashfree dashboard; the admin then marks the order `refunded`.
 
 ---
 

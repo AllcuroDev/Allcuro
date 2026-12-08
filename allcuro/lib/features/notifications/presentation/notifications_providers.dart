@@ -80,9 +80,12 @@ class NotificationsController extends StateNotifier<NotificationsState> {
   Future<void> markAllRead() async {
     if (state.unreadCount == 0) return;
     final now = DateTime.now();
+    // Only this inbox's (audience 'customer') rows: mark_notifications_read(null)
+    // would also clear the account's partner-app notifications.
+    final ids = [for (final n in state.items) if (!n.isRead) n.id];
     state = state.copyWith(items: [for (final n in state.items) n.markedRead(now)]);
     try {
-      await _source.markRead();
+      await _source.markRead(ids);
     } catch (e) {
       debugPrint('Notifications: not marked read — $e');
     }

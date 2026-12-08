@@ -3,15 +3,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/content/category_art.dart';
+import '../../../core/content/service_categories.dart';
 import '../../../core/content/site_contact.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/app_shell.dart';
 import '../../../core/ui/care_icon.dart';
+import '../../../core/ui/partner_avatar.dart';
+import '../../../core/utils/phone_call.dart';
 import '../../auth/presentation/auth_view_model.dart';
 import '../../auth/presentation/quick_login_sheet.dart';
 
 import '../../services/data/master_services_catalog.dart';
+import '../../nurses/data/models/nurse.dart';
 import 'home_view_model.dart';
 import '../../services/data/services_repository.dart';
 
@@ -140,19 +146,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
             const SizedBox(height: 18),
-            InkWell(
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-              onTap: () {
-                Navigator.pop(ctx);
-                final phone = ref.read(careDeskPhoneProvider);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(phone.isEmpty
-                        ? 'Our care desk will call you back shortly.'
-                        : 'ALLCURO care desk: $phone'),
-                    backgroundColor: AppColors.primary,
-                  ),
+            Consumer(builder: (ctx, ref, _) {
+              final contact = ref.watch(siteContactProvider).valueOrNull ?? SiteContact.empty;
+              final whatsapp = contact.whatsappUri;
+              if (contact.dialNumber.isEmpty && whatsapp == null) {
+                return const Text(
+                  'Our care desk contact details are not available right now. Please try again in a moment.',
+                  style: TextStyle(fontSize: 12, color: AppColors.mutedForeground),
                 );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+            if (contact.dialNumber.isNotEmpty) InkWell(
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              onTap: () async {
+                Navigator.pop(ctx);
+                final ok = await callNumber(contact.dialNumber);
+                if (!ok && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Could not open the dialer. Call ${contact.phoneDisplay}.')),
+                  );
+                }
               },
               child: Container(
                 padding: const EdgeInsets.all(15),
@@ -160,15 +175,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   color: AppColors.primary,
                   borderRadius: BorderRadius.circular(AppRadius.lg),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(Icons.phone_in_talk_rounded, color: Colors.white, size: 22),
-                    SizedBox(width: 12),
+                    const Icon(Icons.phone_in_talk_rounded, color: Colors.white, size: 22),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          const Text(
                             'Call Clinical Coordinator Now',
                             style: TextStyle(
                               color: Colors.white,
@@ -177,8 +192,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             ),
                           ),
                           Text(
-                            '24/7 Free Consultation · Instant Response',
-                            style: TextStyle(
+                            '24/7 free consultation · ${contact.phoneDisplay}',
+                            style: const TextStyle(
                               color: Color(0xFFD1FAE5),
                               fontSize: 11,
                             ),
@@ -186,22 +201,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ],
                       ),
                     ),
-                    Icon(Icons.arrow_forward_ios_rounded, color: Colors.white, size: 14),
+                    const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white, size: 14),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 10),
-            InkWell(
+            if (contact.dialNumber.isNotEmpty && whatsapp != null) const SizedBox(height: 10),
+            if (whatsapp != null) InkWell(
               borderRadius: BorderRadius.circular(AppRadius.lg),
-              onTap: () {
+              onTap: () async {
                 Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Opening WhatsApp chat with Care Advisory team...'),
-                    backgroundColor: Color(0xFF25D366),
-                  ),
-                );
+                var ok = false;
+                try {
+                  ok = await launchUrl(whatsapp, mode: LaunchMode.externalApplication);
+                } catch (_) {}
+                if (!ok && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Could not open WhatsApp on this device.')),
+                  );
+                }
               },
               child: Container(
                 padding: const EdgeInsets.all(15),
@@ -241,6 +259,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
               ),
             ),
+                ],
+              );
+            }),
           ],
         ),
       ),
@@ -253,6 +274,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.watch(servicesCatalogProvider); // rebuild once live services load
 
     final hasLiveVisit = ref.watch(activeNurseVisitProvider) != null;
+    final categories = ref.watch(currentCategoriesProvider);
+    final homeCopy = ref.watch(siteSettingsProvider).valueOrNull?.home ?? SiteHomeCopy.empty;
     final isGuest = authState.status == AuthStatus.unauthenticated || authState.status == AuthStatus.unknown;
     final userName = authState.userProfile['name'] ?? (isGuest ? 'Guest' : 'Customer');
     final initials = isGuest
@@ -267,6 +290,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             s.mainCategory.toLowerCase().contains(_searchQuery.toLowerCase()) ||
             s.subcategory.toLowerCase().contains(_searchQuery.toLowerCase()) ||
             s.includes.toLowerCase().contains(_searchQuery.toLowerCase())).toList();
+
+    final term = _searchQuery.toLowerCase();
+    bool has(Iterable<String> fields) => fields.any((f) => f.toLowerCase().contains(term));
+    final matchingCategories = term.isEmpty
+        ? const <ContentCategory>[]
+        : categories.where((c) => has([c.label, c.blurb])).take(3).toList();
+    final matchingProfessionals = term.isEmpty
+        ? const <Nurse>[]
+        : (ref.watch(homeViewModelProvider).valueOrNull?.nurses ?? const <Nurse>[])
+            .where((n) => has([n.name, n.level, n.city, ...n.tags]))
+            .take(3)
+            .toList();
 
     return AppShell(
       currentPath: '/',
@@ -336,6 +371,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
 
           if (_searchQuery.isNotEmpty) ...[
+            // Care types and professionals, like the website's SearchBar.
+            if (matchingCategories.isNotEmpty) ...[
+              const _SearchGroupTitle('Care types'),
+              for (final c in matchingCategories)
+                _SearchResultRow(
+                  leading: CategoryArtTile(asset: c.illustration, imageUrl: c.imageUrl, width: 44, height: 42, radius: 12),
+                  title: c.label,
+                  meta: c.blurb,
+                  onTap: () => context.push(c.route),
+                ),
+              const SizedBox(height: 8),
+            ],
+            if (matchingProfessionals.isNotEmpty) ...[
+              const _SearchGroupTitle('Professionals'),
+              for (final n in matchingProfessionals)
+                _SearchResultRow(
+                  leading: PartnerAvatar(name: n.name, photoUrl: n.photo, size: 42, radius: 21),
+                  title: n.name,
+                  meta: [
+                    if (n.level.isNotEmpty) n.level,
+                    if (n.experience > 0) '${n.experience} yrs',
+                    if (n.city.isNotEmpty) n.city,
+                  ].join(' · '),
+                  onTap: () => context.push('/nurses/${n.id}'),
+                ),
+              const SizedBox(height: 8),
+            ],
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
               child: Text(
@@ -344,12 +406,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
             if (matchingMasterServices.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24, horizontal: 20),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
                 child: Center(
                   child: Text(
-                    'No services found matching your search',
-                    style: TextStyle(color: AppColors.mutedForeground, fontSize: 13),
+                    matchingCategories.isEmpty && matchingProfessionals.isEmpty
+                        ? 'No services found matching your search'
+                        : 'No services match — see the care types and professionals above',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: AppColors.mutedForeground, fontSize: 13),
                   ),
                 ),
               )
@@ -396,10 +461,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Flexible(
+                  Flexible(
                     child: Text(
-                      'HealthCare Services',
-                      style: TextStyle(
+                      homeCopy.tilesTitle.isNotEmpty ? homeCopy.tilesTitle : 'HealthCare Services',
+                      style: const TextStyle(
                         fontSize: 16.5,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.3,
@@ -435,55 +500,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   crossAxisSpacing: 8,
                   mainAxisSpacing: 10,
                 ),
+                // Categories from `service_categories` (built-in list until loaded).
                 children: [
-                  // 1. Nursing Services
-                  _HomeGridItem(
-                    title: 'Nursing Services',
-                    icon: CareIllustrations.nursing,
-                    onTap: () => context.push('/category-services/nursing'),
-                  ),
-                  // 2. Mother & Baby Care
-                  _HomeGridItem(
-                    title: 'Mother & Baby',
-                    icon: CareIllustrations.motherBaby,
-                    onTap: () => context.push('/category-services/mother-baby'),
-                  ),
-                  // 3. Elder Care
-                  _HomeGridItem(
-                    title: 'Elder Care',
-                    icon: CareIllustrations.elderCare,
-                    onTap: () => context.push('/category-services/elder-care'),
-                  ),
-                  // 4. Physiotherapy
-                  _HomeGridItem(
-                    title: 'Physiotherapy',
-                    icon: CareIllustrations.physio,
-                    onTap: () => context.push('/category-services/physiotherapy'),
-                  ),
-                  // 5. Doctor Visit
-                  _HomeGridItem(
-                    title: 'Doctor Visit',
-                    icon: CareIllustrations.doctor,
-                    onTap: () => context.push('/category-services/doctor-care'),
-                  ),
-                  // 6. Hospital Companion
-                  _HomeGridItem(
-                    title: 'Hospital Companion',
-                    icon: CareIllustrations.hospitalCompanion,
-                    onTap: () => context.push('/category-services/hospital-companion'),
-                  ),
-                  // 7. Caregivers
-                  _HomeGridItem(
-                    title: 'Caregivers',
-                    icon: CareIllustrations.caregiver,
-                    onTap: () => context.push('/category-services/caregiver'),
-                  ),
-                  // 8. Care Centres
-                  _HomeGridItem(
-                    title: 'Care Centres',
-                    icon: CareIllustrations.careCentre,
-                    onTap: () => context.push('/centres'),
-                  ),
+                  for (final c in categories)
+                    _HomeGridItem(
+                      title: c.label,
+                      icon: c.illustration,
+                      imageUrl: c.imageUrl,
+                      onTap: () => context.push(c.route),
+                    ),
                 ],
               ),
             ),
@@ -1061,9 +1086,13 @@ class _HomeGridItem extends StatelessWidget {
   final VoidCallback onTap;
   final bool isSeeAll;
 
+  /// Admin-uploaded category artwork; overrides [icon] when it loads.
+  final String? imageUrl;
+
   const _HomeGridItem({
     required this.title,
     required this.icon,
+    this.imageUrl,
     this.tone,
     required this.onTap,
     this.isSeeAll = false,
@@ -1085,7 +1114,7 @@ class _HomeGridItem extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          tone == null ? CareIllustrationTile(asset: icon) : CareIconTile(asset: icon, tone: tone!),
+          tone == null ? CategoryArtTile(asset: icon, imageUrl: imageUrl) : CareIconTile(asset: icon, tone: tone!),
           const SizedBox(height: 8),
           Text(
             title,
@@ -1873,6 +1902,77 @@ class _TrustBadgeItem extends StatelessWidget {
               style: const TextStyle(fontSize: 9.5, color: AppColors.mutedForeground),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+// SEARCH RESULT ROWS (care types & professionals)
+// ---------------------------------------------------------------------------
+class _SearchGroupTitle extends StatelessWidget {
+  final String text;
+
+  const _SearchGroupTitle(this.text);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+        child: Text(text, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.ink)),
+      );
+}
+
+class _SearchResultRow extends StatelessWidget {
+  final Widget leading;
+  final String title;
+  final String meta;
+  final VoidCallback onTap;
+
+  const _SearchResultRow({required this.leading, required this.title, required this.meta, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              leading,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.ink),
+                    ),
+                    if (meta.isNotEmpty)
+                      Text(
+                        meta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
+                      ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.mutedForeground),
+            ],
+          ),
         ),
       ),
     );

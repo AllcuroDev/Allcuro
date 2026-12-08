@@ -7,11 +7,12 @@ import '../../../core/ui/app_shell.dart';
 import '../../../core/ui/empty_state.dart';
 import '../../../core/ui/partner_avatar.dart';
 import '../../../core/ui/surface.dart';
-import '../../../core/utils/currency.dart';
 import '../../auth/presentation/auth_view_model.dart';
 import '../../auth/presentation/quick_login_sheet.dart';
 import '../../nurses/data/models/nurse.dart';
 import '../../nurses/data/nurses_repository.dart';
+import '../../nurses/presentation/nurse_slot_sheet.dart';
+import '../../nurses/presentation/quick_booking/nurse_quick_booking_screen.dart' show bookingPath;
 import '../data/master_services_catalog.dart';
 import '../data/services_catalog.dart';
 import '../data/services_repository.dart';
@@ -54,27 +55,48 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(servicesCatalogProvider); // rebuild once live services load
-    final masterService = MasterServicesCatalog.getById(widget.serviceId);
-    final fallbackCat =
-        ServicesCatalog.getById(widget.serviceId) ?? ServicesCatalog.allServices.first;
+    final catalog = ref.watch(servicesCatalogProvider); // rebuild once live services load
+    final found = MasterServicesCatalog.getById(widget.serviceId);
+    if (found == null) {
+      // Unknown service id: not found, like the website (never a stand-in service).
+      return AppShell(
+        currentPath: '/services/${widget.serviceId}',
+        child: catalog.isLoading
+            ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+            : ListView(
+                padding: const EdgeInsets.only(top: 40),
+                children: [
+                  EmptyState(
+                    icon: Icons.search_off_rounded,
+                    title: 'Service not found',
+                    message: 'This service may have been removed or renamed. Browse our services to find what you need.',
+                    action: OutlinedButton(
+                      onPressed: () => context.go('/'),
+                      child: const Text('Back to home'),
+                    ),
+                  ),
+                ],
+              ),
+      );
+    }
+    final masterService = found;
+    // Bundled card data only refines which nurses are suggested for this service.
+    final degreeFilters = ServicesCatalog.getById(widget.serviceId)?.nurseDegreeFilters ?? const <String>[];
 
-    final serviceName = masterService?.name ?? fallbackCat.name;
-    final servicePrice = masterService?.price ?? fallbackCat.priceRange;
-    final serviceDesc = masterService?.description ?? fallbackCat.description;
-    final serviceDuration = masterService?.duration ?? '30–45 min';
-    final serviceProfessional = masterService?.professional ?? fallbackCat.requiredDegree;
-    final serviceNotes = masterService?.notes;
+    final serviceName = masterService.name;
+    final servicePrice = masterService.price;
+    final serviceDesc = masterService.description;
+    final serviceDuration = masterService.duration;
+    final serviceProfessional = masterService.professional;
+    final serviceNotes = masterService.notes;
     // Hospital Companion is non-clinical: a companion is assigned, not a nurse.
-    final isCompanion = masterService?.mainCategory == 'Hospital Companion';
+    final isCompanion = masterService.mainCategory == 'Hospital Companion';
 
-    final List<String> proceduresList = masterService != null
-        ? masterService.includes
-            .split(';')
-            .map((e) => e.trim().replaceAll(RegExp(r'\.$'), ''))
-            .where((e) => e.isNotEmpty)
-            .toList()
-        : fallbackCat.procedures;
+    final List<String> proceduresList = masterService.includes
+        .split(';')
+        .map((e) => e.trim().replaceAll(RegExp(r'\.$'), ''))
+        .where((e) => e.isNotEmpty)
+        .toList();
 
     return AppShell(
       currentPath: '/services/${widget.serviceId}',
@@ -123,7 +145,7 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
               ElevatedButton.icon(
                 onPressed: () {
                   _handleBookingGuard(() {
-                    context.push('/nurse-quick-booking');
+                    context.push(bookingPath(service: widget.serviceId));
                   });
                 },
                 icon: const Icon(Icons.bolt_rounded, size: 18),
@@ -148,7 +170,6 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
       child: FutureBuilder<List<Nurse>>(
         future: _nursesFuture,
         builder: (context, snapshot) {
-          final degreeFilters = fallbackCat.nurseDegreeFilters;
           final all = snapshot.data ?? const <Nurse>[];
           final filtered = all.where((n) {
             if (degreeFilters.isEmpty) return true;
@@ -316,20 +337,16 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
   }
 
   void _showSlotBookingSheet(BuildContext context, Nurse nurse, String serviceName) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => _NurseSlotBookingSheet(
-        nurse: nurse,
-        serviceName: serviceName,
-        onProceed: () {
-          Navigator.of(sheetContext).pop();
-          _handleBookingGuard(() {
-            context.push('/nurse-quick-booking');
-          });
-        },
-      ),
+    // Pick one of the partner's own rates + an arrival time (web NurseCard → SlotSheet).
+    if (nurse.shifts.isEmpty) {
+      _handleBookingGuard(() => context.push(bookingPath(service: widget.serviceId, nurse: nurse.id)));
+      return;
+    }
+    NurseSlotSheet.show(
+      context,
+      nurse,
+      serviceId: widget.serviceId,
+      onBook: (path) => _handleBookingGuard(() => context.push(path)),
     );
   }
 }
@@ -572,450 +589,4 @@ class _NurseCard extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// NURSE DURATION & AVAILABILITY BOOKING SHEET
-// ─────────────────────────────────────────────────────────────────────────────
-class _NurseSlotBookingSheet extends StatefulWidget {
-  final Nurse nurse;
-  final String serviceName;
-  final VoidCallback onProceed;
-
-  const _NurseSlotBookingSheet({
-    required this.nurse,
-    required this.serviceName,
-    required this.onProceed,
-  });
-
-  @override
-  State<_NurseSlotBookingSheet> createState() => _NurseSlotBookingSheetState();
-}
-
-class _NurseSlotBookingSheetState extends State<_NurseSlotBookingSheet> {
-  // '30min', '1hr', '2hr', 'custom'
-  String _selectedDuration = '30min';
-  int _customHours = 4;
-  String _selectedSlot = '⚡ Within 45 mins (Immediate)';
-
-  int _calculatePrice() {
-    switch (_selectedDuration) {
-      case '30min':
-        return 399;
-      case '1hr':
-        return 699;
-      case '2hr':
-        return 1199;
-      case 'custom':
-        if (_customHours == 4) return 1999;
-        if (_customHours == 8) return 3499;
-        if (_customHours == 12) return 4899;
-        if (_customHours == 24) return 8499;
-        return _customHours * 450;
-      default:
-        return 699;
-    }
-  }
-
-  String _getDurationLabel() {
-    switch (_selectedDuration) {
-      case '30min':
-        return '30 Mins (Quick Procedure)';
-      case '1hr':
-        return '1 Hour (Standard Visit)';
-      case '2hr':
-        return '2 Hours (Extended Care)';
-      case 'custom':
-        return '$_customHours Hours (Bedside Monitoring)';
-      default:
-        return '1 Hour Visit';
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final price = _calculatePrice();
-
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-          // Scrolls on short screens / large font scales.
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Drag Handle
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFD1D5DB),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Nurse Profile Header
-                Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      alignment: Alignment.center,
-                      decoration: const BoxDecoration(
-                        color: AppColors.primarySoft,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Text(
-                        PartnerAvatar.initialsOf(widget.nurse.name),
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  widget.nurse.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 15,
-                                    color: AppColors.ink,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              const Icon(Icons.verified, color: AppColors.success, size: 14),
-                            ],
-                          ),
-                          Text(
-                            [
-                              if (widget.nurse.level.isNotEmpty) widget.nurse.level,
-                              if (widget.nurse.experience > 0) '${widget.nurse.experience} yrs exp',
-                              if (widget.nurse.reviews > 0) '⭐ ${widget.nurse.rating.toStringAsFixed(1)}',
-                            ].join(' · '),
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: AppColors.mutedForeground,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const Divider(height: 1, color: AppColors.border),
-                const SizedBox(height: 14),
-
-                // 1. DURATION SELECTOR
-                const Text(
-                  'Select Visit Duration',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Price dynamically adjusts based on required time and clinical scope',
-                  style: TextStyle(fontSize: 11, color: AppColors.mutedForeground),
-                ),
-                const SizedBox(height: 12),
-
-                Row(
-                  children: [
-                    Expanded(
-                      child: _DurationOptionTile(
-                        title: '30 Mins',
-                        subtitle: 'Quick Visit',
-                        price: '₹399',
-                        isSelected: _selectedDuration == '30min',
-                        onTap: () => setState(() => _selectedDuration = '30min'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _DurationOptionTile(
-                        title: '1 Hour',
-                        subtitle: 'Standard Care',
-                        price: '₹699',
-                        isSelected: _selectedDuration == '1hr',
-                        onTap: () => setState(() => _selectedDuration = '1hr'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _DurationOptionTile(
-                        title: '2 Hours',
-                        subtitle: 'Extended Visit',
-                        price: '₹1,199',
-                        isSelected: _selectedDuration == '2hr',
-                        onTap: () => setState(() => _selectedDuration = '2hr'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _DurationOptionTile(
-                        title: 'Custom',
-                        subtitle: 'Extended Shifts',
-                        price: '₹1,999+',
-                        isSelected: _selectedDuration == 'custom',
-                        onTap: () => setState(() => _selectedDuration = 'custom'),
-                      ),
-                    ),
-                  ],
-                ),
-
-                // Custom hours selector if 'custom' is picked
-                if (_selectedDuration == 'custom') ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary,
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Row(
-                      children: [
-                        const Text(
-                          'Shift Hours:',
-                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(width: 8),
-                        ...[4, 8, 12, 24].map((hours) {
-                          final isHSelected = _customHours == hours;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: InkWell(
-                              onTap: () => setState(() => _customHours = hours),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: isHSelected ? AppColors.primary : Colors.white,
-                                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                                  border: Border.all(
-                                    color: isHSelected ? AppColors.primary : AppColors.border,
-                                  ),
-                                ),
-                                child: Text(
-                                  '${hours}h',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: isHSelected ? Colors.white : AppColors.ink,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        }),
-                      ],
-                    ),
-                  ),
-                ],
-
-                const SizedBox(height: 16),
-
-                // 2. AVAILABILITY SLOT SELECTOR
-                const Text(
-                  'Preferred Arrival Time',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 8),
-
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    '⚡ Within 45 mins (Immediate)',
-                    'Today 2:30 PM',
-                    'Today 6:00 PM',
-                    'Tomorrow 9:00 AM',
-                  ].map((slot) {
-                    final isSlotSelected = _selectedSlot == slot;
-                    return InkWell(
-                      onTap: () => setState(() => _selectedSlot = slot),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: isSlotSelected ? AppColors.primarySoft : Colors.white,
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                          border: Border.all(
-                            color: isSlotSelected ? AppColors.primary : AppColors.border,
-                            width: isSlotSelected ? 1.4 : 1,
-                          ),
-                        ),
-                        child: Text(
-                          slot,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: isSlotSelected ? FontWeight.w800 : FontWeight.w600,
-                            color: isSlotSelected ? AppColors.primary : AppColors.ink,
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-
-                const SizedBox(height: 18),
-
-                // 3. PRICE SUMMARY & CTA
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.secondary,
-                    borderRadius: BorderRadius.circular(AppRadius.lg),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              inr(price),
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                                color: AppColors.primary,
-                              ),
-                            ),
-                            Text(
-                              _getDurationLabel(),
-                              style: const TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.mutedForeground,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      ElevatedButton(
-                        onPressed: widget.onProceed,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(AppRadius.pill),
-                          ),
-                          elevation: 0,
-                        ),
-                        child: const Row(
-                          children: [
-                            Text(
-                              'Confirm & Book',
-                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
-                            ),
-                            SizedBox(width: 4),
-                            Icon(Icons.arrow_forward_rounded, size: 14),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// Duration Option Tile
-class _DurationOptionTile extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final String price;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  const _DurationOptionTile({
-    required this.title,
-    required this.subtitle,
-    required this.price,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.primarySoft : Colors.white,
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(
-            color: isSelected ? AppColors.primary : AppColors.border,
-            width: isSelected ? 1.5 : 1,
-          ),
-        ),
-        child: Column(
-          children: [
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: isSelected ? AppColors.primary : AppColors.ink,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              price,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-                color: isSelected ? AppColors.primary : const Color(0xFF16A34A),
-              ),
-            ),
-            const SizedBox(height: 1),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 8.5,
-                color: AppColors.mutedForeground,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 

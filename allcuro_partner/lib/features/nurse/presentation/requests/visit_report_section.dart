@@ -749,6 +749,21 @@ class _CompletionFooterState extends ConsumerState<_CompletionFooter> {
       error = e.message;
     }
     if (!mounted) return;
+    // The server's clock says the booked time isn't over (this phone's clock
+    // is ahead): ask for the early-finish reason and try again with it.
+    if (error != null && reason == null && visit.endsAt != null && error.contains('booked time')) {
+      setState(() => _busy = false);
+      reason = await showDialog<String>(context: context, builder: (_) => _EarlyFinishDialog(endsAt: visit.endsAt!));
+      if (reason == null || !mounted) return;
+      setState(() => _busy = true);
+      error = null;
+      try {
+        await ref.read(nurseVisitViewModelProvider(visit.id).notifier).complete(earlyReason: reason);
+      } on VisitActionException catch (e) {
+        error = e.message;
+      }
+      if (!mounted) return;
+    }
     setState(() => _busy = false);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

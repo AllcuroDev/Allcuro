@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/app_shell.dart';
+import '../../../core/ui/remote_art.dart';
 import '../../../core/ui/scaled_tile_grid_delegate.dart';
 import '../../auth/presentation/auth_view_model.dart';
 import '../../auth/presentation/quick_login_sheet.dart';
@@ -13,6 +14,7 @@ class NurseServiceGridItem {
   final String name;
   final String category;
   final String query;
+  /// Artwork path in the `service-images` Storage bucket, e.g. `services/bandage.png`.
   final String? imageAsset;
   final IconData? icon;
   final String subtitle;
@@ -46,7 +48,7 @@ class _AllNurseServicesScreenState extends ConsumerState<AllNurseServicesScreen>
       name: 'Catheter Care',
       category: 'Clinical Care',
       query: 'Catheter Care',
-      imageAsset: 'assets/images/services/catheter_care.jpg',
+      imageAsset: 'services/urine_bag.png',
       icon: Icons.medical_services_rounded,
       subtitle: 'Foley insertion & sterile bag change',
     ),
@@ -55,7 +57,7 @@ class _AllNurseServicesScreenState extends ConsumerState<AllNurseServicesScreen>
       name: 'Ryles Tube',
       category: 'Clinical Care',
       query: 'Ryles Tube',
-      imageAsset: 'assets/images/services/ryles_tube.jpg',
+      imageAsset: 'services/nasal_tube.png',
       icon: Icons.medication_liquid_rounded,
       subtitle: 'NG tube insertion & feeding support',
     ),
@@ -64,7 +66,7 @@ class _AllNurseServicesScreenState extends ConsumerState<AllNurseServicesScreen>
       name: 'Wound Dressing',
       category: 'Clinical Care',
       query: 'Wound Dressing',
-      imageAsset: 'assets/images/services/wound_dressing.jpg',
+      imageAsset: 'services/bandage.png',
       icon: Icons.healing_rounded,
       subtitle: 'Surgical & ulcer sterile dressings',
     ),
@@ -73,7 +75,7 @@ class _AllNurseServicesScreenState extends ConsumerState<AllNurseServicesScreen>
       name: 'Injection',
       category: 'Clinical Care',
       query: 'Injection',
-      imageAsset: 'assets/images/services/injection.jpg',
+      imageAsset: 'services/injection.png',
       icon: Icons.vaccines_rounded,
       subtitle: 'IM, SC & prescribed insulin doses',
     ),
@@ -82,7 +84,7 @@ class _AllNurseServicesScreenState extends ConsumerState<AllNurseServicesScreen>
       name: 'IV Care',
       category: 'Clinical Care',
       query: 'IV Care',
-      imageAsset: 'assets/images/services/iv_care.jpg',
+      imageAsset: 'services/iv_drip.png',
       icon: Icons.water_drop_rounded,
       subtitle: 'Cannula insertion & saline drip infusion',
     ),
@@ -91,7 +93,7 @@ class _AllNurseServicesScreenState extends ConsumerState<AllNurseServicesScreen>
       name: 'Tracheostomy',
       category: 'Critical & Post-Op',
       query: 'Tracheostomy',
-      imageAsset: 'assets/images/services/tracheostomy.jpg',
+      imageAsset: 'services/lungs.png',
       icon: Icons.masks_rounded,
       subtitle: 'Inner cannula cleansing & suctioning',
     ),
@@ -108,7 +110,7 @@ class _AllNurseServicesScreenState extends ConsumerState<AllNurseServicesScreen>
       name: 'Post-Op Care',
       category: 'Critical & Post-Op',
       query: 'Post-Op',
-      imageAsset: 'assets/images/services/wound_dressing.jpg',
+      imageAsset: 'services/bandage.png',
       icon: Icons.health_and_safety_rounded,
       subtitle: 'Suture removal & post-surgery recovery',
     ),
@@ -117,7 +119,7 @@ class _AllNurseServicesScreenState extends ConsumerState<AllNurseServicesScreen>
       name: 'Vital Monitoring',
       category: 'General & Support',
       query: 'Vital Monitoring',
-      imageAsset: 'assets/images/services/vital_monitoring.jpg',
+      imageAsset: 'services/vitals.png',
       icon: Icons.monitor_heart_rounded,
       subtitle: 'BP, Sugar, SpO2 & vitals assessment',
     ),
@@ -126,7 +128,7 @@ class _AllNurseServicesScreenState extends ConsumerState<AllNurseServicesScreen>
       name: 'Mother & Baby',
       category: 'Maternal & Newborn',
       query: 'Mother & Baby',
-      imageAsset: 'assets/images/services/baby_care.jpg',
+      imageAsset: 'services/baby.png',
       icon: Icons.child_care_rounded,
       subtitle: 'Newborn bath, lactation & mother care',
     ),
@@ -135,7 +137,7 @@ class _AllNurseServicesScreenState extends ConsumerState<AllNurseServicesScreen>
       name: 'General Nursing',
       category: 'General & Support',
       query: 'General Nursing',
-      imageAsset: 'assets/images/services/nursing_services.jpg',
+      imageAsset: 'categories/nursing.png',
       icon: Icons.medical_information_rounded,
       subtitle: 'Routine bedside care & medication timing',
     ),
@@ -144,7 +146,7 @@ class _AllNurseServicesScreenState extends ConsumerState<AllNurseServicesScreen>
       name: 'Physiotherapy',
       category: 'Rehabilitation',
       query: 'Physiotherapy',
-      imageAsset: 'assets/images/services/physiotherapy.jpg',
+      imageAsset: 'categories/physio.png',
       icon: Icons.accessibility_new_rounded,
       subtitle: 'Neuro, orthopedic & mobility therapy',
     ),
@@ -153,7 +155,7 @@ class _AllNurseServicesScreenState extends ConsumerState<AllNurseServicesScreen>
       name: 'Elderly Care',
       category: 'General & Support',
       query: 'Elderly Care',
-      imageAsset: 'assets/images/services/care_centres.jpg',
+      imageAsset: 'categories/elder_care.png',
       icon: Icons.elderly_rounded,
       subtitle: 'Assisted hygiene, mobility & companionship',
     ),
@@ -529,18 +531,7 @@ class _ServiceGridTile extends StatelessWidget {
             ),
             child: Center(
               child: imageAsset != null
-                  ? Image.asset(
-                      imageAsset!,
-                      fit: BoxFit.contain,
-                      cacheWidth: 150,
-                      cacheHeight: 150,
-                      filterQuality: FilterQuality.medium,
-                      errorBuilder: (_, _, _) => Icon(
-                        icon ?? Icons.medical_services_rounded,
-                        size: 28,
-                        color: const Color(0xFF475569),
-                      ),
-                    )
+                  ? RemoteArt.path(imageAsset!, width: 52, height: 52)
                   : Icon(
                       icon ?? Icons.medical_services_rounded,
                       size: 28,

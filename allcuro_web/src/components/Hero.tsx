@@ -61,7 +61,7 @@ export function Hero() {
                   <li key={t.slug}>
                     <Link to={categoryHref(t)} className="tile">
                       <span className="tile-art">
-                        <Artwork image={tileImage} icon={t.icon} size="var(--tile-icon)" />
+                        <Artwork image={tileImage} icon={t.icon} prefer="category" size="var(--tile-icon)" />
                       </span>
                       <span className="tile-label">{t.label}</span>
                     </Link>

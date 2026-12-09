@@ -223,11 +223,15 @@ class _CollapsiblePartnerHeaderDelegate extends SliverPersistentHeaderDelegate {
     this.onAddressTap,
   });
 
-  @override
-  double get minExtent => topPadding + 58.0;
+  /// The second header row (address / status badge). No partner screen sets
+  /// either today, so the header stays a single compact row without it.
+  bool get _hasSecondRow => address.isNotEmpty || statusBadge.isNotEmpty;
 
   @override
-  double get maxExtent => topPadding + 114.0;
+  double get minExtent => _hasSecondRow ? topPadding + 58.0 : maxExtent;
+
+  @override
+  double get maxExtent => topPadding + (_hasSecondRow ? 114.0 : 64.0);
 
   @override
   Widget build(

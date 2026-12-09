@@ -1191,7 +1191,7 @@ export function PartnerProfilePage() {
   const staff = useStaff()
   const centreDocs = useCompliance()
   const equipment = useEquipment()
-  const certificatesDone = practitionerDocs.filter((d) => CERTIFICATE_DOC_IDS.includes(d.id) && d.isUploaded).length >= CERTIFICATE_DOC_IDS.length
+  const certificatesDone = practitionerDocs.some((d) => CERTIFICATE_DOC_IDS.includes(d.id) && d.isUploaded)
   const medicalDone = practitionerDocs.some((d) => d.id === MEDICAL_DOC_ID && d.isUploaded)
   const skillCount = effectiveSkills(availability, s).length
 
@@ -1225,13 +1225,13 @@ export function PartnerProfilePage() {
         { icon: 'bank', title: 'Bank Account & Payout Setup', subtitle: 'Payouts straight to your bank account', done: hasBank, to: PR.bankAccount },
       ]
     : [
-        { icon: 'file', title: 'Document Vault', subtitle: 'Degree certificates & HPR registry', done: certificatesDone, to: PR.nurseDocuments },
-        { icon: 'heart', title: 'Medical Fitness & TB Report', subtitle: 'Upload annual fitness self-declaration', done: medicalDone, to: PR.nurseDocuments },
-        { icon: 'bank', title: 'Bank Account & Payout Setup', subtitle: 'Payouts straight to your bank account', done: hasBank, to: PR.bankAccount },
+        { icon: 'bank', title: 'Bank Account & Payout Setup', subtitle: 'Required · payouts straight to your bank account', done: hasBank, to: PR.bankAccount },
+        { icon: 'file', title: 'Document Vault', subtitle: 'Optional · registration & degree certificates', done: certificatesDone, to: PR.nurseDocuments },
+        { icon: 'heart', title: 'Medical Fitness & TB Report', subtitle: 'Optional · annual fitness self-declaration', done: medicalDone, to: PR.nurseDocuments },
         {
           icon: 'star',
-          title: 'Skills & Specialisations',
-          subtitle: skillCount ? `${skillCount} skills selected` : 'Pick the care you can provide',
+          title: 'Skills & Availability',
+          subtitle: skillCount ? `${skillCount} skills selected` : 'Optional · the care you can provide',
           done: skillCount > 0,
           to: PR.nurseAvailability,
         },
@@ -1281,7 +1281,7 @@ export function PartnerProfilePage() {
           <p className="p-muted">
             {isCentre
               ? 'Complete facility compliance modules to make beds bookable for patients.'
-              : 'Complete the remaining profile modules, then submit your profile for approval.'}
+              : 'Add your bank details, then submit your profile for approval. The rest is optional.'}
           </p>
           <ul className="p-list">
             {tiles.map((t) => (

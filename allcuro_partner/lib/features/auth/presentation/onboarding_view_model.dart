@@ -12,6 +12,8 @@ import '../../centre/data/models/bed_slot.dart';
 import '../../centre/data/models/equipment_item.dart';
 import '../../centre/data/models/room.dart';
 import '../../centre/data/models/staff_member.dart';
+import '../../identity/presentation/identity_verification_view_model.dart'
+    show nursingCertificateDocId, physioCertificateDocId;
 import 'auth_view_model.dart';
 
 class BankAccountInfo {
@@ -71,10 +73,9 @@ class ComplianceDocItem {
   });
 }
 
-/// Nurse document ids — [PartnerOnboardingState] derives setup progress from
-/// them. Same ids as the web portal (`src/partner/nurse/data.ts`), since both
-/// write `partners.details.documents`.
-const nurseHprDocId = 'nd-hpr';
+/// Nurse / doctor document ids — [PartnerOnboardingState] derives setup
+/// progress from them. Same ids as the web portal (`src/partner/nurse/data.ts`),
+/// since both write `partners.details.documents`.
 const nurseDegreeDocId = 'nd-3';
 const nurseMedicalDocId = 'nd-med';
 
@@ -86,17 +87,17 @@ const _centreRequiredDocs = [
   ComplianceDocItem(id: 'cd-4', title: 'Building & Ward Inspection Photos', docType: 'facility_photos'),
 ];
 
-// Aadhaar and NUID / council registration are verified electronically at
-// sign-up, so they aren't uploads here.
-const _nurseRequiredDocs = [
-  ComplianceDocItem(
-    id: nurseHprDocId,
-    title: 'Healthcare Professionals Registry (HPR / ABHA ID)',
-    docType: 'hpr_registry',
-  ),
+// Aadhaar and NUID / council registration are verified at sign-up (the
+// registration certificate uploaded there is listed with these once loaded —
+// see [_signupCertificateIds]). Both of these are optional for review.
+const _nurseOptionalDocs = [
   ComplianceDocItem(id: nurseDegreeDocId, title: 'Nursing Degree / GNM Diploma Certificate', docType: 'degree_certificate'),
   ComplianceDocItem(id: nurseMedicalDocId, title: 'Medical Fitness & TB Screening Report', docType: 'medical_fitness'),
 ];
+
+/// Registration certificates uploaded during sign-up (state-council nurses,
+/// physiotherapists). Shown in the Documents section once loaded.
+const _signupCertificateIds = [nursingCertificateDocId, physioCertificateDocId];
 
 class PartnerOnboardingState {
   final BankAccountInfo bankAccount;
@@ -130,7 +131,7 @@ class PartnerOnboardingState {
     staffMembers: [],
     equipmentList: [],
     centreComplianceDocs: _centreRequiredDocs,
-    nurseDocs: _nurseRequiredDocs,
+    nurseDocs: _nurseOptionalDocs,
     nurseSkills: [],
     nurseHourlyRate: 0,
     nurseDailyRate: 0,
@@ -165,7 +166,9 @@ class PartnerOnboardingState {
 
   // Calculate Nurse Steps
   bool get nurseProfileDone => true; // Finished at initial 3-step signup
-  bool get nurseDocsDone => _nurseDocUploaded(nurseHprDocId) && _nurseDocUploaded(nurseDegreeDocId);
+  /// Optional: a certificate on file (degree, or the registration certificate from sign-up).
+  bool get nurseDocsDone =>
+      _nurseDocUploaded(nurseDegreeDocId) || _signupCertificateIds.any(_nurseDocUploaded);
   bool get nurseMedicalFitnessComplete => _nurseDocUploaded(nurseMedicalDocId);
   bool get nurseBankDone => bankAccount.isConfigured;
   bool get nurseSkillsDone => nurseSkills.isNotEmpty;
@@ -184,8 +187,9 @@ class PartnerOnboardingState {
 
   double get nurseCompletionPercentage => nurseCompletedStepsCount / 6.0;
 
-  bool get canSubmitNurseForReview =>
-      nurseProfileDone && nurseDocsDone && nurseBankDone && nurseSkillsDone;
+  /// Only identity (done at sign-up) and bank details are required; documents,
+  /// medical fitness, skills / availability and the police check are optional.
+  bool get canSubmitNurseForReview => nurseProfileDone && nurseBankDone;
 
   PartnerOnboardingState copyWith({
     BankAccountInfo? bankAccount,
@@ -346,7 +350,17 @@ class PartnerOnboardingNotifier extends StateNotifier<PartnerOnboardingState> {
       nursePoliceConsentDone: details['policeConsent'] == true || details['backgroundConsent'] == true,
       bankAccount: _bankFrom(row['bank']),
       nurseDocs: [
-        for (final d in state.nurseDocs)
+        for (final id in _signupCertificateIds)
+          if (UploadedDoc.fromJson(docs[id]) case final up?)
+            ComplianceDocItem(
+              id: id,
+              title: 'Registration Certificate (added at sign-up)',
+              docType: 'registration_certificate',
+              fileName: up.fileName,
+              expiry: 'Uploaded',
+              isUploaded: true,
+            ),
+        for (final d in _nurseOptionalDocs)
           if (UploadedDoc.fromJson(docs[d.id]) case final up?)
             ComplianceDocItem(
               id: d.id,

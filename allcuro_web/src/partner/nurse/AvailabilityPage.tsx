@@ -167,12 +167,11 @@ function SkillsCard() {
   const options = session.role === 'clinician' ? CLINICIAN_SKILL_OPTIONS : NURSE_SKILL_OPTIONS
   const allOptions = [...options, ...current.filter((s) => !options.includes(s))]
   const [skills, setSkills] = useState(current)
-  const valid = skills.length > 0
 
   return (
     <PCard as="section" className="pn-stack">
       <div>
-        <h2 className="pn-h2">Skills &amp; Specialisations</h2>
+        <h2 className="pn-h2">Skills &amp; Specialisations (optional)</h2>
         <p className="p-muted pn-small">
           Families are matched to you by these skills. Your rates are set by ALLCURO — see them on your{' '}
           <Link to={PR.publicProfile}>public profile</Link>.
@@ -182,15 +181,13 @@ function SkillsCard() {
       <button
         type="button"
         className="p-btn p-btn-primary"
-        disabled={!valid}
         onClick={() => {
           saveSkillsAndRates(skills, a.hourlyRate, a.dailyRate)
-          toast(`${skills.length} skills saved`)
+          toast(skills.length ? `${skills.length} skills saved` : 'Skills cleared')
         }}
       >
         Save skills
       </button>
-      {skills.length === 0 && <span className="p-field-error">Select at least one skill.</span>}
     </PCard>
   )
 }

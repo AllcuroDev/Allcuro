@@ -205,7 +205,7 @@ function ServiceCard({ service: s, index, onSelect }: { service: Service; index:
       onClick={onSelect}
       aria-label={`${s.name}, ${s.price}. View details`}
     >
-      <IconTile name={s.icon} image={s.imageUrl} ink={cat.ink} wash={cat.wash} size="var(--card-icon)" />
+      <IconTile name={s.icon} image={s.imageUrl} wash={cat.wash} size="var(--card-icon)" />
       <span className="card-body">
         <span className="card-title">{s.name}</span>
         <span className="card-meta">

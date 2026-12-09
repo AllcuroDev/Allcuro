@@ -7,7 +7,7 @@ import {
   type ServiceRecord,
 } from '../../lib/supabase';
 import { afterDiscount, inr } from '../../lib/catalog';
-import { KIND_LABEL, STATUS_LABEL, fmtDate, statusClass } from '../../lib/partners';
+import { DELETE_PARTNER_CONFIRM, KIND_LABEL, STATUS_LABEL, canDeletePartner, deletePartner, fmtDate, statusClass } from '../../lib/partners';
 import { asBank, loadCommissionPercent } from '../../lib/features';
 import { CentreInventory } from './CentreInventory';
 import { ImageField } from '../catalog/ImageField';
@@ -225,11 +225,18 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
     void save({ status: 'site_visit_scheduled', site_visit_at: new Date(visitAt).toISOString() }, 'Site visit scheduled');
   };
 
+  /** Only before they go live; removes their uploaded documents too (Edge Function `partners`). */
   const remove = async () => {
-    if (!window.confirm(`Delete ${p.display_name}'s partner profile permanently? Their login stays; they can sign up again.`)) return;
-    const { error: err } = await supabase.from('partners').delete().eq('id', p.id);
-    if (err) return setError(err.message);
-    onDeleted(p.id);
+    if (!window.confirm(DELETE_PARTNER_CONFIRM(p.display_name))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await deletePartner(p.id);
+      onDeleted(p.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not delete this partner.');
+      setBusy(false);
+    }
   };
 
   const addOffering = (serviceId: string | null) => {
@@ -448,9 +455,17 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
                   <Ban size={14} /> Suspend
                 </button>
               )}
-              <button type="button" className="btn-sm-outline is-danger" disabled={busy} onClick={() => void remove()}>
-                <Trash2 size={14} /> Delete
-              </button>
+              {canDeletePartner(p.status) && (
+                <button
+                  type="button"
+                  className="btn-sm-outline is-danger"
+                  disabled={busy}
+                  onClick={() => void remove()}
+                  title="Delete this partner and all their uploaded documents"
+                >
+                  <Trash2 size={14} /> Delete
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -745,7 +760,8 @@ const DOC_LABELS: Record<string, string> = {
   aadhaar_back: 'Aadhaar (back)',
   nursing_registration_certificate: 'Nursing council certificate',
   physio_registration_certificate: 'Physiotherapy registration certificate',
-  'nd-hpr': 'HPR / ABHA ID',
+  // No longer asked for; kept so files uploaded before the change still have a name.
+  'nd-hpr': 'HPR / ABHA ID (old upload)',
   'nd-3': 'Degree / diploma',
   'nd-med': 'Medical fitness',
 };

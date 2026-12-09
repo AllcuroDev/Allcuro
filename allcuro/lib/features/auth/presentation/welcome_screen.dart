@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../core/ui/remote_art.dart';
 import '../../../core/theme/app_theme.dart';
 
 /// Minimalist, premium Welcome Screen for the ALLCURO Customer App.
@@ -133,22 +134,14 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                       //     ),
                       //   ),
                       // ),
-                      // Logo Container (ready to swap with Image.asset('assets/images/logo.png') once generated)
+                      // ALLCURO logo — the same mark as the website and partner app.
                       const SizedBox(height: 25),
 
                       Align(
                         alignment: AlignmentGeometry.centerLeft,
-                        child: Container(
-                          width: 76,
-                          height: 76,
-                          alignment: Alignment.center,
+                        child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(22),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.14),
-                              width: 1.2,
-                            ),
+                            borderRadius: BorderRadius.circular(17),
                             boxShadow: [
                               BoxShadow(
                                 color: Colors.black.withValues(alpha: 0.22),
@@ -157,11 +150,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                               ),
                             ],
                           ),
-                          child: const Icon(
-                            Icons.monitor_heart_rounded,
-                            size: 36,
-                            color: Colors.white,
-                          ),
+                          child: const AllcuroLogo(size: 76),
                         ),
                       ),
                       const Spacer(flex: 5),

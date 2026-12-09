@@ -172,12 +172,12 @@ class _AvailabilityScreenState extends ConsumerState<AvailabilityScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Skills & Daily Rate',
+            'Skills & Daily Rate (optional)',
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: AppColors.ink),
           ),
           const SizedBox(height: 4),
           const Text(
-            'Pick what you are experienced in — this decides which requests you are matched with.',
+            'Optional. Pick what you are experienced in — it helps match you with the right requests.',
             style: TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
           ),
           const SizedBox(height: 12),

@@ -281,7 +281,7 @@ class _NurseQuickBookingScreenState
             for (final s in others)
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                leading: CareIcon(CareIcons.forItem(s.id, s.iconKey), color: AppColors.primary, size: 22),
+                leading: CareIcon(CareIcons.forItem(s.id, s.iconKey), size: 30),
                 title: Text(s.title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
                 subtitle: s.duration.isEmpty ? null : Text(s.duration, style: const TextStyle(fontSize: 11.5)),
                 trailing: Text(inr(s.price), style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -753,10 +753,10 @@ class _QuickTile extends StatelessWidget {
                 height: 40,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: selected ? AppColors.primary : AppColors.primarySoft,
+                  color: AppColors.primarySoft,
                   shape: BoxShape.circle,
                 ),
-                child: CareIcon(asset, color: selected ? Colors.white : AppColors.primary, size: 22),
+                child: CareIcon(asset, size: 32),
               ),
               const SizedBox(height: 6),
               Expanded(

@@ -76,12 +76,12 @@ flutter:
   uses-material-design: true
 
   # To add assets to your application, add an assets section, like this:
+  # Category / service artwork is not bundled: it loads from Supabase Storage
+  # (`service-images`, mirrored in the repo's supabase_icons/), with the logo
+  # below shown while it loads.
   assets:
-    - assets/images/
-    - assets/images/services/
-    - assets/images/categories/
-    - assets/icons/care/
-    - assets/illustrations/
+    - assets/brand/
+    - assets/images/centre-1.jpg
   # assets:
   #   - images/a_dot_burr.jpeg
   #   - images/a_dot_ham.jpeg

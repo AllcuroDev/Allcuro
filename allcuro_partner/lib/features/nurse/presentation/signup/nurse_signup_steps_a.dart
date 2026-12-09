@@ -11,7 +11,6 @@ import 'nurse_signup_view_model.dart';
 const documentLabels = {
   'govt_id': 'Government-issued ID (Aadhaar / Passport)',
   'council_reg': 'State Nursing Council registration',
-  'hpr_reg': 'Healthcare Professionals Registry (HPR / ABHA)',
   'edu_certs': 'Educational certificates',
   'pay_slip': 'Latest pay slip',
   'address_proof': 'Address proof',

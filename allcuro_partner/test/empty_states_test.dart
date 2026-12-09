@@ -78,8 +78,20 @@ void main() {
     expect(s.centreComplianceDocs, isNotEmpty);
     expect(s.centreComplianceDocs.any((d) => d.isUploaded || d.isVerified), isFalse);
     expect(s.nurseDocs.any((d) => d.isUploaded || d.isVerified), isFalse);
+    // Bank details are the one required step before review.
     expect(s.canSubmitNurseForReview, isFalse);
     expect(s.canSubmitCentreForReview, isFalse);
+  });
+
+  test('practitioners can submit with bank details alone; everything else is optional', () {
+    final s = PartnerOnboardingState.initial.copyWith(
+      bankAccount: const BankAccountInfo(accountNumber: '1234567890', ifscCode: 'HDFC0001234', accountHolderName: 'Test'),
+    );
+    expect(s.nurseDocsDone, isFalse);
+    expect(s.nurseSkillsDone, isFalse);
+    expect(s.nursePoliceDone, isFalse);
+    expect(s.canSubmitNurseForReview, isTrue);
+    expect(s.nurseDocs.any((d) => d.title.contains('HPR')), isFalse);
   });
 
   testWidgets('verified nurse home shows her own name and empty requests', (tester) async {

@@ -248,7 +248,7 @@ function SetupHub() {
         </span>
       </div>
       <ProgressBar value={pct} label="Profile setup progress" />
-      <p className="p-muted pn-small">Add your certificates, bank details and skills, then submit your profile for ALLCURO to review.</p>
+      <p className="p-muted pn-small">Add your bank details, then submit your profile for ALLCURO to review. Everything else is optional.</p>
 
       <ol className="pn-checks">
         <CheckTile
@@ -265,50 +265,54 @@ function SetupHub() {
         />
         <CheckTile
           n={2}
-          to={PR.nurseDocuments}
-          title="Certificates & HPR Registration"
-          subtitle="Degree / diploma certificate & ABHA-HPR license"
-          done={p.docsDone}
-          status={p.docsDone ? 'Uploaded' : 'Upload Docs'}
+          to={PR.bankAccount}
+          title="Bank Account & Payout Setup"
+          subtitle="Required · payouts straight to your bank account"
+          done={p.bankDone}
+          status={p.bankDone ? 'Configured' : 'Add Bank Info'}
         />
         <CheckTile
           n={3}
           to={PR.nurseDocuments}
-          title="Medical Fitness & TB Screening"
-          subtitle="Annual health declaration for home care safety"
-          done={p.medicalDone}
-          status={p.medicalDone ? 'Completed' : 'Upload Report'}
+          title="Documents & Certificates"
+          subtitle="Optional · registration certificate & degree / diploma"
+          optional
+          done={p.docsDone}
+          status={p.docsDone ? 'Uploaded' : 'Add'}
         />
         <CheckTile
           n={4}
-          to={PR.bankAccount}
-          title="Bank Account & Payout Setup"
-          subtitle="Payouts straight to your bank account"
-          done={p.bankDone}
-          status={p.bankDone ? 'Configured' : 'Add Bank Info'}
+          to={PR.nurseDocuments}
+          title="Medical Fitness & TB Screening"
+          subtitle="Optional · annual health declaration"
+          optional
+          done={p.medicalDone}
+          status={p.medicalDone ? 'Completed' : 'Add'}
         />
         <CheckTile
           n={5}
           to={PR.nurseAvailability}
           title={isFullTime(session) ? 'Skills & Specialisations' : 'Skills & Availability'}
-          subtitle={`${skills.length} skills selected`}
+          subtitle={skills.length ? `${skills.length} skills selected` : 'Optional · your skills and free times'}
+          optional
           done={p.skillsDone}
-          status={p.skillsDone ? 'Configured' : 'Configure'}
+          status={p.skillsDone ? 'Configured' : 'Add'}
         />
         <CheckTile
           n={6}
           onClick={p.policeDone ? undefined : () => setConsentOpen(true)}
-          title="Police Background Clearance Consent"
-          subtitle="Automated background check using your verified Aadhaar"
+          title="Police Verification"
+          subtitle="Optional · background check using your verified Aadhaar"
+          optional
           done={p.policeDone}
-          status={p.policeDone ? 'Consented' : 'Give Consent'}
+          status={p.policeDone ? 'Consented' : 'Add'}
         />
       </ol>
 
       <button type="button" className="p-btn p-btn-primary p-btn-block pn-accent-btn" disabled={!p.canSubmit || busy} onClick={submit}>
         {busy ? 'Submitting…' : 'Submit Profile for Admin Verification'}
       </button>
-      {!p.canSubmit && <p className="p-muted pn-small pn-center">Complete certificates, bank account and skills to submit.</p>}
+      {!p.canSubmit && <p className="p-muted pn-small pn-center">Add your bank account to submit.</p>}
 
       {consentOpen && (
         <Modal onClose={() => setConsentOpen(false)} labelledBy={consentId} className="pn-modal">
@@ -352,6 +356,7 @@ function CheckTile({
   status,
   to,
   onClick,
+  optional = false,
 }: {
   n: number
   title: string
@@ -360,10 +365,12 @@ function CheckTile({
   status: string
   to?: string
   onClick?: () => void
+  /** Not needed to submit: shown without the "to do" highlight. */
+  optional?: boolean
 }) {
   const inner = (
     <>
-      <span className={`pn-check-num ${done ? 'is-done' : ''}`} aria-hidden="true">
+      <span className={`pn-check-num ${done ? 'is-done' : optional ? 'is-optional' : ''}`} aria-hidden="true">
         {done ? <PIcon name="check" size={14} /> : n}
       </span>
       <span className="p-row-grow pn-ellipsis-col">
@@ -409,7 +416,7 @@ function UnderReviewCard() {
     { title: 'Profile submitted for review', done: true, time: 'Submitted' },
     { title: 'Aadhaar & registration check', done: false, time: 'Awaiting ALLCURO review' },
     {
-      title: 'Certificates & HPR registry review',
+      title: 'Registration & documents review',
       done: false,
       time: docsUploaded ? `${docsUploaded} of ${docs.length} documents uploaded · awaiting review` : 'Documents still to upload',
     },

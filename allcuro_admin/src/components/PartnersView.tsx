@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Ban, CheckCircle2, Download, RefreshCw, Search, ShieldCheck, Star } from 'lucide-react';
+import { Ban, CheckCircle2, Download, RefreshCw, Search, ShieldCheck, Star, Trash2 } from 'lucide-react';
 import { supabase, type PartnerKind, type PartnerRecord, type PartnerStatus } from '../lib/supabase';
-import { KIND_LABEL, STATUS_LABEL, fmtDate, statusClass } from '../lib/partners';
+import { DELETE_PARTNER_CONFIRM, KIND_LABEL, STATUS_LABEL, canDeletePartner, deletePartner, fmtDate, statusClass } from '../lib/partners';
 import { PartnerEditor } from './partners/PartnerEditor';
 
 // Every nurse, doctor, physiotherapist, caregiver and care centre who signed
@@ -125,6 +125,19 @@ export const PartnersView: React.FC<{ onCountChange?: (n: number) => void }> = (
   const reinstate = (r: PartnerRecord) => {
     if (window.confirm(`Reinstate ${r.display_name || 'this partner'}? They go live on the website and app again.`))
       void patch(r, { status: 'approved' });
+  };
+
+  const remove = async (r: PartnerRecord) => {
+    if (!window.confirm(DELETE_PARTNER_CONFIRM(r.display_name))) return;
+    setBusyId(r.id);
+    setError(null);
+    try {
+      await deletePartner(r.id);
+      setRows((prev) => prev.filter((x) => x.id !== r.id));
+    } catch (e) {
+      setError(`${r.display_name || 'Partner'}: ${e instanceof Error ? e.message : 'Could not delete.'}`);
+    }
+    setBusyId(null);
   };
 
   const exportCsv = () => {
@@ -325,6 +338,16 @@ export const PartnersView: React.FC<{ onCountChange?: (n: number) => void }> = (
                           title="Make live again"
                         >
                           <CheckCircle2 size={13} /> Reinstate
+                        </button>
+                      )}
+                      {canDeletePartner(r.status) && (
+                        <button
+                          className="btn-sm-outline is-danger"
+                          disabled={busyId === r.id}
+                          onClick={() => void remove(r)}
+                          title="Delete this partner and all their uploaded documents"
+                        >
+                          <Trash2 size={13} /> Delete
                         </button>
                       )}
                       <button className="btn-sm-primary" onClick={() => setOpen(r)}>

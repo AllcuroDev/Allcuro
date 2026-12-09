@@ -398,7 +398,7 @@ class _NurseVerificationCard extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           const Text(
-            'Complete the remaining profile modules, then submit for ALLCURO review.',
+            'Add your bank details, then submit for ALLCURO review. The rest is optional.',
             style: TextStyle(fontSize: 12.5, color: AppColors.mutedForeground, height: 1.35),
           ),
           const SizedBox(height: 16),
@@ -407,7 +407,7 @@ class _NurseVerificationCard extends StatelessWidget {
           _SetupActionTile(
             icon: Icons.folder_shared_outlined,
             title: 'Document Vault',
-            subtitle: 'Degree certificates & HPR registry',
+            subtitle: 'Optional · registration & degree certificates',
             isComplete: onboarding.nurseDocsDone,
             onTap: () => context.push('/nurse/documents'),
           ),
@@ -415,7 +415,7 @@ class _NurseVerificationCard extends StatelessWidget {
           _SetupActionTile(
             icon: Icons.health_and_safety_outlined,
             title: 'Medical Fitness & TB Report',
-            subtitle: 'Upload annual fitness self-declaration',
+            subtitle: 'Optional · annual fitness self-declaration',
             isComplete: onboarding.nurseMedicalFitnessComplete,
             onTap: () => context.push('/nurse/documents'),
           ),
@@ -423,15 +423,15 @@ class _NurseVerificationCard extends StatelessWidget {
           _SetupActionTile(
             icon: Icons.account_balance_outlined,
             title: 'Bank Account & Payout Setup',
-            subtitle: 'Where your payouts will be sent',
+            subtitle: 'Required · where your payouts will be sent',
             isComplete: onboarding.nurseBankDone,
             onTap: () => context.push(AppRoutes.bankAccount),
           ),
           const SizedBox(height: 8),
           _SetupActionTile(
             icon: Icons.psychology_outlined,
-            title: 'Skills & Specialisations',
-            subtitle: onboarding.nurseSkills.isEmpty ? 'Pick the care you are experienced in' : onboarding.nurseSkills.join(', '),
+            title: 'Skills & Availability',
+            subtitle: onboarding.nurseSkills.isEmpty ? 'Optional · the care you are experienced in' : onboarding.nurseSkills.join(', '),
             isComplete: onboarding.nurseSkillsDone,
             onTap: () => context.push('/nurse/availability'),
           ),

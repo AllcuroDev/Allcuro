@@ -666,6 +666,7 @@ class _ActiveVisitActionCard extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.primary,
                     side: const BorderSide(color: AppColors.border),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
                   ),
                 ),
@@ -679,6 +680,7 @@ class _ActiveVisitActionCard extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.ink,
                     side: const BorderSide(color: AppColors.border),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
                   ),
                 ),
@@ -854,8 +856,8 @@ class _NurseSetupHub extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             identity == null
-                ? 'Add certificates, bank details and skills, then submit your profile for ALLCURO review.'
-                : 'Your identity is verified. Add certificates, bank details and skills, then submit for ALLCURO review.',
+                ? 'Add your bank details, then submit your profile for ALLCURO review. Everything else is optional.'
+                : 'Your identity is verified. Add your bank details, then submit for ALLCURO review. Everything else is optional.',
             style: TextStyle(fontSize: 11.5, color: AppColors.mutedForeground, height: 1.35),
           ),
           const SizedBox(height: 14),
@@ -873,49 +875,53 @@ class _NurseSetupHub extends StatelessWidget {
           const SizedBox(height: 8),
           _NurseCheckTile(
             stepNumber: 2,
-            title: 'Certificates & HPR Registration',
-            subtitle: 'Degree / diploma certificate & ABHA-HPR license',
-            isComplete: onboarding.nurseDocsDone,
-            statusLabel: onboarding.nurseDocsDone ? 'Uploaded' : 'Upload Docs',
-            onTap: onOpenDocuments,
-          ),
-          const SizedBox(height: 8),
-          _NurseCheckTile(
-            stepNumber: 3,
-            title: 'Medical Fitness & TB Screening',
-            subtitle: 'Annual health declaration for home care safety',
-            isComplete: onboarding.nurseMedicalFitnessComplete,
-            statusLabel: onboarding.nurseMedicalFitnessComplete ? 'Completed' : 'Upload Report',
-            onTap: onOpenDocuments,
-          ),
-          const SizedBox(height: 8),
-          _NurseCheckTile(
-            stepNumber: 4,
             title: 'Bank Account & Payout Setup',
-            subtitle: 'Payouts straight to your bank account',
+            subtitle: 'Required · payouts straight to your bank account',
             isComplete: onboarding.nurseBankDone,
             statusLabel: onboarding.nurseBankDone ? 'Configured' : 'Add Bank Info',
             onTap: onOpenBankAccount,
           ),
           const SizedBox(height: 8),
           _NurseCheckTile(
+            stepNumber: 3,
+            title: 'Documents & Certificates',
+            subtitle: 'Optional · registration certificate & degree / diploma',
+            optional: true,
+            isComplete: onboarding.nurseDocsDone,
+            statusLabel: onboarding.nurseDocsDone ? 'Uploaded' : 'Add',
+            onTap: onOpenDocuments,
+          ),
+          const SizedBox(height: 8),
+          _NurseCheckTile(
+            stepNumber: 4,
+            title: 'Medical Fitness & TB Screening',
+            subtitle: 'Optional · annual health declaration',
+            optional: true,
+            isComplete: onboarding.nurseMedicalFitnessComplete,
+            statusLabel: onboarding.nurseMedicalFitnessComplete ? 'Completed' : 'Add',
+            onTap: onOpenDocuments,
+          ),
+          const SizedBox(height: 8),
+          _NurseCheckTile(
             stepNumber: 5,
-            title: 'Skills, Specialisations & Shift Rates',
+            title: 'Skills, Availability & Rates',
             subtitle: onboarding.nurseSkills.isEmpty
-                ? 'Pick your skills and expected daily rate'
+                ? 'Optional · your skills, free times and daily rate'
                 : '${onboarding.nurseSkills.length} skills selected'
                     '${onboarding.nurseDailyRate > 0 ? ' · ₹${onboarding.nurseDailyRate.toInt()}/day' : ''}',
+            optional: true,
             isComplete: onboarding.nurseSkillsDone,
-            statusLabel: onboarding.nurseSkillsDone ? 'Configured' : 'Configure',
+            statusLabel: onboarding.nurseSkillsDone ? 'Configured' : 'Add',
             onTap: onOpenAvailability,
           ),
           const SizedBox(height: 8),
           _NurseCheckTile(
             stepNumber: 6,
-            title: 'Police Background Clearance Consent',
-            subtitle: 'Automated background check using your verified Aadhaar',
+            title: 'Police Verification',
+            subtitle: 'Optional · background check using your verified Aadhaar',
+            optional: true,
             isComplete: onboarding.nursePoliceDone,
-            statusLabel: onboarding.nursePoliceDone ? 'Consented' : 'Give Consent',
+            statusLabel: onboarding.nursePoliceDone ? 'Consented' : 'Add',
             onTap: onPoliceConsent,
           ),
           const SizedBox(height: 16),
@@ -995,14 +1001,14 @@ class _NurseUnderReviewCard extends StatelessWidget {
           const SizedBox(height: 14),
           const _AuditStepRow(title: 'Profile & documents submitted', isDone: true, time: 'Submitted'),
           _AuditStepRow(
-            title: 'Certificates & HPR registry review',
+            title: 'Registration & documents review',
             isDone: false,
-            time: onboarding.nurseDocsDone ? 'Awaiting ALLCURO review' : 'Documents still to upload',
+            time: 'Awaiting ALLCURO review',
           ),
           _AuditStepRow(
             title: 'Police background verification',
             isDone: false,
-            time: onboarding.nursePoliceDone ? 'Consent given · awaiting check' : 'Consent not given yet',
+            time: onboarding.nursePoliceDone ? 'Consent given · awaiting check' : 'Optional · not requested',
           ),
           const _AuditStepRow(title: 'Approval & visit matching', isDone: false, time: 'Awaiting ALLCURO review'),
           const SizedBox(height: 6),
@@ -1102,6 +1108,9 @@ class _NurseCheckTile extends StatelessWidget {
   final String statusLabel;
   final VoidCallback onTap;
 
+  /// Not needed to submit: shown without the "to do" warning tint.
+  final bool optional;
+
   const _NurseCheckTile({
     required this.stepNumber,
     required this.title,
@@ -1109,6 +1118,7 @@ class _NurseCheckTile extends StatelessWidget {
     required this.isComplete,
     required this.statusLabel,
     required this.onTap,
+    this.optional = false,
   });
 
   @override
@@ -1122,7 +1132,7 @@ class _NurseCheckTile extends StatelessWidget {
           color: isComplete ? AppColors.card : AppColors.secondary.withValues(alpha: 0.6),
           borderRadius: BorderRadius.circular(AppRadius.md),
           border: Border.all(
-            color: isComplete ? AppColors.border : AppColors.warning.withValues(alpha: 0.3),
+            color: isComplete || optional ? AppColors.border : AppColors.warning.withValues(alpha: 0.3),
           ),
         ),
         child: Row(
@@ -1132,14 +1142,22 @@ class _NurseCheckTile extends StatelessWidget {
               height: 22,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: isComplete ? AppColors.successSoft : AppColors.warningSoft,
+                color: isComplete
+                    ? AppColors.successSoft
+                    : optional
+                    ? AppColors.secondary
+                    : AppColors.warningSoft,
                 shape: BoxShape.circle,
               ),
               child: isComplete
                   ? const Icon(Icons.check_rounded, size: 13, color: AppColors.success)
                   : Text(
                       '$stepNumber',
-                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: AppColors.warning),
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: optional ? AppColors.mutedForeground : AppColors.warning,
+                      ),
                     ),
             ),
             const SizedBox(width: 9),

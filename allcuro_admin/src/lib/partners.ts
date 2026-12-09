@@ -26,6 +26,25 @@ export const statusClass = (s: PartnerStatus) =>
 export const fmtDate = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 
+/** Before a partner goes live: these can be deleted. Live (approved / suspended) partners can only be suspended. */
+export const canDeletePartner = (s: PartnerStatus) =>
+  s === 'incomplete' || s === 'onboarding' || s === 'under_review' || s === 'site_visit_scheduled' || s === 'rejected';
+
+export const DELETE_PARTNER_CONFIRM = (name: string) =>
+  `Delete ${name || 'this partner'} permanently?\n\nThis removes their partner profile and every document they uploaded while signing up and applying (Aadhaar photos, certificates, medical report, photos). Their login stays, so they can sign up again. This can't be undone.`;
+
+/**
+ * Deletes a partner who is still signing up or awaiting approval, with all
+ * their uploaded files (Edge Function `partners`, admin only).
+ */
+export async function deletePartner(partnerId: string): Promise<void> {
+  const { error } = await supabase.functions.invoke('partners/delete', { body: { partnerId } });
+  if (!error) return;
+  // FunctionsHttpError carries the function's JSON reply in `context`.
+  const reply = await (error as { context?: Response }).context?.json?.().catch(() => null);
+  throw new Error(reply?.error ?? error.message);
+}
+
 /** Count shown on the sidebar's badge. */
 export async function countPendingPartners() {
   const { count } = await supabase

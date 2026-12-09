@@ -3,7 +3,8 @@ import { saveSignup, setAvailability, uploadedDocs, type PartnerSession } from '
 import {
   CERTIFICATE_DOC_IDS,
   MEDICAL_DOC_ID,
-  REQUIRED_DOCS,
+  OPTIONAL_DOCS,
+  SIGNUP_CERTIFICATE_DOC_IDS,
   SHIFT_TIME_OPTIONS,
   TRAINING_MODULES,
   type ComplianceDoc,
@@ -85,10 +86,22 @@ export const timingHours = (timing: string) => timing.match(/\(([^)]+)\)/)?.[1] 
 
 // ---------------------------------------------------------------- KYC & setup hub
 
-/** The required documents, marked uploaded from what the partner actually uploaded (partners.details.documents). */
+/**
+ * The registration certificate from sign-up (when there is one), then the
+ * optional documents — marked uploaded from partners.details.documents.
+ */
 export function nurseDocs(s: PartnerSession): ComplianceDoc[] {
   const uploaded = uploadedDocs(s)
-  return REQUIRED_DOCS.map((d) => {
+  const signupCerts: ComplianceDoc[] = SIGNUP_CERTIFICATE_DOC_IDS.filter((id) => uploaded[id]).map((id) => ({
+    id,
+    title: 'Registration Certificate (added at sign-up)',
+    docType: 'registration_certificate',
+    fileName: '',
+    expiry: '',
+    isUploaded: false,
+    isVerified: false,
+  }))
+  return [...signupCerts, ...OPTIONAL_DOCS].map((d) => {
     const u = uploaded[d.id]
     if (!u) return d
     const when = new Date(u.uploadedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -117,7 +130,7 @@ export interface SetupProgress {
 export function setupProgress(a: AvailabilityState, s: PartnerSession): SetupProgress {
   const docs = nurseDocs(s)
   const profileDone = true // finished in the sign-up wizard
-  const docsDone = docs.filter((d) => CERTIFICATE_DOC_IDS.includes(d.id) && d.isUploaded).length >= CERTIFICATE_DOC_IDS.length
+  const docsDone = docs.some((d) => CERTIFICATE_DOC_IDS.includes(d.id) && d.isUploaded)
   const medicalDone = docs.some((d) => d.id === MEDICAL_DOC_ID && d.isUploaded)
   const bankDone = s.bank != null && !!s.bank.account && !!s.bank.ifsc && !!s.bank.holder
   const skillsDone = effectiveSkills(a, s).length > 0
@@ -132,7 +145,8 @@ export function setupProgress(a: AvailabilityState, s: PartnerSession): SetupPro
     policeDone,
     completed: flags.filter(Boolean).length,
     total: flags.length,
-    canSubmit: profileDone && docsDone && bankDone && skillsDone,
+    // Only bank details are required; documents, skills and the police check are optional.
+    canSubmit: profileDone && bankDone,
   }
 }
 

@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../ui/care_icon.dart';
+import '../ui/remote_art.dart';
 
-/// A category's illustration tile: the admin's uploaded artwork
-/// (`service_categories.image_url`) when set, else the bundled asset — same
-/// size and look as [CareIllustrationTile].
+/// A category's illustration: the admin's uploaded artwork
+/// (`service_categories.image_url`) when set, else the bucket file for its
+/// `art` key ([asset], e.g. `categories/nursing.png`). The ALLCURO logo shows
+/// while it loads.
 class CategoryArtTile extends StatelessWidget {
   final String asset;
   final String? imageUrl;
@@ -23,19 +24,9 @@ class CategoryArtTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fallback = CareIllustrationTile(asset: asset, width: width, height: height, radius: radius);
     final url = imageUrl;
-    if (url == null || url.isEmpty) return fallback;
-    return SizedBox(
-      width: width,
-      height: height,
-      child: Image.network(
-        url,
-        width: width,
-        height: height,
-        fit: BoxFit.contain,
-        errorBuilder: (_, _, _) => fallback,
-      ),
-    );
+    return url == null || url.isEmpty
+        ? RemoteArt.path(asset, width: width, height: height)
+        : RemoteArt(url: url, width: width, height: height);
   }
 }

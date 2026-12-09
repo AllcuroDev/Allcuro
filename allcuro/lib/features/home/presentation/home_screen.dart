@@ -1,6 +1,7 @@
-import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../../core/config/app_features.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -448,10 +449,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             // -----------------------------------------------------------------
             // 1b. ORDER MEDICINES ENTRY (search & add, or upload a prescription)
             // -----------------------------------------------------------------
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-              child: _MedicinesEntryBanner(onTap: () => context.push('/medicines')),
-            ),
+            if (AppFeatures.medicines)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                child: _MedicinesEntryBanner(onTap: () => context.push('/medicines')),
+              ),
 
             // -----------------------------------------------------------------
             // 2. HEALTHCARE SERVICES (8 care tiles; 'View all' in the header opens every category)
@@ -876,8 +878,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ),
 
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Column(
               children: [
                 _HowItWorksStep(
@@ -1138,7 +1140,7 @@ class _HomeGridItem extends StatelessWidget {
 
 // ---------------------------------------------------------------------------
 // EXPRESS 45-MIN NURSE BANNER (saffron gradient, shimmer sweep, pulsing bolt,
-// rotating live ticker, press feedback)
+// press feedback)
 // ---------------------------------------------------------------------------
 class _ExpressNurseBanner extends StatefulWidget {
   final VoidCallback onTap;
@@ -1155,13 +1157,6 @@ class _ExpressNurseBannerState extends State<_ExpressNurseBanner> with TickerPro
   static const _saffronLight = Color(0xFFFF9A3C);
   static const _saffronDeep = Color(0xFFC85A00);
 
-  List<String> get _tickerLines => [
-        widget.nurseCount > 0
-            ? '${widget.nurseCount} verified ${widget.nurseCount == 1 ? 'professional' : 'professionals'} on ALLCURO'
-            : 'Our care desk assigns a verified nurse',
-        'Qualified GNM / ANM / B.Sc nurses only',
-      ];
-
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1600),
@@ -1170,21 +1165,10 @@ class _ExpressNurseBannerState extends State<_ExpressNurseBanner> with TickerPro
     vsync: this,
     duration: const Duration(milliseconds: 2800),
   )..repeat();
-  Timer? _tickerTimer;
-  int _tickerIndex = 0;
   bool _pressed = false;
 
   @override
-  void initState() {
-    super.initState();
-    _tickerTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (mounted) setState(() => _tickerIndex = (_tickerIndex + 1) % _tickerLines.length);
-    });
-  }
-
-  @override
   void dispose() {
-    _tickerTimer?.cancel();
     _pulse.dispose();
     _shimmer.dispose();
     super.dispose();
@@ -1320,7 +1304,7 @@ class _ExpressNurseBannerState extends State<_ExpressNurseBanner> with TickerPro
                 BoxShadow(color: _saffronDeep.withValues(alpha: 0.35), blurRadius: 8, offset: const Offset(0, 3)),
               ],
             ),
-            child: const CareIcon(CareIcons.quick, color: _saffron, size: 22),
+            child: const Icon(Icons.bolt_rounded, color: _saffron, size: 26),
           ),
         ],
       ),
@@ -1354,57 +1338,6 @@ class _ExpressNurseBannerState extends State<_ExpressNurseBanner> with TickerPro
             color: Colors.white,
             letterSpacing: -0.2,
           ),
-        ),
-        const SizedBox(height: 3),
-        Row(
-          children: [
-            AnimatedBuilder(
-              animation: _pulse,
-              builder: (_, _) => Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFB9F6CA),
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFFB9F6CA).withValues(alpha: 0.8 * (1 - _pulse.value)),
-                      blurRadius: 6,
-                      spreadRadius: 2 * _pulse.value,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 380),
-                transitionBuilder: (child, anim) => FadeTransition(
-                  opacity: anim,
-                  child: SlideTransition(
-                    position: Tween(begin: const Offset(0, 0.6), end: Offset.zero).animate(anim),
-                    child: child,
-                  ),
-                ),
-                layoutBuilder: (current, previous) => Stack(
-                  alignment: Alignment.centerLeft,
-                  children: [...previous, ?current],
-                ),
-                child: Text(
-                  _tickerLines[_tickerIndex],
-                  key: ValueKey(_tickerIndex),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white.withValues(alpha: 0.92),
-                  ),
-                ),
-              ),
-            ),
-          ],
         ),
       ],
     );
@@ -1688,7 +1621,7 @@ class _QuickProcedureCard extends StatelessWidget {
                     color: AppColors.primarySoft,
                     borderRadius: BorderRadius.circular(AppRadius.md),
                   ),
-                  child: CareIcon(icon, color: AppColors.primary, size: 21),
+                  child: CareIcon(icon, size: 30),
                 ),
                 const SizedBox(width: 6),
                 Flexible(
@@ -1771,7 +1704,6 @@ class _HowItWorksStep extends StatelessWidget {
                   tone: CareTone.nursing,
                   width: 40,
                   height: 40,
-                  iconSize: 22,
                   radius: 20,
                 ),
                 if (!isLast)

@@ -18,6 +18,8 @@ import '../features/equipment/presentation/equipment_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/medicines/presentation/medicine_cart_screen.dart';
 import '../features/medicines/presentation/medicines_screen.dart';
+import '../features/medicines/presentation/medicines_coming_soon_screen.dart';
+import '../core/config/app_features.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/nurses/presentation/nurse_detail/nurse_detail_screen.dart';
 import '../features/nurses/presentation/nurses_list/nurses_list_screen.dart';
@@ -132,13 +134,14 @@ final GoRouter appRouter = GoRouter(
     ),
     GoRoute(
       path: '/medicines',
-      builder: (context, state) => MedicinesScreen(
-        openUpload: state.uri.queryParameters['upload'] == '1',
-      ),
+      builder: (context, state) => AppFeatures.medicines
+          ? MedicinesScreen(openUpload: state.uri.queryParameters['upload'] == '1')
+          : const MedicinesComingSoonScreen(),
     ),
     GoRoute(
       path: '/medicines/cart',
-      builder: (context, state) => const MedicineCartScreen(),
+      builder: (context, state) =>
+          AppFeatures.medicines ? const MedicineCartScreen() : const MedicinesComingSoonScreen(),
     ),
     GoRoute(
       path: '/bookings',

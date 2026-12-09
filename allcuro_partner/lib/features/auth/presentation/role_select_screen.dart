@@ -22,10 +22,9 @@ class RoleSelectScreen extends StatelessWidget {
       body: DecoratedBox(
         decoration: const BoxDecoration(gradient: AppColors.gradientPrimary),
         child: SafeArea(
-          // One screen, no scrolling: the header is compact and the four roles
-          // share the remaining height as a 2 × 2 grid.
+          // Compact header, then the four roles as a list that fits one screen.
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -33,7 +32,7 @@ class RoleSelectScreen extends StatelessWidget {
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(AppRadius.lg),
-                      child: Image.asset('assets/brand/logo.png', width: 44, height: 44),
+                      child: Image.asset('assets/brand/logo.png', width: 36, height: 36),
                     ),
                     const SizedBox(width: 12),
                     const Text(
@@ -47,11 +46,11 @@ class RoleSelectScreen extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
                 Text(
                   'How will you work with us?',
                   style: appHeadingStyle(
-                    fontSize: 26,
+                    fontSize: 24,
                     fontWeight: FontWeight.w800,
                     height: 1.15,
                     letterSpacing: -0.4,
@@ -60,127 +59,44 @@ class RoleSelectScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text('I am a… pick one to start your verification.', style: TextStyle(fontSize: 13.5, color: muted)),
-                const SizedBox(height: 18),
-                Expanded(
-                  child: Column(
-                    children: [
-                      Expanded(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _RoleTile(
-                                icon: Icons.medical_services_outlined,
-                                title: 'Nurse',
-                                description: 'NUID or Nursing Council',
-                                onTap: () => onSelect(ProviderRole.nurse, null),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _RoleTile(
-                                icon: Icons.medical_information_outlined,
-                                title: 'Doctor',
-                                description: 'NMC registered',
-                                onTap: () => onSelect(ProviderRole.clinician, ClinicianProfession.doctor),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Expanded(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _RoleTile(
-                                icon: Icons.accessibility_new_rounded,
-                                title: 'Physiotherapist',
-                                description: 'Certificate verified',
-                                onTap: () => onSelect(ProviderRole.clinician, ClinicianProfession.physiotherapist),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _RoleTile(
-                                icon: Icons.apartment_rounded,
-                                title: 'Care Centre',
-                                description: 'Rooms & beds for families',
-                                onTap: () => onSelect(ProviderRole.centre, null),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+                const SizedBox(height: 16),
+                Column(
+                  children: [
+                    BrandChoiceCard(
+                      compact: true,
+                      icon: Icons.medical_services_outlined,
+                      title: 'Nurse',
+                      description: 'Verified with your NUID or State Nursing Council registration',
+                      onTap: () => onSelect(ProviderRole.nurse, null),
+                    ),
+                    const SizedBox(height: 8),
+                    BrandChoiceCard(
+                      compact: true,
+                      icon: Icons.medical_information_outlined,
+                      title: 'Doctor',
+                      description: 'Verified with your NMC / State Medical Council registration',
+                      onTap: () => onSelect(ProviderRole.clinician, ClinicianProfession.doctor),
+                    ),
+                    const SizedBox(height: 8),
+                    BrandChoiceCard(
+                      compact: true,
+                      icon: Icons.accessibility_new_rounded,
+                      title: 'Physiotherapist',
+                      description: 'Verified with your physiotherapy registration certificate',
+                      onTap: () => onSelect(ProviderRole.clinician, ClinicianProfession.physiotherapist),
+                    ),
+                    const SizedBox(height: 8),
+                    BrandChoiceCard(
+                      compact: true,
+                      icon: Icons.apartment_rounded,
+                      title: 'Care Centre',
+                      description: 'List your rooms & beds and receive admissions from families',
+                      onTap: () => onSelect(ProviderRole.centre, null),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// One role in the 2 × 2 grid: icon, name and a one-line hint.
-class _RoleTile extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String description;
-  final VoidCallback onTap;
-
-  const _RoleTile({required this.icon, required this.title, required this.description, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppRadius.xxl),
-      side: BorderSide(color: AppColors.primaryForeground.withValues(alpha: 0.25)),
-    );
-    return Material(
-      color: AppColors.primaryForeground.withValues(alpha: 0.08),
-      shape: shape,
-      child: InkWell(
-        onTap: onTap,
-        customBorder: shape,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.primaryForeground.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                ),
-                child: Icon(icon, size: 22, color: AppColors.primaryForeground),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primaryForeground),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                description,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.3,
-                  color: AppColors.primaryForeground.withValues(alpha: 0.75),
-                ),
-              ),
-            ],
           ),
         ),
       ),
@@ -198,9 +114,13 @@ class BrandChoiceCard extends StatelessWidget {
   final String description;
   final VoidCallback onTap;
 
+  /// Tighter list row (role select), so all four roles fit one screen.
+  final bool compact;
+
   const BrandChoiceCard({
     super.key,
     this.tag,
+    this.compact = false,
     required this.icon,
     required this.title,
     required this.description,
@@ -222,13 +142,13 @@ class BrandChoiceCard extends StatelessWidget {
         onTap: onTap,
         customBorder: shape,
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.all(compact ? 14 : 20),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: compact ? CrossAxisAlignment.center : CrossAxisAlignment.start,
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: compact ? 40 : 44,
+                height: compact ? 40 : 44,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: AppColors.primaryForeground.withValues(alpha: 0.15),
@@ -236,7 +156,7 @@ class BrandChoiceCard extends StatelessWidget {
                 ),
                 child: Icon(icon, size: 22, color: AppColors.primaryForeground),
               ),
-              const SizedBox(width: 16),
+              SizedBox(width: compact ? 14 : 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -262,17 +182,19 @@ class BrandChoiceCard extends StatelessWidget {
                     ],
                     Text(
                       title,
-                      style: const TextStyle(
-                        fontSize: 17,
+                      style: TextStyle(
+                        fontSize: compact ? 16 : 17,
                         fontWeight: FontWeight.w800,
                         color: AppColors.primaryForeground,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    SizedBox(height: compact ? 2 : 4),
                     Text(
                       description,
+                      maxLines: compact ? 2 : null,
+                      overflow: compact ? TextOverflow.ellipsis : null,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: compact ? 12.5 : 13,
                         height: 1.35,
                         color: AppColors.primaryForeground.withValues(
                           alpha: 0.75,

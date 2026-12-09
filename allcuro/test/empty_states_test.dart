@@ -46,7 +46,7 @@ void main() {
     '/nurses': 'No nurses available yet',
     '/centres': 'No care centres listed yet',
     '/equipment': 'No equipment listed yet',
-    '/medicines': 'No medicines listed yet',
+    '/medicines': 'Coming soon', // medicine ordering is switched off (AppFeatures.medicines)
     '/bookings': 'No bookings yet',
     '/services/wound-dressing': 'No nurses available yet',
   };

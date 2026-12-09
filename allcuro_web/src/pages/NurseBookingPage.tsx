@@ -399,7 +399,7 @@ function ServiceOption({
       style={{ '--i': index % 12 } as CSSProperties}
       onClick={onSelect}
     >
-      <IconTile name={o.icon} image={o.service.imageUrl} ink={cat.ink} wash={cat.wash} size="var(--card-icon)" />
+      <IconTile name={o.icon} image={o.service.imageUrl} wash={cat.wash} size="var(--card-icon)" />
       <span className="card-body">
         <span className="card-title">{o.title}</span>
         <span className="card-meta">

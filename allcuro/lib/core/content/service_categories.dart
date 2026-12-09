@@ -17,10 +17,10 @@ class ContentCategory {
   final String label;
   final String blurb;
 
-  /// Care icon key (`assets/icons/care/<icon>.svg`).
+  /// Artwork key (`service-images` Storage: `services/<icon>.png`).
   final String icon;
 
-  /// Illustration key (`assets/images/categories/<art>.png`).
+  /// Illustration key (`service-images` Storage: `categories/<art>.png`).
   final String art;
   final Color ink;
   final Color wash;
@@ -72,23 +72,17 @@ class ContentCategory {
 
   CareTone get tone => CareTone(ink, wash);
 
-  /// Bundled 3D illustration for [art] (falls back to the service artwork
-  /// of the same name, then the "see all" tile).
+  /// Bucket path of the 3D illustration for [art] (`service-images`
+  /// Storage), falling back to the service artwork of the same name, then
+  /// the "see all" tile. [imageUrl] wins over this when the admin set one.
   String get illustration {
-    // Hospital Companion has no category artwork; the app uses the companion service art.
     if (slug == 'hospital-companion' && (art.isEmpty || art == 'caregiver')) return CareIllustrations.hospitalCompanion;
-    if (_categoryArt.contains(art)) return 'assets/images/categories/$art.png';
-    if (_serviceArt.contains(art)) return 'assets/images/services/$art.png';
-    if (_categoryArt.contains(icon)) return 'assets/images/categories/$icon.png';
-    if (_serviceArt.contains(icon)) return 'assets/images/services/$icon.png';
+    for (final key in [art, icon]) {
+      if (CareIcons.categoryKeys.contains(key)) return 'categories/$key.png';
+      if (CareIcons.serviceKeys.contains(key)) return 'services/$key.png';
+    }
     return CareIllustrations.seeAll;
   }
-
-  static const _categoryArt = {
-    'nursing', 'mother_baby', 'elder_care', 'physio', 'doctor', 'care_centre', 'caregiver', //
-    'diagnostics', 'wellness', 'equipment',
-  };
-  static const _serviceArt = {'companionship', 'med_reminder', 'mother', 'baby', 'nutrition', 'wheelchair'};
 }
 
 /// Built-in categories, identical to the website's `data/categories.ts`.

@@ -1,4 +1,4 @@
-// Small UI glyphs (care icons live in CareIcon). 24×24, stroke-based.
+// Small UI glyphs. 24×24, stroke-based. (Service and category artwork loads from Supabase — see CareIcon.tsx.)
 type P = { size?: number }
 
 const base = (size: number) => ({

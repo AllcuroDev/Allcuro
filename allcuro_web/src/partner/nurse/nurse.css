@@ -635,6 +635,11 @@ div.pn-check {
   background: var(--ok-soft);
   color: var(--ok);
 }
+/* Optional step: neutral, not the amber "to do" tint. */
+.pn-check-num.is-optional {
+  background: var(--secondary, #f1f5f3);
+  color: var(--muted-fg);
+}
 @media (max-width: 420px) {
   .pn-check .p-pill {
     display: none;

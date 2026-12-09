@@ -46,7 +46,7 @@
   - Plus Jakarta Sans via `GoogleFonts.plusJakartaSansTextTheme()`.
   - Headings run `FontWeight.w800` / `w900` with tight letter-spacing.
 - **Category Illustrations:**
-  - The home category grid uses 3D claymorphic squircle icons from `assets/images/categories/*.png` via `CareIllustrations` + `CareIllustrationTile` in `lib/core/ui/care_icon.dart`.
+  - The home category grid uses 3D claymorphic squircle icons loaded from Supabase Storage (`service-images/categories/*.png`, source files in the repo's `supabase_icons/`) via `CareIllustrations` + `CareIllustrationTile` in `lib/core/ui/care_icon.dart`. Nothing is bundled; `RemoteArt` (`lib/core/ui/remote_art.dart`) shows the ALLCURO logo (`assets/brand/logo.svg`) while an image loads.
   - Artworks have clean anti-aliased squircle edges with transparent background and soft natural 3D shadows so they blend seamlessly into any surface. The same assets are shared with the website (`allcuro_web/src/assets/images/categories/`).
   - Individual services keep the duotone line icons (`CareIcons` / `CareIconTile`).
 - **Surface & Ripple Feedback:**

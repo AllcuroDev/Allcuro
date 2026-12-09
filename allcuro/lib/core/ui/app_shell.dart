@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/auth/presentation/auth_view_model.dart';
 import '../../features/bookings/data/models/order.dart';
 import '../../features/bookings/presentation/orders_providers.dart';
 import '../../features/location/presentation/city_picker_sheet.dart';
@@ -87,7 +88,8 @@ class AppShell extends ConsumerWidget {
   final VoidCallback? onProfileTap;
   final ValueChanged<String>? onSearchChanged;
   final TextEditingController? searchController;
-  final String initials;
+  /// Avatar initials; defaults to the signed-in customer's (see [shellInitials]).
+  final String? initials;
 
   /// Unread badge; defaults to the signed-in customer's unread notifications.
   final int? notificationCount;
@@ -107,7 +109,7 @@ class AppShell extends ConsumerWidget {
     this.onProfileTap,
     this.onSearchChanged,
     this.searchController,
-    this.initials = 'AK',
+    this.initials,
     this.notificationCount,
     this.showSearch = false,
     this.showQuickActions = false,
@@ -158,6 +160,7 @@ class AppShell extends ConsumerWidget {
                     effectiveArrivalTime,
                     showBell,
                     unread,
+                    initials ?? shellInitials(ref.watch(authViewModelProvider)),
                   )
                 : _buildPlainBody(),
           ),
@@ -187,6 +190,7 @@ class AppShell extends ConsumerWidget {
     String effectiveArrivalTime,
     bool showBell,
     int unread,
+    String avatarInitials,
   ) {
     return Container(
       width: double.infinity,
@@ -206,7 +210,7 @@ class AppShell extends ConsumerWidget {
                 onAddressTap: onAddressTap,
                 onNotificationsTap: onNotificationsTap,
                 onProfileTap: onProfileTap,
-                initials: initials,
+                initials: avatarInitials,
                 showBell: showBell,
                 notificationCount: unread,
               ),
@@ -813,4 +817,15 @@ class _MinimalActiveNurseVisitPopup extends ConsumerWidget {
       ),
     );
   }
+}
+
+
+/// The customer's initials for the header avatar (a person glyph for guests),
+/// the same rule the home screen uses.
+String shellInitials(AuthState auth) {
+  final guest = auth.status == AuthStatus.unauthenticated || auth.status == AuthStatus.unknown;
+  if (guest) return '👤';
+  final name = (auth.userProfile['name'] ?? '').trim();
+  if (name.isEmpty) return 'AC';
+  return name.split(RegExp(r'\s+')).map((e) => e.isNotEmpty ? e[0].toUpperCase() : '').take(2).join();
 }

@@ -1,11 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { categories, categoryById, categoryHref } from '../data/categories'
+import { categories, categoryHref } from '../data/categories'
 import { medicines } from '../data/medicines'
 import { nurses } from '../data/providers'
 import { inr } from '../lib/format'
 import { navigate } from '../router'
 import { useServices } from '../state/catalog'
-import { CareIcon } from './CareIcon'
+import { Artwork } from './CareIcon'
 import { CloseIcon, NurseIcon, PillIcon, SearchIcon } from './Icons'
 
 // The app home's top search bar ("Search injections, wound dressing, nurses,
@@ -43,7 +43,7 @@ export function SearchBar({ className = '' }: { className?: string }) {
       .filter((c) => has(c.label, c.blurb))
       .slice(0, MAX_PER_GROUP['Care types'])
       .forEach((c) =>
-        out.push({ key: `c-${c.slug}`, group: 'Care types', title: c.label, meta: c.blurb, to: categoryHref(c), icon: <CareIcon name={c.icon} size={22} color={c.ink} /> }),
+        out.push({ key: `c-${c.slug}`, group: 'Care types', title: c.label, meta: c.blurb, to: categoryHref(c), icon: <Artwork image={c.imageUrl} icon={c.art || c.icon} prefer="category" size={26} /> }),
       )
 
     services
@@ -56,7 +56,7 @@ export function SearchBar({ className = '' }: { className?: string }) {
           title: s.name,
           meta: `${s.category} · ${s.price}`,
           to: `/service/${s.id}`,
-          icon: <CareIcon name={s.icon} size={22} color={categoryById[s.category]?.ink} />,
+          icon: <Artwork image={s.imageUrl} icon={s.icon} size={26} />,
         }),
       )
 

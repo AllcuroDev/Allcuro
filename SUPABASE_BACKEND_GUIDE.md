@@ -69,6 +69,8 @@ Push notifications (FCM/APNs) are not set up yet — notifications are in-app (r
 | **`centre`** | Care centre: listing, rooms & beds, compliance, admissions. | Automatically from the partner profile. |
 | **`admin`** | Everything: partner approval & pricing, catalog, coupons, orders, assignment, live map, reports, refunds. | By hand in the SQL editor only (see *Creating an admin*). Sign-up metadata can never make an admin. |
 
+**Partner approval.** To submit for review a nurse / doctor / physiotherapist needs only their sign-up identity and bank details; documents (the registration certificate from sign-up is listed there), medical fitness, skills / availability and police verification are optional. The HPR / ABHA ID is no longer asked for. In the admin, a partner who isn't live yet (`incomplete`, `onboarding`, `under_review`, `site_visit_scheduled`, `rejected`) can be **deleted** — the Edge Function `partners` (`POST /partners/delete`, admins only) removes the partner row and every file they uploaded (kyc-documents `<uid>/<role>/…`, their profile and centre photos); their login stays. Live partners are **suspended** instead (`status = 'suspended'`), which keeps their bookings and payouts.
+
 A partner can still book care as a customer with the same account. `profiles.kyc_status` mirrors the partner's approval: `approved` → `verified`, `under_review`, `site_visit_scheduled`, `rejected`/`suspended` → `flagged`, otherwise `incomplete`.
 
 ---
@@ -131,8 +133,9 @@ Category and service logos have one home per platform. The database stores URLs,
 | Asset | Where it lives | Why |
 |---|---|---|
 | Category and service logos (3D artwork) | **Storage `service-images`** → `service_categories.image_url`, `services.image_url`. Uploaded and replaced from the admin's **Services Catalog**. | One copy for the website and admin; editable without a release. |
-| The same artwork, for the customer app | **Bundled** in `allcuro/assets/images/{categories,services}/` | The app renders instantly and offline. Changes ship with an app release. |
-| Small UI care icons (`icons/care/*.svg`) | **Bundled** in `allcuro/assets/` and `allcuro_web/src/assets/` | Fallback while a logo loads, plus other UI glyphs. |
+| Source files for that artwork | Repo folder `supabase_icons/{categories,services}/`, uploaded with `upload_icons_to_supabase.py` | The customer app reads `service-images/<folder>/<key>.png` straight from Storage; nothing is bundled. |
+| Small UI care icons (`icons/care/*.svg`) | **Bundled** in `allcuro_web/src/assets/` (website only) | Fallback while a logo loads on the website. |
+| ALLCURO logo (green box with the wordmark) | **Bundled**: `allcuro_web/public/logo.svg`, `allcuro/assets/brand/logo.svg`, `allcuro_partner/assets/brand/logo.png` | Shown by the customer app while any Storage image loads or if it fails. |
 | Logo, hero/marketing photos | **Bundled** in each project | Part of each site's design. |
 | Nurse/patient photos | **Storage `avatars`** (public) → `profiles.avatar_url` | User-generated. |
 | Centre photos, equipment photos | **Storage `centre-photos`, `equipment-images`** (public) | Uploaded by partners and admins. |
@@ -140,10 +143,10 @@ Category and service logos have one home per platform. The database stores URLs,
 
 **How each platform draws a logo**
 - **Website and admin:** `image_url` from Supabase. Until it loads, or if it's empty, the website shows the tinted SVG care icon for the row's `icon` key.
-- **Customer app:** its bundled artwork, found by the `icon` (services) or `art` (categories) key.
+- **Customer app:** `image_url` when set, else `service-images/services/<icon>.png` or `service-images/categories/<art>.png` from Storage. The ALLCURO logo shows while it loads, and stays if the image can't be fetched.
 
 **Rules**
-- **Changing a logo:** upload it in the admin (website updates on next load), and replace the matching file in `allcuro/assets/images` for the next app release.
+- **Changing a logo:** upload it in the admin; the website and the app pick it up on next load. Keep `supabase_icons/` in step when you replace a default file.
 - **Formats:** WebP (or PNG) at 256×256, kept under ~60 KB. The `service-images` bucket rejects files over 512 KB.
 - **Storage names:** the admin saves uploads as `services/<service-id>-<timestamp>.<ext>`. A new name per upload means caches never serve a stale image. The first, shared upload of the app's artwork lives under `…/bundled/`, and the admin never deletes those files because several services can point at one.
 - **Never** put images in the database as base64, and never make `kyc-documents` public.

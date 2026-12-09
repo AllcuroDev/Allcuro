@@ -75,17 +75,12 @@ export interface ComplianceDoc {
   isVerified: boolean
 }
 
-/** Documents a practitioner uploads after sign-up. Aadhaar and council registration are checked at sign-up, so they aren't uploads here. */
-export const REQUIRED_DOCS: ComplianceDoc[] = [
-  {
-    id: 'nd-hpr',
-    title: 'Healthcare Professionals Registry (HPR / ABHA ID)',
-    docType: 'hpr_registry',
-    fileName: '',
-    expiry: 'Your ABHA-HPR enrolment certificate',
-    isUploaded: false,
-    isVerified: false,
-  },
+/**
+ * Optional documents a practitioner can add after sign-up. Aadhaar and council
+ * registration are checked at sign-up; the registration certificate uploaded
+ * there is listed with these (see SIGNUP_CERTIFICATE_DOC_IDS).
+ */
+export const OPTIONAL_DOCS: ComplianceDoc[] = [
   {
     id: 'nd-3',
     title: 'Nursing Degree / GNM Diploma Certificate',
@@ -107,8 +102,11 @@ export const REQUIRED_DOCS: ComplianceDoc[] = [
   },
 ]
 
-/** Documents that count towards the "Certificates & HPR Registration" setup step. */
-export const CERTIFICATE_DOC_IDS = ['nd-hpr', 'nd-3']
+/** Registration certificates uploaded in the sign-up wizard (auth/data.ts: NURSING_ / PHYSIO_CERTIFICATE_DOC_ID). */
+export const SIGNUP_CERTIFICATE_DOC_IDS = ['nursing_registration_certificate', 'physio_registration_certificate']
+
+/** Any of these on file completes the (optional) "Documents & Certificates" step. */
+export const CERTIFICATE_DOC_IDS = ['nd-3', ...SIGNUP_CERTIFICATE_DOC_IDS]
 export const MEDICAL_DOC_ID = 'nd-med'
 
 // ---------------------------------------------------------------- SOS

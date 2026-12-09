@@ -3,8 +3,7 @@
 // Deploy:   cd allcuro_backend && supabase functions deploy partners
 //           (JWT verified by the platform; the caller must be an admin —
 //           profiles.role = 'admin', same rule as public.is_admin())
-// Secrets:  ALLOWED_ORIGINS (same as payments / account) for browser calls
-//           from the admin panel.
+// CORS:     open to any origin (see cors()); the admin JWT is the guard.
 //
 // Routes (relative to https://<project-ref>.supabase.co/functions/v1):
 //   POST /partners/delete   { partnerId }   → { deleted: true, files: <count> }
@@ -23,7 +22,6 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((o) => o.trim()).filter(Boolean);
 
 /** Statuses before a partner goes live: sign-up, setup, review, changes requested. */
 const DELETABLE = ['incomplete', 'onboarding', 'under_review', 'site_visit_scheduled', 'rejected'];
@@ -36,16 +34,14 @@ class HttpError extends Error {
   }
 }
 
-function cors(req: Request): Record<string, string> {
-  const origin = req.headers.get('origin');
-  if (!origin) return {};
-  const allow = ALLOWED_ORIGINS.includes('*') ? '*' : ALLOWED_ORIGINS.includes(origin) ? origin : '';
-  if (!allow) return {};
+// Any origin: the admin panel may be served from its own domain or a local
+// port, and every call is authorised by the admin's bearer token (no cookies),
+// so the origin adds no protection here.
+function cors(_req: Request): Record<string, string> {
   return {
-    'Access-Control-Allow-Origin': allow,
+    'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'authorization, apikey, x-client-info, content-type',
-    ...(allow === '*' ? {} : { Vary: 'Origin' }),
+    'Access-Control-Allow-Headers': 'authorization, apikey, x-client-info, x-supabase-api-version, content-type',
   };
 }
 

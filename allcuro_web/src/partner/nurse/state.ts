@@ -117,7 +117,6 @@ export const givePoliceConsent = () => saveSignup({ policeConsent: true })
 export interface SetupProgress {
   profileDone: boolean
   docsDone: boolean
-  medicalDone: boolean
   bankDone: boolean
   skillsDone: boolean
   policeDone: boolean
@@ -130,16 +129,15 @@ export interface SetupProgress {
 export function setupProgress(a: AvailabilityState, s: PartnerSession): SetupProgress {
   const docs = nurseDocs(s)
   const profileDone = true // finished in the sign-up wizard
-  const docsDone = docs.some((d) => CERTIFICATE_DOC_IDS.includes(d.id) && d.isUploaded)
-  const medicalDone = docs.some((d) => d.id === MEDICAL_DOC_ID && d.isUploaded)
+  // One optional Documents step: registration certificate, degree or medical fitness / TB report.
+  const docsDone = docs.some((d) => (CERTIFICATE_DOC_IDS.includes(d.id) || d.id === MEDICAL_DOC_ID) && d.isUploaded)
   const bankDone = s.bank != null && !!s.bank.account && !!s.bank.ifsc && !!s.bank.holder
   const skillsDone = effectiveSkills(a, s).length > 0
   const policeDone = hasPoliceConsent(s)
-  const flags = [profileDone, docsDone, medicalDone, bankDone, skillsDone, policeDone]
+  const flags = [profileDone, bankDone, docsDone, skillsDone, policeDone]
   return {
     profileDone,
     docsDone,
-    medicalDone,
     bankDone,
     skillsDone,
     policeDone,

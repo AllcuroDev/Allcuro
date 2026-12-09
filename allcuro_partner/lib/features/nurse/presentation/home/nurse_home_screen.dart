@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/provider_role.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/ui/requirement_tag.dart';
 import '../../../../core/ui/admin_note_card.dart';
 import '../../../../core/ui/app_shell.dart';
 import '../../../../core/ui/surface.dart';
@@ -833,7 +834,7 @@ class _NurseSetupHub extends StatelessWidget {
                   borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
                 child: Text(
-                  '$completedCount of 6 Done ($percentage%)',
+                  '$completedCount of ${PartnerOnboardingState.nurseStepCount} Done ($percentage%)',
                   style: const TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w800,
@@ -876,7 +877,7 @@ class _NurseSetupHub extends StatelessWidget {
           _NurseCheckTile(
             stepNumber: 2,
             title: 'Bank Account & Payout Setup',
-            subtitle: 'Required · payouts straight to your bank account',
+            subtitle: 'Payouts straight to your bank account',
             isComplete: onboarding.nurseBankDone,
             statusLabel: onboarding.nurseBankDone ? 'Configured' : 'Add Bank Info',
             onTap: onOpenBankAccount,
@@ -885,7 +886,7 @@ class _NurseSetupHub extends StatelessWidget {
           _NurseCheckTile(
             stepNumber: 3,
             title: 'Documents & Certificates',
-            subtitle: 'Optional · registration certificate & degree / diploma',
+            subtitle: 'Registration, degree & medical fitness / TB report',
             optional: true,
             isComplete: onboarding.nurseDocsDone,
             statusLabel: onboarding.nurseDocsDone ? 'Uploaded' : 'Add',
@@ -894,19 +895,9 @@ class _NurseSetupHub extends StatelessWidget {
           const SizedBox(height: 8),
           _NurseCheckTile(
             stepNumber: 4,
-            title: 'Medical Fitness & TB Screening',
-            subtitle: 'Optional · annual health declaration',
-            optional: true,
-            isComplete: onboarding.nurseMedicalFitnessComplete,
-            statusLabel: onboarding.nurseMedicalFitnessComplete ? 'Completed' : 'Add',
-            onTap: onOpenDocuments,
-          ),
-          const SizedBox(height: 8),
-          _NurseCheckTile(
-            stepNumber: 5,
             title: 'Skills, Availability & Rates',
             subtitle: onboarding.nurseSkills.isEmpty
-                ? 'Optional · your skills, free times and daily rate'
+                ? 'Your skills, free times and daily rate'
                 : '${onboarding.nurseSkills.length} skills selected'
                     '${onboarding.nurseDailyRate > 0 ? ' · ₹${onboarding.nurseDailyRate.toInt()}/day' : ''}',
             optional: true,
@@ -916,9 +907,9 @@ class _NurseSetupHub extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           _NurseCheckTile(
-            stepNumber: 6,
+            stepNumber: 5,
             title: 'Police Verification',
-            subtitle: 'Optional · background check using your verified Aadhaar',
+            subtitle: 'Background check using your verified Aadhaar',
             optional: true,
             isComplete: onboarding.nursePoliceDone,
             statusLabel: onboarding.nursePoliceDone ? 'Consented' : 'Add',
@@ -1171,10 +1162,9 @@ class _NurseCheckTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.ink),
                   ),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  TaggedSubtitle(
+                    text: subtitle,
+                    required: !optional,
                     style: const TextStyle(fontSize: 10.5, color: AppColors.mutedForeground),
                   ),
                 ],

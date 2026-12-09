@@ -1,3 +1,4 @@
+import { RequirementTag } from '../RequirementTag'
 import { useId, useState } from 'react'
 import { Link } from '../../components/Link'
 import { Modal } from '../../components/ui'
@@ -267,7 +268,7 @@ function SetupHub() {
           n={2}
           to={PR.bankAccount}
           title="Bank Account & Payout Setup"
-          subtitle="Required · payouts straight to your bank account"
+          subtitle="Payouts straight to your bank account"
           done={p.bankDone}
           status={p.bankDone ? 'Configured' : 'Add Bank Info'}
         />
@@ -275,34 +276,25 @@ function SetupHub() {
           n={3}
           to={PR.nurseDocuments}
           title="Documents & Certificates"
-          subtitle="Optional · registration certificate & degree / diploma"
+          subtitle="Registration, degree & medical fitness / TB report"
           optional
           done={p.docsDone}
           status={p.docsDone ? 'Uploaded' : 'Add'}
         />
         <CheckTile
           n={4}
-          to={PR.nurseDocuments}
-          title="Medical Fitness & TB Screening"
-          subtitle="Optional · annual health declaration"
-          optional
-          done={p.medicalDone}
-          status={p.medicalDone ? 'Completed' : 'Add'}
-        />
-        <CheckTile
-          n={5}
           to={PR.nurseAvailability}
           title={isFullTime(session) ? 'Skills & Specialisations' : 'Skills & Availability'}
-          subtitle={skills.length ? `${skills.length} skills selected` : 'Optional · your skills and free times'}
+          subtitle={skills.length ? `${skills.length} skills selected` : 'Your skills and free times'}
           optional
           done={p.skillsDone}
           status={p.skillsDone ? 'Configured' : 'Add'}
         />
         <CheckTile
-          n={6}
+          n={5}
           onClick={p.policeDone ? undefined : () => setConsentOpen(true)}
           title="Police Verification"
-          subtitle="Optional · background check using your verified Aadhaar"
+          subtitle="Background check using your verified Aadhaar"
           optional
           done={p.policeDone}
           status={p.policeDone ? 'Consented' : 'Add'}
@@ -375,7 +367,10 @@ function CheckTile({
       </span>
       <span className="p-row-grow pn-ellipsis-col">
         <strong className="pn-ellipsis">{title}</strong>
-        <span className="pn-ellipsis">{subtitle}</span>
+        <span className="pn-ellipsis">
+          <RequirementTag required={!optional} />
+          {subtitle}
+        </span>
       </span>
       <span className={`p-pill ${done ? 'is-ok' : 'pn-pill-primary'}`}>{status}</span>
       {(to || onClick) && <PIcon name="chevron" size={16} />}

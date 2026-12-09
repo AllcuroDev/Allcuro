@@ -166,10 +166,13 @@ class PartnerOnboardingState {
 
   // Calculate Nurse Steps
   bool get nurseProfileDone => true; // Finished at initial 3-step signup
-  /// Optional: a certificate on file (degree, or the registration certificate from sign-up).
+  /// Optional: any document on file — the registration certificate from
+  /// sign-up, degree / diploma, or the medical fitness & TB report (all in the
+  /// one Documents step).
   bool get nurseDocsDone =>
-      _nurseDocUploaded(nurseDegreeDocId) || _signupCertificateIds.any(_nurseDocUploaded);
-  bool get nurseMedicalFitnessComplete => _nurseDocUploaded(nurseMedicalDocId);
+      _nurseDocUploaded(nurseDegreeDocId) ||
+      _nurseDocUploaded(nurseMedicalDocId) ||
+      _signupCertificateIds.any(_nurseDocUploaded);
   bool get nurseBankDone => bankAccount.isConfigured;
   bool get nurseSkillsDone => nurseSkills.isNotEmpty;
   bool get nursePoliceDone => nursePoliceConsentDone;
@@ -178,14 +181,16 @@ class PartnerOnboardingState {
     int c = 0;
     if (nurseProfileDone) c++;
     if (nurseDocsDone) c++;
-    if (nurseMedicalFitnessComplete) c++;
     if (nurseBankDone) c++;
     if (nurseSkillsDone) c++;
     if (nursePoliceDone) c++;
     return c;
   }
 
-  double get nurseCompletionPercentage => nurseCompletedStepsCount / 6.0;
+  /// Steps on the nurse checklist: identity, bank, documents, skills, police.
+  static const nurseStepCount = 5;
+
+  double get nurseCompletionPercentage => nurseCompletedStepsCount / nurseStepCount;
 
   /// Only identity (done at sign-up) and bank details are required; documents,
   /// medical fitness, skills / availability and the police check are optional.

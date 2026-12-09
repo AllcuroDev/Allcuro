@@ -571,6 +571,30 @@
   color: var(--warm);
 }
 
+.p-req-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1.5;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+.p-req-tag.is-required {
+  background: #fdecd6;
+  border-color: rgba(242, 163, 63, 0.4);
+  color: #b45309;
+}
+.p-req-tag.is-optional {
+  background: var(--secondary);
+  border-color: var(--border);
+  color: var(--muted-fg);
+}
+
 .p-pill {
   display: inline-flex;
   align-items: center;

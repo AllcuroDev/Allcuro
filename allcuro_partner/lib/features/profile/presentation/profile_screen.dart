@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/provider_role.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/requirement_tag.dart';
 import '../../../core/ui/admin_note_card.dart';
 import '../../../core/ui/surface.dart';
 import '../../../core/ui/tappable.dart';
@@ -405,33 +406,28 @@ class _NurseVerificationCard extends StatelessWidget {
 
           // Progressive Onboarding Action Links
           _SetupActionTile(
-            icon: Icons.folder_shared_outlined,
-            title: 'Document Vault',
-            subtitle: 'Optional · registration & degree certificates',
-            isComplete: onboarding.nurseDocsDone,
-            onTap: () => context.push('/nurse/documents'),
-          ),
-          const SizedBox(height: 8),
-          _SetupActionTile(
-            icon: Icons.health_and_safety_outlined,
-            title: 'Medical Fitness & TB Report',
-            subtitle: 'Optional · annual fitness self-declaration',
-            isComplete: onboarding.nurseMedicalFitnessComplete,
-            onTap: () => context.push('/nurse/documents'),
-          ),
-          const SizedBox(height: 8),
-          _SetupActionTile(
             icon: Icons.account_balance_outlined,
             title: 'Bank Account & Payout Setup',
-            subtitle: 'Required · where your payouts will be sent',
+            subtitle: 'Where your payouts will be sent',
+            requirement: true,
             isComplete: onboarding.nurseBankDone,
             onTap: () => context.push(AppRoutes.bankAccount),
           ),
           const SizedBox(height: 8),
           _SetupActionTile(
+            icon: Icons.folder_shared_outlined,
+            title: 'Document Vault',
+            subtitle: 'Registration, degree & medical fitness / TB report',
+            requirement: false,
+            isComplete: onboarding.nurseDocsDone,
+            onTap: () => context.push('/nurse/documents'),
+          ),
+          const SizedBox(height: 8),
+          _SetupActionTile(
             icon: Icons.psychology_outlined,
             title: 'Skills & Availability',
-            subtitle: onboarding.nurseSkills.isEmpty ? 'Optional · the care you are experienced in' : onboarding.nurseSkills.join(', '),
+            requirement: false,
+            subtitle: onboarding.nurseSkills.isEmpty ? 'The care you are experienced in' : onboarding.nurseSkills.join(', '),
             isComplete: onboarding.nurseSkillsDone,
             onTap: () => context.push('/nurse/availability'),
           ),
@@ -559,12 +555,16 @@ class _SetupActionTile extends StatelessWidget {
   final bool isComplete;
   final VoidCallback onTap;
 
+  /// true → "Required" tag, false → "Optional" tag, null → no tag.
+  final bool? requirement;
+
   const _SetupActionTile({
     required this.icon,
     required this.title,
     required this.subtitle,
     required this.isComplete,
     required this.onTap,
+    this.requirement,
   });
 
   @override
@@ -606,13 +606,20 @@ class _SetupActionTile extends StatelessWidget {
                       color: AppColors.ink,
                     ),
                   ),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.mutedForeground,
+                  if (requirement case final req?)
+                    TaggedSubtitle(
+                      text: subtitle,
+                      required: req,
+                      style: const TextStyle(fontSize: 11, color: AppColors.mutedForeground),
+                    )
+                  else
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.mutedForeground,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),

@@ -70,6 +70,7 @@ import {
 } from './data'
 import { useCompliance, useEquipment, useRooms, useStaff } from '../centre/state'
 import { CERTIFICATE_DOC_IDS, MEDICAL_DOC_ID } from '../nurse/data'
+import { RequirementTag } from '../RequirementTag'
 import { availabilityStore, effectiveSkills, nurseDocs } from '../nurse/state'
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -1154,7 +1155,8 @@ export function BankAccountPage() {
 
 // ================================================================ profile
 
-type SetupTile = { icon: PIconName; title: string; subtitle: string; done: boolean; to: string }
+/** `required`: true → Required tag, false → Optional tag, absent → no tag. */
+type SetupTile = { icon: PIconName; title: string; subtitle: string; done: boolean; to: string; required?: boolean }
 
 const NURSE_STATUS: Record<NurseVerificationStatus, [string, 'default' | 'warn' | 'ok']> = {
   incomplete: ['Incomplete', 'default'],
@@ -1191,8 +1193,9 @@ export function PartnerProfilePage() {
   const staff = useStaff()
   const centreDocs = useCompliance()
   const equipment = useEquipment()
-  const certificatesDone = practitionerDocs.some((d) => CERTIFICATE_DOC_IDS.includes(d.id) && d.isUploaded)
-  const medicalDone = practitionerDocs.some((d) => d.id === MEDICAL_DOC_ID && d.isUploaded)
+  const certificatesDone = practitionerDocs.some(
+    (d) => (CERTIFICATE_DOC_IDS.includes(d.id) || d.id === MEDICAL_DOC_ID) && d.isUploaded,
+  )
   const skillCount = effectiveSkills(availability, s).length
 
   const practitionerName = identity
@@ -1225,13 +1228,20 @@ export function PartnerProfilePage() {
         { icon: 'bank', title: 'Bank Account & Payout Setup', subtitle: 'Payouts straight to your bank account', done: hasBank, to: PR.bankAccount },
       ]
     : [
-        { icon: 'bank', title: 'Bank Account & Payout Setup', subtitle: 'Required · payouts straight to your bank account', done: hasBank, to: PR.bankAccount },
-        { icon: 'file', title: 'Document Vault', subtitle: 'Optional · registration & degree certificates', done: certificatesDone, to: PR.nurseDocuments },
-        { icon: 'heart', title: 'Medical Fitness & TB Report', subtitle: 'Optional · annual fitness self-declaration', done: medicalDone, to: PR.nurseDocuments },
+        { icon: 'bank', title: 'Bank Account & Payout Setup', subtitle: 'Payouts straight to your bank account', done: hasBank, to: PR.bankAccount, required: true },
+        {
+          icon: 'file',
+          title: 'Document Vault',
+          subtitle: 'Registration, degree & medical fitness / TB report',
+          done: certificatesDone,
+          to: PR.nurseDocuments,
+          required: false,
+        },
         {
           icon: 'star',
           title: 'Skills & Availability',
-          subtitle: skillCount ? `${skillCount} skills selected` : 'Optional · the care you can provide',
+          subtitle: skillCount ? `${skillCount} skills selected` : 'The care you can provide',
+          required: false,
           done: skillCount > 0,
           to: PR.nurseAvailability,
         },
@@ -1292,7 +1302,10 @@ export function PartnerProfilePage() {
                   </span>
                   <span className="p-row-grow">
                     <strong>{t.title}</strong>
-                    <span>{t.subtitle}</span>
+                    <span>
+                      {t.required != null && <RequirementTag required={t.required} />}
+                      {t.subtitle}
+                    </span>
                   </span>
                   {t.done ? (
                     <span className="pa-setup-done">

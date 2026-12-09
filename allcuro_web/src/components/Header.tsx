@@ -3,6 +3,7 @@ import { ALL_SLUG, categoryPath } from '../data/categories'
 import { site } from '../data/site'
 import { initials } from '../lib/format'
 import { usePath } from '../router'
+import { PR } from '../partner/routes'
 import { useAuth } from '../state/auth'
 import { Link } from './Link'
 import { LocationButton } from './LocationButton'
@@ -72,18 +73,26 @@ export function Header() {
             <span>{site.phoneDisplay}</span>
           </a>
           <NotificationBell />
-          {isLoggedIn && profile?.name ? (
-            <Link to="/profile" className="account-btn" aria-label={`My profile (${profile.name})`} onClick={close}>
-              {initials(profile.name)}
+          {isLoggedIn && profile?.isPartner ? (
+            // Partner accounts go to their own portal, not the customer profile.
+            <Link to={PR.root} className="btn btn-primary header-signin" aria-label="Partner dashboard" onClick={close}>
+              <UserIcon size={16} />
+              <span>Partner dashboard</span>
             </Link>
-          ) : (
+          ) : isLoggedIn ? (
+            // Customers: their profile, where they add name, city and other details.
             <Link
-              to={isLoggedIn ? '/profile' : '/login'}
-              className="btn btn-primary header-signin"
+              to="/profile"
+              className="account-btn"
+              aria-label={profile?.name ? `My profile (${profile.name})` : 'My profile'}
               onClick={close}
             >
+              {profile?.name ? initials(profile.name) : <UserIcon size={18} />}
+            </Link>
+          ) : (
+            <Link to="/login" className="btn btn-primary header-signin" onClick={close}>
               <UserIcon size={16} />
-              <span>{isLoggedIn ? 'Finish setup' : 'Sign in'}</span>
+              <span>Sign in</span>
             </Link>
           )}
           <button

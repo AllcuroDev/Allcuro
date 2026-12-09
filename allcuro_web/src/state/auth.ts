@@ -16,6 +16,8 @@ export interface Profile {
   city: string
   emergencyContact: string
   kycTier: 'light' | 'id_verified'
+  /** Signed in with a partner account (nurse, doctor, physiotherapist or care centre). */
+  isPartner?: boolean
 }
 
 interface AuthState {
@@ -42,16 +44,26 @@ interface ProfileRow {
   city: string | null
   emergency_contact: string | null
   kyc_status: string | null
+  role: string | null
 }
+
+/** profiles.role values of partner accounts (kept in step with partners.kind). */
+const PARTNER_ROLES = ['nurse', 'doctor', 'physiotherapist', 'caregiver', 'centre']
 
 /** Reads public.profiles for the signed-in user into the local cache. */
 async function loadProfile(userId: string, phoneFallback = '') {
   if (!supabase) return 'authenticated' as const
   const { data } = await supabase
     .from('profiles')
-    .select('full_name, phone, email, city, emergency_contact, kyc_status')
+    .select('full_name, phone, email, city, emergency_contact, kyc_status, role')
     .eq('id', userId)
     .maybeSingle<ProfileRow>()
+  // A partner who hasn't picked a role yet still has a partners row.
+  let isPartner = PARTNER_ROLES.includes(data?.role ?? '')
+  if (!isPartner) {
+    const { count } = await supabase.from('partners').select('id', { count: 'exact', head: true }).eq('user_id', userId)
+    isPartner = (count ?? 0) > 0
+  }
   const name = data?.full_name && data.full_name !== 'Member' ? data.full_name : ''
   const profile: Profile = {
     name,
@@ -61,6 +73,7 @@ async function loadProfile(userId: string, phoneFallback = '') {
     city: name ? (data?.city ?? '') : '',
     emergencyContact: data?.emergency_contact ?? '',
     kycTier: data?.kyc_status === 'verified' ? 'id_verified' : 'light',
+    isPartner,
   }
   const status: AuthStatus = profile.name && profile.city ? 'onboarded' : 'authenticated'
   auth.set({ status, profile })
@@ -75,8 +88,14 @@ if (supabase) {
     if (!user) auth.set((s) => ({ ...s, status: 'unauthenticated' }))
     else void loadProfile(user.id, user.phone ?? '')
   })
-  db.auth.onAuthStateChange((event) => {
+  db.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_OUT') auth.set((s) => ({ ...s, status: 'unauthenticated' }))
+    // Signed in elsewhere on the site (e.g. the partner portal): refresh the header's account.
+    // Deferred: Supabase calls this inside its auth lock, so querying here would wait on itself.
+    if (event === 'SIGNED_IN' && session?.user) {
+      const user = session.user
+      setTimeout(() => void loadProfile(user.id, user.phone ?? ''), 0)
+    }
   })
 }
 

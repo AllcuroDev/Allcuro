@@ -451,6 +451,7 @@ export function IdentityVerificationPage() {
   const [year, setYear] = useState<number | null>(null)
   const [councils, setCouncils] = useState<MedicalCouncil[]>([])
   const [years, setYears] = useState<number[]>([])
+  const [optionsFailed, setOptionsFailed] = useState(false)
   const [registry, setRegistry] = useState<RegistryRecord | null>(null)
   const [portalDown, setPortalDown] = useState(false)
   const [aadhaar, setAadhaar] = useState('')
@@ -462,18 +463,30 @@ export function IdentityVerificationPage() {
   const [confirmExit, setConfirmExit] = useState(false)
 
   // Doctors: State Medical Councils and years for the optional filters.
+  // Retried a few times: a single failed load used to leave "Loading…" on screen for good.
   useEffect(() => {
     if (!isDoctor) return
     let live = true
-    Promise.all([doctorCouncils(), doctorYears()])
-      .then(([c, y]) => {
-        if (!live) return
-        setCouncils(c)
-        setYears(y)
-      })
-      .catch(() => undefined) // Optional — the check works without them.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const load = (attempt: number) => {
+      Promise.all([doctorCouncils(), doctorYears()])
+        .then(([c, y]) => {
+          if (!live) return
+          setCouncils(c)
+          setYears(y)
+          if (c.length === 0 || y.length === 0) setOptionsFailed(true)
+        })
+        .catch(() => {
+          if (!live) return
+          // Optional filters — the check works without them.
+          if (attempt < 3) timer = setTimeout(() => load(attempt + 1), 2000 * attempt)
+          else setOptionsFailed(true)
+        })
+    }
+    load(1)
     return () => {
       live = false
+      if (timer) clearTimeout(timer)
     }
   }, [isDoctor])
 
@@ -839,7 +852,7 @@ export function IdentityVerificationPage() {
                           editRegistration(() => setCouncil(c))
                         }}
                       >
-                        <option value="">{councils.length === 0 ? 'Loading councils…' : 'Any council'}</option>
+                        <option value="">{councils.length > 0 ? 'Any council' : optionsFailed ? 'Couldn’t load list — leave blank' : 'Loading councils…'}</option>
                         {councils.map((c) => (
                           <option key={c.code} value={c.code}>
                             {c.name}
@@ -856,7 +869,7 @@ export function IdentityVerificationPage() {
                           editRegistration(() => setYear(y))
                         }}
                       >
-                        <option value="">{years.length === 0 ? 'Loading years…' : 'Any year'}</option>
+                        <option value="">{years.length > 0 ? 'Any year' : optionsFailed ? 'Couldn’t load list — leave blank' : 'Loading years…'}</option>
                         {years.map((y) => (
                           <option key={y} value={y}>
                             {y}

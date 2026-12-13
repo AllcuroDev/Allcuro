@@ -361,14 +361,22 @@ class _RegistrationStepState extends ConsumerState<RegistrationStep> {
           _SelectField(
             label: 'State Medical Council (optional)',
             value: data.council?.name,
-            placeholder: state.councils.isEmpty ? 'Loading councils…' : 'Any council',
+            placeholder: state.councils.isNotEmpty
+                ? 'Any council'
+                : state.optionsFailed
+                ? 'Couldn’t load list — leave blank'
+                : 'Loading councils…',
             onTap: registry != null || state.councils.isEmpty ? null : () => _pickCouncil(state, vm),
           ),
           const SizedBox(height: 14),
           _SelectField(
             label: 'Year of registration (optional)',
             value: data.year?.toString(),
-            placeholder: state.years.isEmpty ? 'Loading years…' : 'Any year',
+            placeholder: state.years.isNotEmpty
+                ? 'Any year'
+                : state.optionsFailed
+                ? 'Couldn’t load list — leave blank'
+                : 'Loading years…',
             onTap: registry != null || state.years.isEmpty ? null : () => _pickYear(state, vm),
           ),
         ],

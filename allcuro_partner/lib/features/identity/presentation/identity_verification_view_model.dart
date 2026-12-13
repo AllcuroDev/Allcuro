@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/partner_remote.dart';
@@ -75,6 +77,9 @@ class IdentityVerificationState {
   final List<MedicalCouncil> councils;
   final List<int> years;
 
+  /// True when the council / year lists could not be loaded.
+  final bool optionsFailed;
+
   const IdentityVerificationState({
     required this.stepIndex,
     required this.data,
@@ -82,6 +87,7 @@ class IdentityVerificationState {
     this.error,
     this.councils = const [],
     this.years = const [],
+    this.optionsFailed = false,
   });
 
   IdentityVerificationState copyWith({
@@ -91,6 +97,7 @@ class IdentityVerificationState {
     bool clearError = false,
     List<MedicalCouncil>? councils,
     List<int>? years,
+    bool? optionsFailed,
   }) {
     return IdentityVerificationState(
       stepIndex: stepIndex ?? this.stepIndex,
@@ -99,6 +106,7 @@ class IdentityVerificationState {
       error: clearError ? null : (error ?? this.error),
       councils: councils ?? this.councils,
       years: years ?? this.years,
+      optionsFailed: optionsFailed ?? this.optionsFailed,
     );
   }
 }
@@ -140,23 +148,36 @@ class IdentityVerificationViewModel extends AutoDisposeNotifier<IdentityVerifica
   bool get usesCertificateOnly => usesStateCouncil || isPhysio;
 
   bool _disposed = false;
+  Timer? _retryTimer;
 
   @override
   IdentityVerificationState build() {
     _disposed = false;
-    ref.onDispose(() => _disposed = true);
+    ref.onDispose(() {
+      _disposed = true;
+      _retryTimer?.cancel();
+    });
     final initial = IdentityVerificationState(stepIndex: 0, data: IdentityFormData());
     if (isDoctor) Future.microtask(_loadDoctorOptions);
     return initial;
   }
 
-  Future<void> _loadDoctorOptions() async {
+  /// Retried a few times: a single failed load used to leave "Loading…" on
+  /// screen for good. Optional filters — the check works without them.
+  Future<void> _loadDoctorOptions([int attempt = 1]) async {
+    if (_disposed) return;
     try {
       final councils = await _service.doctorCouncils();
       final years = await _service.doctorYears();
-      if (!_disposed) state = state.copyWith(councils: councils, years: years);
+      if (_disposed) return;
+      state = state.copyWith(councils: councils, years: years, optionsFailed: councils.isEmpty || years.isEmpty);
     } catch (_) {
-      // Optional filters — the check works without them.
+      if (_disposed) return;
+      if (attempt < 3) {
+        _retryTimer = Timer(Duration(seconds: 2 * attempt), () => _loadDoctorOptions(attempt + 1));
+      } else {
+        state = state.copyWith(optionsFailed: true);
+      }
     }
   }
 

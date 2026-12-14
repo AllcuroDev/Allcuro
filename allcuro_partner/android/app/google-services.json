@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "948845485621",
+    "project_id": "allcuro",
+    "storage_bucket": "allcuro.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:948845485621:android:a5548972774bccc70a1b7c",
+        "android_client_info": {
+          "package_name": "com.allcuro.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCjE2Y8x7Qj3u8eRusWHeHO5ctZm-dQvck"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:948845485621:android:c5be8e8c81fe1fdb0a1b7c",
+        "android_client_info": {
+          "package_name": "com.allcuro.partner"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCjE2Y8x7Qj3u8eRusWHeHO5ctZm-dQvck"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -24,7 +24,7 @@ const OPEN_TO_ALL: NavSection[] = ['overview', 'support'];
 export function canOpen(access: AdminAccess | null, section: NavSection): boolean {
   if (!access) return false;
   if (OPEN_TO_ALL.includes(section)) return true;
-  if (section === 'team') return access.role === 'admin';
+  if (section === 'team' || section === 'payment_test') return access.role === 'admin';
   return access.role === 'admin' || (access.sections as NavSection[]).includes(section);
 }
 

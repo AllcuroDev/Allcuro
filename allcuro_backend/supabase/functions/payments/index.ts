@@ -12,6 +12,8 @@
 //   POST /payments/create   { type, …booking }      → { orderId, code, amount, lines, paymentSessionId, environment }
 //   POST /payments/verify   { orderId }             → { order }   (after the Cashfree checkout closes)
 //   POST /payments/webhook  Cashfree server-to-server notification (signature checked)
+//   POST /payments/test-info | test-create { amount } | test-status { cfOrderId }
+//                           full admin only: a ₹1–100 Cashfree order with no booking (admin Payment test page)
 //
 // Prices are worked out HERE from the catalog (services, partner offerings,
 // centres, equipment, medicines, coupons) with the same rules the apps show —
@@ -59,10 +61,11 @@ interface Line {
 
 // ---------------------------------------------------------------- http
 
-function cors(req: Request): Record<string, string> {
+/** `anyOrigin`: the admin-only test routes, guarded by the admin's JWT rather than the site list. */
+function cors(req: Request, anyOrigin = false): Record<string, string> {
   const origin = req.headers.get('origin');
   if (!origin) return {};
-  const allow = ALLOWED_ORIGINS.includes('*') ? '*' : ALLOWED_ORIGINS.includes(origin) ? origin : '';
+  const allow = anyOrigin || ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS.includes('*') ? '*' : '';
   if (!allow) return {};
   return {
     'Access-Control-Allow-Origin': allow,
@@ -72,8 +75,8 @@ function cors(req: Request): Record<string, string> {
   };
 }
 
-const json = (req: Request, status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...cors(req) } });
+const json = (req: Request, status: number, body: unknown, anyOrigin = false) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...cors(req, anyOrigin) } });
 
 /** The signed-in customer, from the caller's Supabase JWT. */
 async function caller(req: Request) {
@@ -530,6 +533,71 @@ async function verify(req: Request) {
   return { order: await settle(o.id) };
 }
 
+// ---------------------------------------------------------------- admin payment test
+// A real Cashfree order for a small amount, with NO booking row: lets the full
+// admin check keys, checkout and the payment methods end to end. Order ids
+// start with ACTEST; the webhook ignores them (no matching booking).
+
+async function fullAdmin(req: Request) {
+  const { user, asUser } = await caller(req);
+  const { data } = await asUser.rpc('is_admin');
+  if (data !== true) throw new HttpError(403, 'Only the full admin can run payment tests.');
+  return user;
+}
+
+async function testInfo(req: Request) {
+  await fullAdmin(req);
+  return { environment: CF_ENV, configured: Boolean(CF_ID && CF_SECRET), apiVersion: CF_VERSION };
+}
+
+async function testCreate(req: Request) {
+  const user = await fullAdmin(req);
+  const b = (await req.json().catch(() => ({}))) as Json;
+  const amount = Math.round(num(b.amount));
+  if (!(amount >= 1 && amount <= 100)) throw new HttpError(400, 'Test amount must be between ₹1 and ₹100.');
+  const cfOrderId = `ACTEST${Date.now()}${rand(4)}`;
+  const phone = (user.phone ?? '').replace(/\D/g, '').slice(-10);
+  const cfOrder = await cf('/orders', {
+    method: 'POST',
+    body: JSON.stringify({
+      order_id: cfOrderId,
+      order_amount: amount,
+      order_currency: 'INR',
+      order_note: 'ALLCURO admin payment test',
+      customer_details: {
+        customer_id: `admintest_${user.id.replace(/-/g, '').slice(0, 20)}`,
+        customer_phone: phone || '9999999999',
+        customer_name: 'ALLCURO admin test',
+      },
+      order_meta: { notify_url: `${SUPABASE_URL}/functions/v1/payments/webhook` },
+      order_tags: { type: 'admin_test' },
+    }),
+  });
+  return { cfOrderId, amount, paymentSessionId: cfOrder.payment_session_id, environment: CF_ENV };
+}
+
+async function testStatus(req: Request) {
+  await fullAdmin(req);
+  const b = (await req.json().catch(() => ({}))) as Json;
+  const id = str(b.cfOrderId, 64);
+  if (!/^ACTEST\d+$/.test(id)) throw new HttpError(400, 'Not a test order.');
+  const o = await cf(`/orders/${encodeURIComponent(id)}`);
+  const list = (await cf(`/orders/${encodeURIComponent(id)}/payments`)) as unknown as Json[];
+  return {
+    cfOrderId: id,
+    orderStatus: o.order_status,
+    amount: o.order_amount,
+    environment: CF_ENV,
+    payments: (Array.isArray(list) ? list : []).map((p) => ({
+      id: String(p.cf_payment_id ?? ''),
+      status: p.payment_status ?? '',
+      method: p.payment_group ?? '',
+      message: p.payment_message ?? '',
+      time: p.payment_time ?? null,
+    })),
+  };
+}
+
 async function webhook(req: Request) {
   const raw = await req.text();
   if (!(await verifySignature(req, raw))) throw new HttpError(401, 'Bad signature');
@@ -547,17 +615,21 @@ async function webhook(req: Request) {
 }
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
   const route = new URL(req.url).pathname.replace(/^.*?\/payments\/?/, '');
+  const test = route.startsWith('test-');
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req, test) });
   try {
     if (req.method !== 'POST') throw new HttpError(404, 'Not found');
     if (route === 'create') return json(req, 200, await create(req));
     if (route === 'verify') return json(req, 200, await verify(req));
     if (route === 'webhook') return json(req, 200, await webhook(req));
+    if (route === 'test-info') return json(req, 200, await testInfo(req), true);
+    if (route === 'test-create') return json(req, 200, await testCreate(req), true);
+    if (route === 'test-status') return json(req, 200, await testStatus(req), true);
     throw new HttpError(404, 'Not found');
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;
     if (status === 500) console.error(e);
-    return json(req, status, { error: e instanceof Error ? e.message : 'Something went wrong.' });
+    return json(req, status, { error: e instanceof Error ? e.message : 'Something went wrong.' }, test);
   }
 });

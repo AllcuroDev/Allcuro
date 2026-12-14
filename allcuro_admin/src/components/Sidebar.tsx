@@ -19,6 +19,8 @@ import {
   FileText,
   TicketPercent,
   ReceiptText,
+  Megaphone,
+  CreditCard,
 } from 'lucide-react';
 import type { NavSection } from '../types/admin';
 
@@ -230,6 +232,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {!isCollapsed && <span className="item-label">Site Content &amp; FAQs</span>}
             </button>
           )}
+
+          {canOpen('notifications') && (
+            <button
+              className={`nav-menu-item ${currentSection === 'notifications' ? 'active' : ''}`}
+              onClick={() => onSelectSection('notifications')}
+              title={isCollapsed ? 'Send Notifications' : undefined}
+            >
+              <Megaphone size={18} className="item-icon" />
+              {!isCollapsed && <span className="item-label">Send Notifications</span>}
+            </button>
+          )}
         </nav>
 
         {isFullAdmin && (
@@ -243,6 +256,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <UsersRound size={18} className="item-icon" />
                 {!isCollapsed && <span className="item-label">Team &amp; Access</span>}
+              </button>
+              <button
+                className={`nav-menu-item ${currentSection === 'payment_test' ? 'active' : ''}`}
+                onClick={() => onSelectSection('payment_test')}
+                title={isCollapsed ? 'Payment test' : undefined}
+              >
+                <CreditCard size={18} className="item-icon" />
+                {!isCollapsed && <span className="item-label">Payment test</span>}
               </button>
             </nav>
           </>

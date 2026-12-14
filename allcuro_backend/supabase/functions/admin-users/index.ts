@@ -27,7 +27,7 @@ const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 /** Same ids as the admin panel and the admin_staff.sections check. */
 const SECTIONS = [
   'orders', 'verification', 'live_ops', 'centres_beds', 'payouts', 'compliance',
-  'analytics', 'services', 'equipment', 'medicines', 'coupons', 'content',
+  'analytics', 'services', 'equipment', 'medicines', 'coupons', 'content', 'notifications',
 ];
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });

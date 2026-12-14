@@ -62,7 +62,8 @@ returns jsonb language sql stable security definer set search_path = public as $
     when public.is_admin() then jsonb_build_object(
       'role', 'admin', 'name', coalesce((select full_name from profiles where id = auth.uid()), ''),
       'sections', to_jsonb(array['orders', 'verification', 'live_ops', 'centres_beds', 'payouts', 'compliance',
-                                 'analytics', 'services', 'equipment', 'medicines', 'coupons', 'content']))
+                                 'analytics', 'services', 'equipment', 'medicines', 'coupons', 'content',
+                                 'notifications']))
     when exists (select 1 from admin_staff where user_id = auth.uid() and is_active) then (
       select jsonb_build_object('role', 'staff', 'name', s.full_name, 'sections', to_jsonb(s.sections))
       from admin_staff s where s.user_id = auth.uid())

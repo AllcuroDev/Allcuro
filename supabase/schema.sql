@@ -18,10 +18,12 @@
 --   8. account_deletion.sql   "delete my account" (Edge Function `account`)
 --   9. admin_staff.sql        sub-admin (Team) accounts: policies + my_admin_access()
 --                             (table and has_admin_section() live here in schema.sql)
+--  10. push.sql               push notifications (FCM tokens + trigger → `push` function)
+--  11. admin_notifications.sql admin-sent notifications (announcements / offers)
 --   (seed_faqs.sql            optional: starter FAQs when the table is empty)
 -- A project that ran the FIRST schema (user_role enum, nurses / bookings…
 -- tables) runs migrations/2026-12-01_roles_and_cleanup.sql once first, then
--- files 1–9 in order.
+-- files 1–11 in order.
 --
 -- Where each feature's data lives:
 --   accounts (customer / partner / admin) .... profiles
@@ -133,7 +135,8 @@ create table if not exists public.admin_staff (
     full_name text not null default '',
     sections text[] not null default '{}'
       check (sections <@ array['orders', 'verification', 'live_ops', 'centres_beds', 'payouts', 'compliance',
-                               'analytics', 'services', 'equipment', 'medicines', 'coupons', 'content']::text[]),
+                               'analytics', 'services', 'equipment', 'medicines', 'coupons', 'content',
+                               'notifications']::text[]),
     is_active boolean not null default true,
     created_by uuid references public.profiles(id) on delete set null,
     created_at timestamp with time zone default timezone('utc'::text, now()) not null,
@@ -144,6 +147,13 @@ create table if not exists public.admin_staff (
 -- policies that let staff read their own row are added in admin_staff.sql.
 alter table public.admin_staff enable row level security;
 revoke all on public.admin_staff from anon;
+
+-- Sections added after the table was first created: refresh the check.
+alter table public.admin_staff drop constraint if exists admin_staff_sections_check;
+alter table public.admin_staff add constraint admin_staff_sections_check
+  check (sections <@ array['orders', 'verification', 'live_ops', 'centres_beds', 'payouts', 'compliance',
+                           'analytics', 'services', 'equipment', 'medicines', 'coupons', 'content',
+                           'notifications']::text[]);
 
 -- Any active sub-admin, whatever their sections.
 create or replace function public.is_admin_staff()

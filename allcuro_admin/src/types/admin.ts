@@ -12,6 +12,8 @@ export type NavSection =
   | 'medicines'
   | 'coupons'
   | 'content'
+  | 'notifications'
+  | 'payment_test'
   | 'support'
   | 'team';
 
@@ -20,7 +22,7 @@ export type NavSection =
  * checks the same ids (public.has_admin_section). Overview and the helpdesk
  * are open to everyone in the panel; Team is the full admin's only.
  */
-export type StaffSection = Exclude<NavSection, 'overview' | 'support' | 'team'>;
+export type StaffSection = Exclude<NavSection, 'overview' | 'support' | 'team' | 'payment_test'>;
 
 export const STAFF_SECTIONS: { id: StaffSection; label: string; hint: string }[] = [
   { id: 'orders', label: 'Bookings & Orders', hint: 'Assign partners, complete or cancel orders' },
@@ -35,4 +37,5 @@ export const STAFF_SECTIONS: { id: StaffSection; label: string; hint: string }[]
   { id: 'medicines', label: 'Medicines', hint: 'Medicines catalog' },
   { id: 'coupons', label: 'Coupons & Discounts', hint: 'Coupon codes and automatic discounts' },
   { id: 'content', label: 'Site Content & FAQs', hint: 'Contact details, home page and FAQs' },
+  { id: 'notifications', label: 'Send Notifications', hint: 'Send messages and offers to customers and partners' },
 ];

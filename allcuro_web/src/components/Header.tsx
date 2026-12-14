@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { ALL_SLUG, categoryPath } from '../data/categories'
 import { site } from '../data/site'
-import { initials } from '../lib/format'
 import { usePath } from '../router'
 import { PR } from '../partner/routes'
 import { useAuth } from '../state/auth'
+import { AccountMenu } from './AccountMenu'
 import { Link } from './Link'
 import { LocationButton } from './LocationButton'
 import { NotificationBell } from './NotificationBell'
@@ -80,15 +80,8 @@ export function Header() {
               <span>Partner dashboard</span>
             </Link>
           ) : isLoggedIn ? (
-            // Customers: their profile, where they add name, city and other details.
-            <Link
-              to="/profile"
-              className="account-btn"
-              aria-label={profile?.name ? `My profile (${profile.name})` : 'My profile'}
-              onClick={close}
-            >
-              {profile?.name ? initials(profile.name) : <UserIcon size={18} />}
-            </Link>
+            // Customers: profile, bookings and sign out (also before setup is complete).
+            <AccountMenu />
           ) : (
             <Link to="/login" className="btn btn-primary header-signin" onClick={close}>
               <UserIcon size={16} />

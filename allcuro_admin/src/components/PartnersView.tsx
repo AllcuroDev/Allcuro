@@ -295,7 +295,14 @@ export const PartnersView: React.FC<{ onCountChange?: (n: number) => void }> = (
                     </div>
                   </td>
                   <td>{KIND_LABEL[r.kind]}</td>
-                  <td>{[r.locality, r.city].filter(Boolean).join(', ') || '—'}</td>
+                  <td>
+                    {[r.locality, r.city].filter(Boolean).join(', ') || '—'}
+                    {!r.city?.trim() && r.kind !== 'centre' && (
+                      <div className="date-sub" style={{ color: '#b91c1c' }} title="Customers only see partners in their own city">
+                        No city — not visible to anyone
+                      </div>
+                    )}
+                  </td>
                   <td className="nowrap">
                     {r.phone ? <a className="partner-phone" href={`tel:${r.phone}`}>{r.phone}</a> : '—'}
                   </td>

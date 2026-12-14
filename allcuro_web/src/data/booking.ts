@@ -12,17 +12,6 @@ export interface QuickService {
   description: string
 }
 
-/** First slot is the instant one: the nurse leaves right away and can be tracked live. */
-export const timeSlots = [
-  '⚡ Instant (Arrives in 30–45 mins)',
-  'Today · Afternoon (02:00 PM – 08:00 PM)',
-  'Today · Night Shift (08:00 PM – 08:00 AM)',
-  'Tomorrow · Morning (08:00 AM – 02:00 PM)',
-]
-export const INSTANT_SLOT = timeSlots[0]
-
-export const slotSheetTimes = ['⚡ Within 45 mins (Immediate)', 'Today 2:30 PM', 'Today 6:00 PM', 'Tomorrow 9:00 AM']
-
 export const stayDurations = [
   { days: 7, label: 'Short Stay' },
   { days: 15, label: 'Recovery' },

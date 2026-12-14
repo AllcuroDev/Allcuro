@@ -1,9 +1,12 @@
 import { loginPrompt } from '../state/auth'
 import { LoginForm } from './LoginForm'
-import { Modal } from './ui'
+import { Screen } from './ui'
 import { toast } from '../lib/toast'
 
-/** The app's QuickLoginSheet: opened by `requireLogin()` when a guest tries to book. */
+/**
+ * The app's QuickLoginSheet as a full page: opened by `requireLogin()` when a
+ * guest tries to book. Back returns to the form they were filling in.
+ */
 export function LoginDialog() {
   const prompt = loginPrompt.use()
   if (!prompt) return null
@@ -11,19 +14,27 @@ export function LoginDialog() {
   const close = () => loginPrompt.set(null)
 
   return (
-    <Modal onClose={close} labelledBy="login-dlg-title">
-      <div className="login-dlg-intro">
-        <strong>{prompt.title}</strong>
-        <span>{prompt.subtitle}</span>
+    <Screen title={prompt.title} subtitle={prompt.subtitle} onClose={close}>
+      <div className="panel">
+        <LoginForm
+          headingId="login-dlg-title"
+          onDone={() => {
+            const action = prompt.onSuccess
+            close()
+            toast('✓ Signed in. You can now continue booking.')
+            // Let this page's history entry go first, so a navigation lands after it.
+            let ran = false
+            const run = () => {
+              if (ran) return
+              ran = true
+              window.removeEventListener('popstate', run)
+              action?.()
+            }
+            window.addEventListener('popstate', run)
+            setTimeout(run, 400)
+          }}
+        />
       </div>
-      <LoginForm
-        headingId="login-dlg-title"
-        onDone={() => {
-          close()
-          toast('✓ Signed in. You can now continue booking.')
-          prompt.onSuccess?.()
-        }}
-      />
-    </Modal>
+    </Screen>
   )
 }

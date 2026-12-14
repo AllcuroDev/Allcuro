@@ -3267,3 +3267,111 @@ a.place-card:hover {
   opacity: 0.6;
   cursor: default;
 }
+
+/* Full-page screens that replace pop-ups on the customer site (components/ui.tsx Screen). */
+.screen {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  background: #fff;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.screen .page {
+  padding-bottom: 48px;
+}
+.screen-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+.screen-actions .btn {
+  min-width: 140px;
+}
+.otp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 14px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+}
+.otp-card.is-end {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.otp-card .otp-digits {
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: 0.35em;
+}
+.review-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+.review-list li {
+  padding: 12px 14px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+}
+.avail-line {
+  font-size: 0.86rem;
+  color: #166534;
+}
+.avail-line.is-off {
+  color: #6b7280;
+}
+
+/* ---------- Account menu (header, top right) ---------- */
+.account-menu {
+  position: relative;
+}
+.account-menu .account-btn {
+  border: 0;
+  cursor: pointer;
+}
+.account-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  min-width: 200px;
+  background: #fff;
+  border: 1px solid var(--line, #e5e7eb);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+  padding: 6px;
+  display: grid;
+  z-index: 120;
+}
+.account-pop-name {
+  padding: 8px 10px 4px;
+  font-size: 0.9rem;
+}
+.account-pop a,
+.account-pop button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.account-pop a:hover,
+.account-pop button:hover {
+  background: var(--soft, #f3f4f6);
+}
+.screen[hidden] {
+  display: none;
+}

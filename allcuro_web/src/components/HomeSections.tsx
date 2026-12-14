@@ -5,7 +5,7 @@ import { site } from '../data/site'
 import { motionOn } from '../motion'
 import { ArrowIcon, BoltIcon, HeadsetIcon, PhoneIcon, PillIcon, ShieldIcon, WhatsAppIcon } from './Icons'
 import { Link } from './Link'
-import { Modal } from './ui'
+import { Screen } from './ui'
 
 // Home-screen blocks ported from the customer app's home_screen.dart, in the
 // same order: Order Medicines entry, Express 45-min nurse banner, "Our Nurse
@@ -101,17 +101,8 @@ export function CentresAndAdvice() {
       </div>
 
       {advice && (
-        <Modal onClose={() => setAdvice(false)} labelledBy="advice-title">
+        <Screen title="Clinical Advisory & Help Desk" subtitle="Speak with an ALLCURO Care Coordinator" onClose={() => setAdvice(false)}>
           <div className="advice-sheet">
-            <div className="advice-sheet-head">
-              <span className="advice-icon is-soft">
-                <HeadsetIcon size={24} />
-              </span>
-              <div>
-                <h2 id="advice-title">Clinical Advisory &amp; Help Desk</h2>
-                <p>Speak with an ALLCURO Care Coordinator</p>
-              </div>
-            </div>
             <p className="advice-note">
               Our medical team helps you select the exact clinician, shift duration, or medical care required for your loved one.
             </p>
@@ -132,7 +123,7 @@ export function CentresAndAdvice() {
               <ArrowIcon size={16} />
             </a>
           </div>
-        </Modal>
+        </Screen>
       )}
     </section>
   )

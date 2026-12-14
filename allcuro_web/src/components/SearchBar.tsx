@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { categories, categoryHref } from '../data/categories'
 import { medicines } from '../data/medicines'
-import { nurses } from '../data/providers'
+import { useNearbyNurses } from '../state/nearby'
 import { inr } from '../lib/format'
 import { navigate } from '../router'
 import { useServices } from '../state/catalog'
@@ -26,6 +26,8 @@ const MAX_PER_GROUP = { 'Care types': 3, Services: 6, Medicines: 3, Nurses: 3 }
 
 export function SearchBar({ className = '' }: { className?: string }) {
   const services = useServices()
+  // Only professionals in the customer's city.
+  const nearby = useNearbyNurses().list
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
@@ -67,7 +69,7 @@ export function SearchBar({ className = '' }: { className?: string }) {
         out.push({ key: `m-${m.id}`, group: 'Medicines', title: m.name, meta: `${m.pack} · ${inr(m.price)}${m.rx ? ' · Rx' : ''}`, to: `/medicines?q=${encodeURIComponent(m.name)}`, icon: <PillIcon size={20} /> }),
       )
 
-    nurses
+    nearby
       .filter((n) => has(n.name, n.level, n.city, ...n.tags))
       .slice(0, MAX_PER_GROUP.Nurses)
       .forEach((n) =>
@@ -75,7 +77,7 @@ export function SearchBar({ className = '' }: { className?: string }) {
       )
 
     return out
-  }, [q, services])
+  }, [q, services, nearby])
 
   // Close when clicking anywhere outside.
   useEffect(() => {

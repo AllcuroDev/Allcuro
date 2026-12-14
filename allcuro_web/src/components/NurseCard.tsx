@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { bookingPath, slotSheetTimes } from '../data/booking'
+import { bookingPath } from '../data/booking'
 import { kindLabel, lowestPrice, type Nurse } from '../data/providers'
 import { site } from '../data/site'
 import { inr, ratingText } from '../lib/format'
@@ -7,7 +7,8 @@ import { navigate } from '../router'
 import { requireLogin } from '../state/auth'
 import { ArrowIcon, ShieldIcon } from './Icons'
 import { Link } from './Link'
-import { Avatar, Modal, PartnerPhoto, Rating } from './ui'
+import { availabilityText, listable, slotOptions, slotsFor } from '../state/nearby'
+import { Avatar, PartnerPhoto, Rating, Screen } from './ui'
 
 /** An approved partner on a list: photo, qualification, tags and the admin-set "from" price. */
 export function NurseCard({ nurse, serviceId }: { nurse: Nurse; serviceId?: string }) {
@@ -33,7 +34,7 @@ export function NurseCard({ nurse, serviceId }: { nurse: Nurse; serviceId?: stri
         <Rating value={nurse.rating} count={nurse.reviews} />
       </Link>
       <div className="nurse-card-foot">
-        <span className={nurse.available ? 'avail-dot' : 'muted'}>{nurse.available ? 'Available' : 'Busy right now'}</span>
+        <span className={listable(nurse) ? 'avail-dot' : 'muted'}>{availabilityText(nurse)}</span>
         <span className="nurse-from">{from != null ? `from ${inr(from)}` : 'Price on request'}</span>
         <Link to={`/nurses/${nurse.id}`} className="btn btn-outline btn-sm">
           Profile
@@ -60,25 +61,33 @@ function SlotSheet({ nurse, serviceId, onClose }: { nurse: Nurse; serviceId?: st
     nurse.shifts.findIndex((s) => s.serviceId && s.serviceId === serviceId),
   )
   const [rate, setRate] = useState(initial)
-  const [slot, setSlot] = useState(slotSheetTimes[0])
+  // A freelancer can only be booked inside the windows they've set.
+  const [times] = useState(() => slotsFor(nurse, slotOptions()).slice(0, 8))
+  const [slot, setSlot] = useState(times[0]?.label ?? '')
   const picked = nurse.shifts[rate]
+  const at = times.find((t) => t.label === slot)
 
   const proceed = () => {
-    onClose()
+    const slotKey = at ? (at.at ? at.at.toISOString() : 'now') : undefined
+    // Replaces this page's entry, so Back from the booking form returns to the list.
     requireLogin(
-      () => navigate(bookingPath({ service: picked?.serviceId ?? serviceId, nurse: nurse.id, option: picked?.serviceId ?? `rate-${rate}`, slot })),
+      () =>
+        navigate(
+          bookingPath({ service: picked?.serviceId ?? serviceId, nurse: nurse.id, option: picked?.serviceId ?? `rate-${rate}`, slot: slotKey }),
+          { replace: true },
+        ),
       { title: 'Login to Book', subtitle: `Verify your mobile number to book ${nurse.name}` },
     )
   }
 
   return (
-    <Modal onClose={onClose} labelledBy="slot-title">
+    <Screen title={`Book ${nurse.name}`} onClose={onClose}>
       <div className="slot-head">
         <Avatar name={nurse.name} size={48} />
         <div>
-          <h2 id="slot-title">{nurse.name}</h2>
+          <h2>{nurse.name}</h2>
           <p>
-            {nurse.level} · {nurse.experience} yrs exp · {ratingText(nurse.rating, nurse.reviews)}
+            {[nurse.level, nurse.experience ? `${nurse.experience} yrs exp` : '', ratingText(nurse.rating, nurse.reviews)].filter(Boolean).join(' · ')}
           </p>
         </div>
       </div>
@@ -103,29 +112,33 @@ function SlotSheet({ nurse, serviceId, onClose }: { nurse: Nurse; serviceId?: st
       </div>
 
       <h3 className="sheet-label">Preferred arrival time</h3>
-      <div className="chip-row">
-        {slotSheetTimes.map((s) => (
-          <button
-            key={s}
-            type="button"
-            className={`chip ${slot === s ? 'is-active' : ''}`}
-            aria-pressed={slot === s}
-            onClick={() => setSlot(s)}
-          >
-            {s}
-          </button>
-        ))}
-      </div>
+      {times.length > 0 ? (
+        <div className="chip-row">
+          {times.map((s) => (
+            <button
+              key={s.label}
+              type="button"
+              className={`chip ${slot === s.label ? 'is-active' : ''}`}
+              aria-pressed={slot === s.label}
+              onClick={() => setSlot(s.label)}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="muted">{nurse.name} has no free time in the next few days.</p>
+      )}
 
       <div className="sheet-total">
         <div>
           <strong>{picked ? inr(picked.price) : '—'}</strong>
           <span>{picked?.label}</span>
         </div>
-        <button type="button" className="btn btn-primary" onClick={proceed} disabled={!picked}>
+        <button type="button" className="btn btn-primary" onClick={proceed} disabled={!picked || !at}>
           Confirm & Book <ArrowIcon size={16} />
         </button>
       </div>
-    </Modal>
+    </Screen>
   )
 }

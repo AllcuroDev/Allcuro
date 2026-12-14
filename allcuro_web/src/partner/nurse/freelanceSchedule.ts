@@ -1,56 +1,48 @@
-import { activeEngagement, saveSignup, type PartnerSession } from '../session'
+import { memoryStore } from '../../lib/store'
+import { supabase } from '../../lib/supabase'
+import { activeEngagement, partnerSession, type PartnerSession } from '../session'
 
-// Freelance partners pick the dates and times they can take visits. Saved on
-// their partners row (details.availability) so the admin sees it when
-// assigning. Full-time partners don't get this — ALLCURO sets their roster.
-// Same keys as the partner app (availability/freelance_schedule.dart).
-
-export const TIME_SLOTS = [
-  { key: 'morning', label: 'Morning', time: '8 AM – 12 PM' },
-  { key: 'afternoon', label: 'Afternoon', time: '12 – 4 PM' },
-  { key: 'evening', label: 'Evening', time: '4 – 8 PM' },
-  { key: 'night', label: 'Night', time: '8 PM – 8 AM' },
-] as const
-
-export type TimeSlot = (typeof TIME_SLOTS)[number]['key']
-
-/** yyyy-mm-dd → the slots the partner is free. */
-export type FreelanceAvailability = Record<string, TimeSlot[]>
+// Freelance partners (nurses, doctors, physiotherapists) say when they can take
+// visits as time windows, e.g. "today 12:00 – 21:00". Saved as rows of
+// public.partner_availability (starts_at / ends_at, India time). Families only
+// see — and can only book — a freelancer during these windows. Full-time
+// partners don't get this: ALLCURO sets their roster.
+// Same rules as the partner app (availability/freelance_schedule.dart).
 
 /** How far ahead dates can be opened. */
 export const DAYS_AHEAD = 30
 
-/** Freelancers (and partners from before the choice existed) manage dates; full-time partners don't. */
-export const isFullTime = (s: PartnerSession) => activeEngagement(s) === 'fullTime'
+/** All times are India time, whatever the browser's zone. */
+const TZ = 'Asia/Kolkata'
+const IST_OFFSET = '+05:30'
 
-const SLOT_KEYS = new Set<string>(TIME_SLOTS.map((t) => t.key))
+export interface AvailabilityWindow {
+  id: string
+  startsAt: string
+  endsAt: string
+}
+
+/** Freelancers (and partners from before the choice existed) manage windows; full-time partners don't. */
+export const isFullTime = (s: PartnerSession) => activeEngagement(s) === 'fullTime'
 
 export const isoDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-/** The next DAYS_AHEAD dates, starting today. */
+/** yyyy-mm-dd of an instant, in India time. */
+export const istDate = (iso: string | Date) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso))
+
+/** "12:00 PM" in India time. */
+export const istTime = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { timeZone: TZ, hour: 'numeric', minute: '2-digit' })
+
+/** "HH:MM" (24 h) in India time, for <input type="time">. */
+export const istClock = (iso: string) =>
+  new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso))
+
+/** The next DAYS_AHEAD dates (India time), starting today. */
 export function upcomingDates(from = new Date()): string[] {
-  const start = new Date(from.getFullYear(), from.getMonth(), from.getDate())
-  return Array.from({ length: DAYS_AHEAD }, (_, i) => isoDate(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)))
-}
-
-/** Saved availability, without past dates or unknown slots. */
-export function readAvailability(s: PartnerSession, today = isoDate(new Date())): FreelanceAvailability {
-  const raw = s.signup.availability
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-  const out: FreelanceAvailability = {}
-  for (const [date, slots] of Object.entries(raw as Record<string, unknown>)) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today || !Array.isArray(slots)) continue
-    const valid = slots.filter((x): x is TimeSlot => typeof x === 'string' && SLOT_KEYS.has(x))
-    if (valid.length) out[date] = TIME_SLOTS.map((t) => t.key).filter((k) => valid.includes(k))
-  }
-  return out
-}
-
-/** Writes the whole map (past dates dropped) to the partner row. */
-export function saveAvailability(next: FreelanceAvailability) {
-  const today = isoDate(new Date())
-  const clean = Object.fromEntries(Object.entries(next).filter(([d, slots]) => d >= today && slots.length > 0))
-  saveSignup({ availability: clean, availabilityUpdatedAt: new Date().toISOString() })
+  const today = istDate(from)
+  const [y, m, d] = today.split('-').map(Number)
+  return Array.from({ length: DAYS_AHEAD }, (_, i) => isoDate(new Date(y, m - 1, d + i)))
 }
 
 export const dayLabel = (iso: string) => {
@@ -63,14 +55,109 @@ export const dayLabel = (iso: string) => {
   }
 }
 
-export const slotLabel = (k: TimeSlot) => TIME_SLOTS.find((t) => t.key === k)?.label ?? k
+/** "12:00 PM – 9:00 PM" (adds "next day" when it runs past midnight). */
+export const windowLabel = (w: AvailabilityWindow) =>
+  `${istTime(w.startsAt)} – ${istTime(w.endsAt)}${istDate(w.endsAt) !== istDate(w.startsAt) ? ' (next day)' : ''}`
 
-/** "Today · Morning, Evening" / "Fri 5 Dec · Whole day" for the next open date, or null. */
-export function nextAvailable(a: FreelanceAvailability): string | null {
-  const first = Object.keys(a).sort()[0]
+/**
+ * Date + "HH:MM" start / end in India time → ISO instants. An end at or before
+ * the start runs into the next day (e.g. 20:00 – 08:00). Throws a readable
+ * message when the window is invalid.
+ */
+export function toInstants(date: string, start: string, end: string): { startsAt: string; endsAt: string } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end)) {
+    throw new Error('Pick a date, a start time and an end time.')
+  }
+  const s = new Date(`${date}T${start}:00${IST_OFFSET}`)
+  let e = new Date(`${date}T${end}:00${IST_OFFSET}`)
+  if (e <= s) e = new Date(e.getTime() + 24 * 3600_000)
+  if (e.getTime() <= Date.now()) throw new Error('That time has already passed.')
+  if (e.getTime() - s.getTime() > 24 * 3600_000) throw new Error('One window can be at most 24 hours.')
+  return { startsAt: s.toISOString(), endsAt: e.toISOString() }
+}
+
+// ---------------------------------------------------------------- store
+
+interface ScheduleState {
+  partnerId: string | null
+  windows: AvailabilityWindow[]
+  loading: boolean
+  error: string | null
+}
+
+export const scheduleStore = memoryStore<ScheduleState>({ partnerId: null, windows: [], loading: false, error: null })
+
+const activePartnerId = () => {
+  const s = partnerSession.get()
+  return (s.role ? s.partnerIds[s.role] : undefined) ?? null
+}
+
+const sortWindows = (w: AvailabilityWindow[]) => [...w].sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+
+/** Loads the partner's upcoming windows (past ones are hidden). */
+export async function loadSchedule(force = false) {
+  const partnerId = activePartnerId()
+  const cur = scheduleStore.get()
+  if (!supabase || !partnerId) {
+    scheduleStore.set({ partnerId, windows: [], loading: false, error: null })
+    return
+  }
+  if (!force && cur.partnerId === partnerId && (cur.loading || cur.windows.length)) return
+  scheduleStore.set({ ...cur, partnerId, loading: true, error: null })
+  const { data, error } = await supabase
+    .from('partner_availability')
+    .select('id, starts_at, ends_at')
+    .eq('partner_id', partnerId)
+    .gt('ends_at', new Date().toISOString())
+    .order('starts_at')
+  if (error) {
+    scheduleStore.set((s) => ({ ...s, loading: false, error: `Could not load your availability: ${error.message}` }))
+    return
+  }
+  scheduleStore.set({
+    partnerId,
+    loading: false,
+    error: null,
+    windows: (data ?? []).map((r) => ({ id: r.id as string, startsAt: r.starts_at as string, endsAt: r.ends_at as string })),
+  })
+}
+
+const overlaps = (a: { startsAt: string; endsAt: string }, b: AvailabilityWindow) => a.startsAt < b.endsAt && b.startsAt < a.endsAt
+
+/** Adds a window, or replaces `editId`. Rejects with a readable message. */
+export async function saveWindow(date: string, start: string, end: string, editId?: string) {
+  const partnerId = activePartnerId()
+  if (!supabase || !partnerId) throw new Error('Finish signing up first.')
+  const next = toInstants(date, start, end)
+  if (scheduleStore.get().windows.some((w) => w.id !== editId && overlaps(next, w))) {
+    throw new Error('This overlaps a time you already added. Edit that one instead.')
+  }
+  const row = { partner_id: partnerId, starts_at: next.startsAt, ends_at: next.endsAt }
+  const { data, error } = editId
+    ? await supabase.from('partner_availability').update(row).eq('id', editId).select('id, starts_at, ends_at').single()
+    : await supabase.from('partner_availability').insert(row).select('id, starts_at, ends_at').single()
+  if (error) throw new Error(`Could not save: ${error.message}`)
+  const saved: AvailabilityWindow = { id: data.id as string, startsAt: data.starts_at as string, endsAt: data.ends_at as string }
+  scheduleStore.set((s) => ({ ...s, windows: sortWindows([...s.windows.filter((w) => w.id !== saved.id), saved]) }))
+}
+
+export async function deleteWindow(id: string) {
+  if (!supabase) return
+  const { error } = await supabase.from('partner_availability').delete().eq('id', id)
+  if (error) throw new Error(`Could not delete: ${error.message}`)
+  scheduleStore.set((s) => ({ ...s, windows: s.windows.filter((w) => w.id !== id) }))
+}
+
+/** Windows that start on this India-time date. */
+export const windowsOn = (windows: AvailabilityWindow[], date: string) => windows.filter((w) => istDate(w.startsAt) === date)
+
+/** "Today · 12:00 PM – 9:00 PM" / "Fri 5 Dec · 9:00 AM – 1:00 PM" for the next window, or null. */
+export function nextAvailable(windows: AvailabilityWindow[]): string | null {
+  const now = new Date().toISOString()
+  const first = sortWindows(windows).find((w) => w.endsAt > now)
   if (!first) return null
-  const today = isoDate(new Date())
-  const { weekday, day, month } = dayLabel(first)
-  const slots = a[first]
-  return `${first === today ? 'Today' : `${weekday} ${day} ${month}`} · ${slots.length === TIME_SLOTS.length ? 'Whole day' : slots.map(slotLabel).join(', ')}`
+  const date = istDate(first.startsAt)
+  const { weekday, day, month } = dayLabel(date)
+  const live = first.startsAt <= now
+  return `${live ? 'Now' : date === istDate(new Date()) ? 'Today' : `${weekday} ${day} ${month}`} · ${windowLabel(first)}`
 }

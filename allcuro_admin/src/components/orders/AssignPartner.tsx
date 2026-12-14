@@ -21,30 +21,46 @@ type Candidate = {
   review_count: number;
   is_available: boolean;
   phone: string;
-  details: { availability?: Record<string, string[]> } | null;
+  details: { engagement?: string } | null;
 };
 
-// Freelancers' open dates & times (partners.details.availability, set in the
-// partner app / portal). Full-time partners have no calendar — ALLCURO rosters them.
-const SLOT_LABEL: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night' };
-const isoToday = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+type Window = { partner_id: string; starts_at: string; ends_at: string };
+
+const TZ = 'Asia/Kolkata';
+const istDay = (iso: string | Date) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+const istTime = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
+const windowText = (w: Window) => {
+  const day = istDay(w.starts_at);
+  const label =
+    day === istDay(new Date())
+      ? 'Today'
+      : new Date(w.starts_at).toLocaleDateString('en-IN', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' });
+  return `${label} ${istTime(w.starts_at)} – ${istTime(w.ends_at)}`;
 };
 
-/** "Today: Morning, Evening" / "Next free Fri 5 Dec" / "No dates open" — null for full-time partners. */
-function freeSummary(c: Candidate): { text: string; today: boolean } | null {
-  if (c.employment_type?.toLowerCase() === 'full-time') return null;
-  const today = isoToday();
-  const raw = c.details?.availability ?? {};
-  const dates = Object.keys(raw)
-    .filter((d) => d >= today && Array.isArray(raw[d]) && raw[d].length > 0)
-    .sort();
-  if (!dates.length) return { text: 'No dates open', today: false };
-  const slots = (d: string) => (raw[d].length >= 4 ? 'whole day' : raw[d].map((k) => SLOT_LABEL[k] ?? k).join(', '));
-  if (dates[0] === today) return { text: `Free today: ${slots(today)}`, today: true };
-  const label = new Date(`${dates[0]}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
-  return { text: `Next free ${label}: ${slots(dates[0])}`, today: false };
+/** Freelancers set availability windows (public.partner_availability); full-time partners are rostered by ALLCURO. */
+const isFreelance = (c: Candidate) => c.details?.engagement === 'freelance';
+
+/**
+ * Whether a freelancer is free at the visit time, else their next window.
+ * null for full-time partners (no calendar).
+ */
+function freeSummary(c: Candidate, windows: Window[], at: Date): { text: string; ok: boolean } | null {
+  if (!isFreelance(c)) return null;
+  const t = at.getTime();
+  const mine = windows.filter((w) => w.partner_id === c.id).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const covering = mine.find((w) => new Date(w.starts_at).getTime() <= t && new Date(w.ends_at).getTime() > t);
+  if (covering) return { text: `Free at visit time (${windowText(covering)})`, ok: true };
+  const next = mine.find((w) => new Date(w.ends_at).getTime() > Date.now());
+  return next ? { text: `Not free then · next: ${windowText(next)}`, ok: false } : { text: 'No available times added', ok: false };
+}
+
+/** When the visit is for: the customer's picked time when the booking stored it, else now (instant / unknown). */
+function visitTime(order: OrderRecord): Date {
+  const raw = (order.item as Record<string, unknown> | null)?.slotAt;
+  const d = typeof raw === 'string' ? new Date(raw) : null;
+  return d && !Number.isNaN(d.getTime()) ? d : new Date();
 }
 
 type Sort = 'near' | 'free' | 'rating' | 'experience';
@@ -65,6 +81,9 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState<string | null>(null);
+  const [windows, setWindows] = useState<Window[]>([]);
+  const [cityKeys, setCityKeys] = useState<Record<string, string>>({});
+  const at = useMemo(() => visitTime(order), [order]);
   const requestedId = typeof order.item?.requestedPartnerId === 'string' ? order.item.requestedPartnerId : null;
 
   useEffect(() => {
@@ -81,8 +100,24 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
         supabase.from('orders').select('partner_id').not('partner_id', 'is', null).in('status', ACTIVE_VISIT_STATUSES),
       ]);
       if (!live) return;
-      setError(p.error?.message ?? active.error?.message ?? null);
-      setRows((p.data as Candidate[]) ?? []);
+      const cands = (p.data as Candidate[]) ?? [];
+      // Availability windows + city keys (public.city_key, the same matching customers get).
+      const cities = [...new Set([order.city ?? '', ...cands.map((c) => c.city ?? '')].map((c) => c.trim()).filter(Boolean))];
+      const [w, ...keys] = await Promise.all([
+        cands.length
+          ? supabase
+              .from('partner_availability')
+              .select('partner_id, starts_at, ends_at')
+              .in('partner_id', cands.map((c) => c.id))
+              .gt('ends_at', new Date().toISOString())
+          : Promise.resolve({ data: [], error: null }),
+        ...cities.map((c) => supabase.rpc('city_key', { p_city: c })),
+      ]);
+      if (!live) return;
+      setWindows((w.data as Window[]) ?? []);
+      setCityKeys(Object.fromEntries(cities.map((c, i) => [c, String(keys[i]?.data ?? '')])));
+      setError(p.error?.message ?? active.error?.message ?? w.error?.message ?? null);
+      setRows(cands);
       const counts: Record<string, number> = {};
       for (const r of (active.data as { partner_id: string }[]) ?? []) counts[r.partner_id] = (counts[r.partner_id] ?? 0) + 1;
       setBusyCount(counts);
@@ -90,20 +125,22 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
     return () => {
       live = false;
     };
-  }, [order.visit_kind]);
+  }, [order.visit_kind, order.city]);
 
+  const keyOf = (city: string | null | undefined) => cityKeys[(city ?? '').trim()] ?? norm(city ?? '');
+  const sameCity = (c: Candidate) => Boolean(keyOf(c.city)) && keyOf(c.city) === keyOf(order.city);
   const proximity = (c: Candidate) =>
-    norm(c.city) && norm(c.city) === norm(order.city)
-      ? norm(c.locality) && norm(c.locality) === norm(order.locality)
-        ? 2
-        : 1
-      : 0;
+    sameCity(c) ? (norm(c.locality) && norm(c.locality) === norm(order.locality ?? '') ? 2 : 1) : 0;
+  const freeAt = (c: Candidate) => {
+    const f = freeSummary(c, windows, at);
+    return f == null ? c.is_available : f.ok && c.is_available;
+  };
 
   const list = useMemo(() => {
     const q = norm(query);
     const out = (rows ?? []).filter(
       (c) =>
-        (!onlyAvailable || c.is_available) &&
+        (!onlyAvailable || freeAt(c)) &&
         (!q || `${c.display_name} ${c.city} ${c.locality} ${c.phone}`.toLowerCase().includes(q)),
     );
     const busy = (c: Candidate) => busyCount[c.id] ?? 0;
@@ -111,7 +148,7 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
     const cmp: Record<Sort, (a: Candidate, b: Candidate) => number> = {
       near: (a, b) =>
         proximity(b) - proximity(a) ||
-        Number(b.is_available) - Number(a.is_available) ||
+        Number(freeAt(b)) - Number(freeAt(a)) ||
         busy(a) - busy(b) ||
         (b.rating ?? 0) - (a.rating ?? 0),
       free: (a, b) => busy(a) - busy(b) || Number(b.is_available) - Number(a.is_available) || proximity(b) - proximity(a),
@@ -120,10 +157,16 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
     };
     return out.sort((a, b) => asked(b) - asked(a) || cmp[sort](a, b));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, busyCount, query, sort, onlyAvailable, order.city, order.locality, requestedId]);
+  }, [rows, busyCount, query, sort, onlyAvailable, order.city, order.locality, requestedId, windows, cityKeys, at]);
 
   const assign = async (c: Candidate) => {
     const re = order.partner_id && order.partner_id !== c.id;
+    const warnings = [
+      !sameCity(c) && `${c.display_name} is not in the visit's city (${order.city || 'unknown'}).`,
+      freeSummary(c, windows, at)?.ok === false && `${c.display_name} hasn't said they're free at the visit time.`,
+      !c.is_available && `${c.display_name} has paused taking visits.`,
+    ].filter(Boolean);
+    if (warnings.length && !window.confirm(`${warnings.join('\n')}\n\nAssign anyway?`)) return;
     if (re && !window.confirm(`Reassign ${order.code} to ${c.display_name}? The current partner's trip is reset.`)) return;
     setSaving(c.id);
     setError(null);
@@ -146,7 +189,7 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
         <div className="catalog-chips">
           {(
             [
-              ['near', 'Same area first'],
+              ['near', 'Same city & free first'],
               ['free', 'Least busy'],
               ['rating', 'Rating'],
               ['experience', 'Experience'],
@@ -158,7 +201,7 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
           ))}
           <label className="catalog-check assign-only">
             <input type="checkbox" checked={onlyAvailable} onChange={(e) => setOnlyAvailable(e.target.checked)} />
-            Taking bookings only
+            Free at visit time only
           </label>
         </div>
         <label className="catalog-search">
@@ -211,10 +254,12 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
                     </td>
                     <td>
                       <div>{[c.locality, c.city].filter(Boolean).join(', ') || '—'}</div>
-                      {near > 0 && (
+                      {near > 0 ? (
                         <span className="order-badge tone-green">
                           <MapPin size={11} /> {near === 2 ? 'Same locality' : 'Same city'}
                         </span>
+                      ) : (
+                        <span className="order-badge tone-grey">{c.city?.trim() ? 'Other city' : 'No city set'}</span>
                       )}
                     </td>
                     <td>
@@ -236,11 +281,11 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
                         {c.is_available ? 'Available' : 'Paused'}
                       </span>
                       {(() => {
-                        const free = freeSummary(c);
+                        const free = freeSummary(c, windows, at);
                         return free ? (
-                          <div className={free.today ? 'txn-id-bold' : 'date-sub'}>{free.text}</div>
+                          <div className={free.ok ? 'txn-id-bold' : 'date-sub'}>{free.text}</div>
                         ) : (
-                          <div className="date-sub">Rostered by ALLCURO</div>
+                          <div className="date-sub">Full-time · rostered by ALLCURO</div>
                         );
                       })()}
                     </td>

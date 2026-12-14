@@ -3,14 +3,18 @@ import { digitsOnly, formatPhone } from '../lib/format'
 import {
   AuthError,
   completeOnboarding,
+  loginPrompt,
+  logout,
   onboardingCities,
   sendOtp,
   useAuth,
   verifyOtp,
 } from '../state/auth'
-import { selectAddress, useLocation } from '../state/location'
-import { ArrowIcon, ShieldIcon } from './Icons'
-import { Field, Select, Spinner } from './ui'
+import { detectCityArea, locationAllowed, selectAddress, useLocation } from '../state/location'
+import { navigate } from '../router'
+import { toast } from '../lib/toast'
+import { ArrowIcon, LogoutIcon, NavigateIcon, ShieldIcon } from './Icons'
+import { Field, Spinner } from './ui'
 
 // Phone → OTP → (first time only) profile setup. Mirrors PhoneAuthScreen +
 // OnboardingScreen in the app; used by /login and by the "Login to book" dialog.
@@ -218,17 +222,47 @@ function ProfileStep({ headingId, onDone }: { headingId: string; onDone: () => v
   const { saved } = useLocation()
   const [name, setName] = useState(profile?.name ?? '')
   const [email, setEmail] = useState(profile?.email ?? '')
-  const [city, setCity] = useState(profile?.city || onboardingCities[0])
+  const [city, setCity] = useState(profile?.city ?? '')
   const [emergency, setEmergency] = useState(profile?.emergencyContact ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [locating, setLocating] = useState(false)
+  const [locNote, setLocNote] = useState('')
+
+  const fromLocation = async (quiet = false) => {
+    setLocating(true)
+    if (!quiet) setLocNote('')
+    try {
+      const { area, city: c } = await detectCityArea()
+      setCity((prev) => (quiet && prev.trim() ? prev : area ? `${area}, ${c}` : c))
+      setLocNote('Filled from your current location — change it if needed.')
+    } catch (e) {
+      if (!quiet) setLocNote(e instanceof Error ? e.message : 'We couldn’t get your location. Please choose your city.')
+    } finally {
+      setLocating(false)
+    }
+  }
+
+  // Location already allowed: fill the city by itself (no permission prompt).
+  useEffect(() => {
+    if (profile?.city) return
+    let live = true
+    void locationAllowed().then((ok) => {
+      if (ok && live) void fromLocation(true)
+    })
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (!city.trim()) return setError('Please choose or type your city.')
     setBusy(true)
     setError('')
     try {
-      await completeOnboarding({ name, email, city, emergencyContact: emergency })
+      await completeOnboarding({ name, email, city: city.trim(), emergencyContact: emergency })
       // Point the care location at a saved address in the chosen area, if there is one.
       const match = saved.find((a) => a.locality === city)
       if (match) selectAddress(match.id)
@@ -257,12 +291,23 @@ function ProfileStep({ headingId, onDone }: { headingId: string; onDone: () => v
         onChange={(e) => setEmail(e.target.value)}
         autoComplete="email"
       />
-      <Select
+      <Field
         label="Primary Care Location (City / Area)"
-        options={onboardingCities}
+        placeholder="e.g. Indiranagar, Bengaluru"
+        list="onboarding-cities"
         value={city}
         onChange={(e) => setCity(e.target.value)}
+        autoComplete="address-level2"
       />
+      <datalist id="onboarding-cities">
+        {onboardingCities.map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
+      <button type="button" className="link-btn" onClick={() => void fromLocation()} disabled={locating}>
+        {locating ? <Spinner /> : <NavigateIcon size={16} />} Use my current location
+      </button>
+      {locNote && <small className="muted">{locNote}</small>}
       <Field
         label="Emergency Family Contact (For Safety & SOS)"
         placeholder="+91 91234 56789 (Brother)"
@@ -274,6 +319,18 @@ function ProfileStep({ headingId, onDone }: { headingId: string; onDone: () => v
 
       <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy}>
         {busy ? <Spinner /> : 'Start Exploring Care'}
+      </button>
+      <button
+        type="button"
+        className="btn btn-outline btn-block"
+        onClick={() => {
+          logout()
+          loginPrompt.set(null)
+          toast('Signed out', 'info')
+          navigate('/')
+        }}
+      >
+        <LogoutIcon /> Sign out
       </button>
     </form>
   )

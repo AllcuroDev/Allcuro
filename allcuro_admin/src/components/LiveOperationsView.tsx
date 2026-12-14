@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase';
 import {
   ACTIVE_VISIT_STATUSES,
   ORDER_SELECT,
+  withCustomerPhones,
   ago,
   channelName,
   debounce,
@@ -41,7 +42,7 @@ export const LiveOperationsView: React.FC = () => {
       .in('status', ['paid', ...ACTIVE_VISIT_STATUSES])
       .order('created_at', { ascending: true });
     setError(err?.message ?? null);
-    setRows((data as OrderRecord[]) ?? []);
+    setRows(await withCustomerPhones((data as OrderRecord[]) ?? []));
   }, []);
 
   useEffect(() => {

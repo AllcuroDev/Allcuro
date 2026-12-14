@@ -1,5 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import '../../../partners/data/nearby.dart';
+
 import 'employment.dart';
 import 'shift_option.dart';
 
@@ -34,6 +36,13 @@ abstract class Nurse with _$Nurse {
     @Default('') String partnerId,
     @Default('') String bio,
     @Default(true) bool available,
+
+    /// `partners_public.city_key` — customers only see partners in their city.
+    @Default('') String cityKey,
+
+    /// Freelancers are bookable only inside their [windows].
+    @Default(false) bool isFreelance,
+    @Default(<AvailabilityWindow>[]) List<AvailabilityWindow> windows,
   }) = _Nurse;
 
   factory Nurse.fromJson(Map<String, dynamic> json) => _$NurseFromJson(json);

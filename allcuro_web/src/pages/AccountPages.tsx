@@ -3,7 +3,7 @@ import { AddressPicker } from '../components/AddressPicker'
 import { ArrowIcon, LogoutIcon, PinIcon, ShieldIcon } from '../components/Icons'
 import { Link } from '../components/Link'
 import { LoginForm } from '../components/LoginForm'
-import { Avatar, Field, Modal, PageHead, Select } from '../components/ui'
+import { Avatar, Field, PageHead, Screen, Select } from '../components/ui'
 import { toast } from '../lib/toast'
 import { site } from '../data/site'
 import { formatPhone } from '../lib/format'
@@ -200,11 +200,9 @@ function EditProfile({ onClose }: { onClose: () => void }) {
   const cities = onboardingCities.includes(form.city) ? onboardingCities : [form.city, ...onboardingCities]
 
   return (
-    <Modal onClose={onClose} labelledBy="edit-title">
-      <h2 id="edit-title" className="login-title">
-        Edit profile
-      </h2>
+    <Screen title="Edit profile" onClose={onClose}>
       <form
+        className="panel form-grid"
         onSubmit={async (e) => {
           e.preventDefault()
           try {
@@ -229,6 +227,6 @@ function EditProfile({ onClose }: { onClose: () => void }) {
           Save changes
         </button>
       </form>
-    </Modal>
+    </Screen>
   )
 }

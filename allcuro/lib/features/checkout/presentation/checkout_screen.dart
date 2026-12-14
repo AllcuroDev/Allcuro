@@ -12,7 +12,9 @@ import '../../auth/presentation/auth_view_model.dart';
 import '../../auth/presentation/quick_login_sheet.dart';
 import '../../equipment/data/models/equipment.dart';
 import '../../equipment/presentation/equipment_view_model.dart';
+import '../../location/presentation/location_sheet.dart';
 import '../../location/presentation/location_view_model.dart';
+import '../../location/presentation/visit_address_picker.dart';
 import '../data/coupons_service.dart';
 import 'checkout_runner.dart';
 import 'coupon_box.dart';
@@ -59,23 +61,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   int _planIdx = 1;
   int _slotIdx = 0;
   bool _paying = false;
-  final _addressController = TextEditingController();
   AppliedDiscount? _discount;
-
-  @override
-  void initState() {
-    super.initState();
-    final current = ref.read(locationViewModelProvider).currentAddress;
-    if (current.id != 'unset' && current.addressLine.trim().isNotEmpty) {
-      _addressController.text = current.fullAddress;
-    }
-  }
-
-  @override
-  void dispose() {
-    _addressController.dispose();
-    super.dispose();
-  }
 
   Future<void> _pay(Equipment e) async {
     final auth = ref.read(authViewModelProvider);
@@ -88,14 +74,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       );
       return;
     }
-    final address = _addressController.text.trim();
-    if (address.length < 5) {
+    final address = bookingAddressOf(ref.read(locationViewModelProvider));
+    if (address == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please add the delivery address.')),
+        const SnackBar(content: Text('Please add the full delivery address.')),
       );
+      LocationSheet.show(context, startAdding: true);
       return;
     }
-    final current = ref.read(locationViewModelProvider).currentAddress;
     final coupon = _discount?.code;
     setState(() => _paying = true);
     final paid = await runCheckout(context, ref, {
@@ -104,9 +90,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       'plan': _plans[_planIdx].key,
       'slot': _deliverySlots[_slotIdx],
       'contactName': auth.userProfile['name'] ?? '',
-      'address': address,
-      'locality': address == current.fullAddress ? current.locality : '',
-      'city': auth.userProfile['city'] ?? '',
+      'address': address.fullAddress,
+      'locality': address.locality,
+      'city': address.city,
+      'pincode': address.pincode,
       if (coupon != null && coupon.isNotEmpty) 'couponCode': coupon,
     });
     if (!mounted) return;
@@ -201,16 +188,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     children: [
-                      TextField(
-                        controller: _addressController,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'Delivery address',
-                          hintText: 'House / flat, street, locality',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
+                      const VisitAddressPicker(label: 'Delivery address'),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<int>(
                         initialValue: _slotIdx,

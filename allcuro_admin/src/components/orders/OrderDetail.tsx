@@ -19,6 +19,7 @@ import {
   ASSIGNABLE_STATUSES,
   CENTRE_RESPONSE_LABEL,
   ORDER_SELECT,
+  withCustomerPhones,
   PAYMENT_LABEL,
   ago,
   canCancel,
@@ -136,7 +137,7 @@ export const OrderDetail: React.FC<Props> = ({ orderId, onClose, onChanged }) =>
     ]);
     if (o.error) setError(o.error.message);
     if (o.data) {
-      const row = o.data as OrderRecord;
+      const [row] = await withCustomerPhones([o.data as OrderRecord]);
       setOrder(row);
       onChanged?.(row);
       if (!dirtyRef.current) setNote(row.admin_note);

@@ -1,23 +1,24 @@
 import { useMemo, useState, type CSSProperties } from 'react'
-import { AddressPicker } from '../components/AddressPicker'
+import { BookingAddress } from '../components/AddressPicker'
 import { IconTile } from '../components/CareIcon'
-import { CheckIcon, ClockIcon, PinIcon, SearchIcon, ShieldIcon } from '../components/Icons'
+import { CheckIcon, ClockIcon, SearchIcon, ShieldIcon } from '../components/Icons'
 import { PaymentDialog } from '../components/PaymentDialog'
 import { ActionBar, Bill, Field, OptionCard, PageHead, Select, StepTitle, TextArea, Spinner } from '../components/ui'
 import { useCheckoutDiscount } from '../lib/coupons'
 import { CouponBox } from '../components/CouponBox'
-import { billTotal, INSTANT_SLOT, servicePrice, timeSlots, visitBill, visitKindFrom, type QuickService } from '../data/booking'
+import { billTotal, bookingPath, servicePrice, visitBill, visitKindFrom, type QuickService } from '../data/booking'
 import { kindLabel, nurseById } from '../data/providers'
 import { site } from '../data/site'
 import { categories, categoryById, isCompanionService } from '../data/categories'
 import type { Service } from '../data/types'
-import type { CheckoutRequest } from '../lib/cashfree'
+import { PaymentError, type CheckoutRequest } from '../lib/cashfree'
 import { useServices } from '../state/catalog'
 import { inr } from '../lib/format'
 import { navigate, useQuery } from '../router'
 import { requireLogin, useAuth } from '../state/auth'
-import { fullAddress, useLocation } from '../state/location'
-import { checkoutPlace, hasAddress, visitCoords } from '../state/orders'
+import { addAddress, addressCity, addressFormError, EMPTY_ADDRESS, pickBookingAddress, selectAddress, useLocation, type AddressForm } from '../state/location'
+import { slotOptions, slotsFor, useCityKey, windowLabel } from '../state/nearby'
+import { checkoutPlace, visitCoords } from '../state/orders'
 
 const GENDERS = ['Male', 'Female', 'Other']
 
@@ -28,7 +29,7 @@ export function NurseBookingPage() {
   const optionParam = useQuery('option')
   const slotParam = useQuery('slot')
   const { profile } = useAuth()
-  const { current } = useLocation()
+  const { current, saved } = useLocation()
   const services = useServices()
 
   const nurse = nurseById(nurseId) ?? null
@@ -83,18 +84,25 @@ export function NurseBookingPage() {
     return out
   }, [services, serviceId, nurse])
 
-  const slots = useMemo(() => {
-    if (!slotParam || slotParam.startsWith('⚡')) return timeSlots
-    return [slotParam, ...timeSlots]
-  }, [slotParam])
+  // Bookable times; a freelancer only inside the windows they've set.
+  const allSlots = useMemo(() => slotOptions(), [])
+  const slots = useMemo(() => slotsFor(nurse, allSlots), [nurse, allSlots])
+
+  // The visit address: a saved full address, or (first booking) one typed here.
+  const chosen = pickBookingAddress(current, saved)
+  const [addrForm, setAddrForm] = useState<AddressForm>(EMPTY_ADDRESS)
+  const cityName = chosen ? addressCity(chosen) : addrForm.city
+  const cityKey = useCityKey(cityName)
+  // A partner from another city can't take this visit (the payments function checks too).
+  const nurseElsewhere = !!nurse && !!cityKey && nurse.cityKey !== cityKey
 
   // Hospital Companion services are non-clinical: the desk assigns a companion, not a nurse.
   const pickedService = services.find((x) => x.id === serviceId)
 
   const [optionId, setOptionId] = useState(optionParam ?? serviceId ?? options[0]?.id ?? '')
-  const [slot, setSlot] = useState(slotParam && !slotParam.startsWith('⚡') ? slotParam : INSTANT_SLOT)
+  const [slotLabel, setSlotLabel] = useState(() => allSlots.find((o) => (o.at ? o.at.toISOString() : 'now') === slotParam)?.label ?? '')
+  const slot = slots.find((o) => o.label === slotLabel) ?? slots[0]
   const [patient, setPatient] = useState({ name: profile?.name ?? '', age: '', gender: GENDERS[0], notes: '' })
-  const [pickingAddress, setPickingAddress] = useState(false)
   const [paying, setPaying] = useState(false)
   const [error, setError] = useState('')
 
@@ -127,12 +135,19 @@ export function NurseBookingPage() {
     if (!patient.name.trim()) return setError('Please enter the patient’s name.')
     const age = parseInt(patient.age, 10)
     if (!age || age < 0 || age > 120) return setError('Please enter the patient’s age.')
-    if (!hasAddress(current)) {
-      setError('Please add the address for the visit.')
-      return setPickingAddress(true)
+    if (!chosen) {
+      const err = addressFormError(addrForm)
+      if (err) return setError(err)
     }
+    if (nurseElsewhere) return setError(`${nurse.name} doesn’t take visits in ${cityName}. Book any ALLCURO professional instead.`)
+    if (!slot) return setError(`${nurse?.name ?? 'This professional'} has no free time in the next few days.`)
     setError('')
-    requireLogin(() => setPaying(true), {
+    requireLogin(() => {
+      // First booking: save the typed address (to the account once signed in).
+      if (!chosen) addAddress(addrForm)
+      else if (chosen.id !== current.id) selectAddress(chosen.id)
+      setPaying(true)
+    }, {
       title: 'Quick Login to Confirm',
       subtitle: 'Enter your phone number to complete and track your booking',
     })
@@ -141,15 +156,19 @@ export function NurseBookingPage() {
   // The payments function prices this itself: a partner's offering when one was
   // chosen on their profile, else the catalog service.
   const checkoutRequest = async (): Promise<CheckoutRequest> => {
-    const coords = await visitCoords(current)
+    const place = pickBookingAddress(current, saved)
+    if (!place) throw new PaymentError('Please add the address for the visit.')
+    if (!slot) throw new PaymentError('Please choose a time for the visit.')
+    const coords = await visitCoords(place)
     return {
       type: 'visit',
       ...(option.offeringId ? { offeringId: option.offeringId } : { serviceId: option.id }),
-      slot,
-      instant: slot === INSTANT_SLOT,
+      slot: slot.label,
+      slotAt: (slot.at ?? new Date()).toISOString(),
+      instant: !slot.at,
       patient: { name: patient.name.trim(), age: parseInt(patient.age, 10), gender: patient.gender, notes: patient.notes.trim() },
       contactName: profile?.name || undefined,
-      ...checkoutPlace(current, profile?.city),
+      ...checkoutPlace(place, profile?.city),
       lat: coords?.lat ?? null,
       lng: coords?.lng ?? null,
       couponCode: discounts.applied?.code ?? undefined,
@@ -201,15 +220,27 @@ export function NurseBookingPage() {
 
         <section className="form-section">
           <StepTitle n={2}>Timing & shift slot</StepTitle>
-          <div className="stack-sm">
-            {slots.map((s) => (
-              <OptionCard key={s} name="slot" compact checked={s === slot} onSelect={() => setSlot(s)}>
-                <span className="option-text">
-                  <strong>{s}</strong>
-                </span>
-              </OptionCard>
-            ))}
-          </div>
+          {nurse?.isFreelance && nurse.windows.length > 0 && (
+            <p className="avail-line">Free: {nurse.windows.slice(0, 3).map(windowLabel).join(' · ')}</p>
+          )}
+          {slots.length > 0 ? (
+            <div className="stack-sm">
+              {slots.map((s) => (
+                <OptionCard key={s.label} name="slot" compact checked={s.label === slot?.label} onSelect={() => setSlotLabel(s.label)}>
+                  <span className="option-text">
+                    <strong>{s.label}</strong>
+                  </span>
+                </OptionCard>
+              ))}
+            </div>
+          ) : (
+            <div className="empty">
+              <p>{nurse?.name} has no free time in the next few days.</p>
+              <button type="button" className="btn btn-outline" onClick={() => navigate(bookingPath({ service: serviceId ?? undefined }), { replace: true })}>
+                Book any ALLCURO professional
+              </button>
+            </div>
+          )}
         </section>
 
         <section className="form-section">
@@ -236,19 +267,15 @@ export function NurseBookingPage() {
                 onChange={(e) => setPatient({ ...patient, gender: e.target.value })}
               />
             </div>
-            <div className="field">
-              <span className="field-label">Service address</span>
-              <div className="address-box">
-                <PinIcon />
-                <span>
-                  <strong>{current.title}</strong>
-                  <small>{fullAddress(current)}</small>
-                </span>
-                <button type="button" className="link-btn" onClick={() => setPickingAddress(true)}>
-                  Change
+            <BookingAddress chosen={chosen} form={addrForm} onForm={setAddrForm} />
+            {nurseElsewhere && (
+              <p className="form-error" role="alert">
+                {nurse.name} doesn’t take visits in {cityName}.{' '}
+                <button type="button" className="link-btn" onClick={() => navigate(bookingPath({ service: serviceId ?? undefined }), { replace: true })}>
+                  Book any ALLCURO professional instead
                 </button>
-              </div>
-            </div>
+              </p>
+            )}
             <TextArea
               label="Medical condition & special instructions"
               placeholder="e.g. Post-op knee recovery, IV antibiotics"
@@ -278,7 +305,6 @@ export function NurseBookingPage() {
         </button>
       </ActionBar>
 
-      {pickingAddress && <AddressPicker onClose={() => setPickingAddress(false)} />}
       {paying && (
         <PaymentDialog
           title={companion ? `${option.title} · Hospital Companion` : nurse ? `${option.title} · ${nurse.name}` : option.title}

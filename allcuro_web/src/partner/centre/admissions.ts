@@ -30,7 +30,6 @@ type OrderRow = {
   slot: string | null
   patient: Record<string, unknown> | null
   contact_name: string | null
-  contact_phone: string | null
   centre_response: string | null
 }
 
@@ -44,18 +43,19 @@ export function requestFromOrder(o: OrderRow): PlacementRequest {
   const room = text(item.roomType)
   const days = typeof item.days === 'number' ? item.days : Number(item.days) || null
   const patientBits = join([text(patient.name), text(patient.age) && `${text(patient.age)} yrs`, text(patient.gender)], ' · ')
-  const contact = join([text(o.contact_name), text(o.contact_phone)], ' · ')
+  // Phone numbers are never shared: the ALLCURO care desk connects the centre and the family.
+  const contact = text(o.contact_name)
   return {
     id: o.id,
     careType: join([text(o.code), room || text(o.title)], ' · '),
-    familyContact: contact || 'Family contact shared after you accept',
+    familyContact: contact ? `${contact} · via ALLCURO care desk` : 'Family — via ALLCURO care desk',
     preference: join([patientBits, text(patient.notes)], ' — ') || 'No patient notes',
     duration: join([days ? `${days} days` : '', text(o.slot)], ' · '),
     waitlisted: o.centre_response === 'waitlisted',
   }
 }
 
-const COLS = 'id, code, title, item, slot, patient, contact_name, contact_phone, centre_response'
+const COLS = 'id, code, title, item, slot, patient, contact_name, centre_response'
 
 const admissionsStore = memoryStore<AdmissionsData & { partnerId: string | null }>({
   partnerId: null,

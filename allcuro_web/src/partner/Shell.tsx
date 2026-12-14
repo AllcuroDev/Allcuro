@@ -178,6 +178,15 @@ export function PartnerShell({ path, tabbed, title, children }: { path: string; 
               </span>
             </div>
           )}
+          {s.cityMissing && !s.adminOff && (
+            <div className="p-note" role="status" style={{ marginBottom: 16 }}>
+              <PIcon name="pin" size={18} />
+              <span>
+                <strong>Add your city.</strong> Families only see partners in their own city, so nobody can find you yet.{' '}
+                <Link to={PR.publicProfile}>Set it on your public profile</Link>.
+              </span>
+            </div>
+          )}
           {children}
         </main>
       </div>

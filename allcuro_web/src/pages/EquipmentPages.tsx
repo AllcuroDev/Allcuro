@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { AddressPicker } from '../components/AddressPicker'
-import { BoxIcon, PinIcon, ShieldIcon } from '../components/Icons'
+import { BookingAddress } from '../components/AddressPicker'
+import { BoxIcon, ShieldIcon } from '../components/Icons'
 import { Link } from '../components/Link'
 import { PaymentDialog } from '../components/PaymentDialog'
 import { ActionBar, Bill, OptionCard, PageHead, StepList, StepTitle } from '../components/ui'
@@ -11,10 +11,10 @@ import { equipment, equipmentById, equipmentCategories, type Equipment } from '.
 import { inr } from '../lib/format'
 import { navigate } from '../router'
 import { requireLogin, useAuth } from '../state/auth'
-import { checkoutPlace, hasAddress } from '../state/orders'
+import { checkoutPlace } from '../state/orders'
 import type { CheckoutRequest } from '../lib/cashfree'
 import { toast } from '../lib/toast'
-import { fullAddress, useLocation } from '../state/location'
+import { addAddress, addressFormError, EMPTY_ADDRESS, pickBookingAddress, selectAddress, useLocation, type AddressForm } from '../state/location'
 import { NotFound } from './CategoryPage'
 
 /** Medical equipment on rent (the app's EquipmentScreen). */
@@ -102,11 +102,13 @@ const CHECKOUT_STEPS = [
 /** Rental checkout: plan, delivery slot, address, price and payment (the app's CheckoutScreen). */
 export function EquipmentCheckoutPage({ id }: { id: string }) {
   const item = equipmentById(id)
-  const { current } = useLocation()
+  const { current, saved } = useLocation()
   const { profile } = useAuth()
+  // A saved full address, or (first order) one typed here.
+  const chosen = pickBookingAddress(current, saved)
+  const [addrForm, setAddrForm] = useState<AddressForm>(EMPTY_ADDRESS)
   const [plan, setPlan] = useState<(typeof PLANS)[number]['id']>(PLANS[1].id)
   const [slot, setSlot] = useState(deliverySlots[0])
-  const [pickingAddress, setPickingAddress] = useState(false)
   const [paying, setPaying] = useState(false)
   const p = PLANS.find((x) => x.id === plan)!
   // Monthly rate beats the daily one beyond a few weeks.
@@ -138,16 +140,18 @@ export function EquipmentCheckoutPage({ id }: { id: string }) {
     slot,
     patient: { name: profile?.name ?? '' },
     contactName: profile?.name || undefined,
-    ...checkoutPlace(current, profile?.city),
+    ...checkoutPlace(chosen ?? current, profile?.city),
     couponCode: discounts.applied?.code ?? undefined,
   })
 
   const pay = () => {
-    if (!hasAddress(current)) {
-      toast('Please add the delivery address first.', 'danger')
-      return setPickingAddress(true)
-    }
-    requireLogin(() => setPaying(true), {
+    const err = chosen ? '' : addressFormError(addrForm)
+    if (err) return toast(err, 'danger')
+    requireLogin(() => {
+      if (!chosen) addAddress(addrForm)
+      else if (chosen.id !== current.id) selectAddress(chosen.id)
+      setPaying(true)
+    }, {
       title: 'Login to Rent',
       subtitle: 'Verify your mobile number to place the rental order',
     })
@@ -203,15 +207,8 @@ export function EquipmentCheckoutPage({ id }: { id: string }) {
 
         <section className="form-section">
           <StepTitle n={3}>Delivery address</StepTitle>
-          <div className="address-box panel">
-            <PinIcon />
-            <span>
-              <strong>{current.title}</strong>
-              <small>{fullAddress(current)}</small>
-            </span>
-            <button type="button" className="link-btn" onClick={() => setPickingAddress(true)}>
-              Change
-            </button>
+          <div className="panel">
+            <BookingAddress chosen={chosen} form={addrForm} onForm={setAddrForm} label="Delivery address" />
           </div>
           {item.deposit >= 8000 && (
             <p className="trust-note">
@@ -240,7 +237,6 @@ export function EquipmentCheckoutPage({ id }: { id: string }) {
         </button>
       </ActionBar>
 
-      {pickingAddress && <AddressPicker onClose={() => setPickingAddress(false)} />}
       {paying && (
         <PaymentDialog
           title={`${item.name} · ${p.label} rental`}

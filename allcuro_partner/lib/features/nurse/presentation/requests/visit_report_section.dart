@@ -8,6 +8,7 @@ import '../../../auth/presentation/auth_view_model.dart';
 import '../../data/models/nurse_visit_model.dart';
 import '../../data/visits_remote.dart';
 import 'nurse_visit_view_model.dart';
+import 'visit_otp_sheet.dart';
 
 /// ALLCURO's "Vital Signs & Visit Report", filled in after the patient's start
 /// OTP: the 3-interval vitals log, services rendered, patient condition,
@@ -194,7 +195,10 @@ class _SaveIndicator extends ConsumerWidget {
       ReportSaveState.saved => ('Saved', AppColors.success),
       ReportSaveState.failed => ('Not saved — check connection', AppColors.destructive),
     };
-    return Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color));
+    return Text(
+      text,
+      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color),
+    );
   }
 }
 
@@ -720,51 +724,63 @@ class _CompletionFooter extends ConsumerStatefulWidget {
 class _CompletionFooterState extends ConsumerState<_CompletionFooter> {
   bool _busy = false;
 
+  /// Early → reason first. Then the family's END OTP finishes the visit (the
+  /// sheet is the confirmation). If the server's clock says the booked time
+  /// isn't over (this phone's clock is ahead), ask for a reason and retry
+  /// with the code that was just accepted.
   Future<void> _complete() async {
     final visit = widget.visit;
+    final vm = ref.read(nurseVisitViewModelProvider(visit.id).notifier);
     String? reason;
     if (visit.isEarlyAt(DateTime.now())) {
-      reason = await showDialog<String>(context: context, builder: (_) => _EarlyFinishDialog(endsAt: visit.endsAt!));
-      if (reason == null) return;
-    } else {
-      final ok = await showDialog<bool>(
+      reason = await showDialog<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Complete this visit?'),
-          content: const Text('The report is submitted to ALLCURO and the patient, and can no longer be edited.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not yet')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Complete visit')),
-          ],
-        ),
+        builder: (_) => _EarlyFinishDialog(endsAt: visit.endsAt!),
       );
-      if (ok != true) return;
+      if (reason == null) return;
     }
     if (!mounted) return;
-    setState(() => _busy = true);
+    String? retryCode;
+    var done = false;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => VisitOtpSheet.end(
+        onSubmit: (code) async {
+          try {
+            return await vm.complete(earlyReason: reason, endOtp: code);
+          } on VisitActionException catch (e) {
+            if (reason == null && visit.endsAt != null && e.message.contains('booked time')) {
+              retryCode = code;
+              return true; // close the sheet; the reason dialog follows
+            }
+            rethrow;
+          }
+        },
+        onDone: () => done = retryCode == null,
+      ),
+    );
+    if (!mounted) return;
     String? error;
-    try {
-      await ref.read(nurseVisitViewModelProvider(visit.id).notifier).complete(earlyReason: reason);
-    } on VisitActionException catch (e) {
-      error = e.message;
-    }
-    if (!mounted) return;
-    // The server's clock says the booked time isn't over (this phone's clock
-    // is ahead): ask for the early-finish reason and try again with it.
-    if (error != null && reason == null && visit.endsAt != null && error.contains('booked time')) {
-      setState(() => _busy = false);
-      reason = await showDialog<String>(context: context, builder: (_) => _EarlyFinishDialog(endsAt: visit.endsAt!));
+    final code = retryCode;
+    if (code != null) {
+      reason = await showDialog<String>(
+        context: context,
+        builder: (_) => _EarlyFinishDialog(endsAt: visit.endsAt!),
+      );
       if (reason == null || !mounted) return;
       setState(() => _busy = true);
-      error = null;
       try {
-        await ref.read(nurseVisitViewModelProvider(visit.id).notifier).complete(earlyReason: reason);
+        done = await vm.complete(earlyReason: reason, endOtp: code);
+        if (!done) error = 'Wrong end OTP — try again.';
       } on VisitActionException catch (e) {
         error = e.message;
       }
       if (!mounted) return;
+      setState(() => _busy = false);
     }
-    setState(() => _busy = false);
+    if (!done && error == null) return; // sheet closed without finishing
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(error ?? 'Visit completed — report submitted.'),

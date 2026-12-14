@@ -89,11 +89,15 @@ class VisitsRemote {
   static Future<void> saveReport(String orderId, VisitReport report) =>
       _rpc('save_visit_report', {'p_order': orderId, 'p_report': report.toJson()});
 
-  static Future<NurseVisit> completeVisit(String orderId, VisitReport report, String? earlyReason) =>
+  /// `complete_visit` with the patient's END OTP. A wrong OTP doesn't raise —
+  /// the row comes back unchanged (still in_progress); after 5 wrong tries it
+  /// raises "Too many wrong end OTPs…".
+  static Future<NurseVisit> completeVisit(String orderId, VisitReport report, String? earlyReason, String endOtp) =>
       _rpcVisit('complete_visit', {
         'p_order': orderId,
         'p_report': report.toJson(),
         'p_early_reason': (earlyReason ?? '').trim().isEmpty ? null : earlyReason!.trim(),
+        'p_end_otp': endOtp.trim(),
       });
 
   static Future<void> sendLocation(

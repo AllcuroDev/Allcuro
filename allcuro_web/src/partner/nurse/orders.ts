@@ -41,7 +41,6 @@ export interface PartnerOrder {
   duration_minutes: number | null
   patient: Partial<Record<keyof PatientInfo, unknown>> | null
   contact_name: string
-  contact_phone: string
   address: string
   locality: string
   city: string
@@ -62,7 +61,7 @@ export interface PartnerOrder {
 }
 
 const COLUMNS =
-  'id, code, type, visit_kind, title, slot, is_instant, duration_minutes, patient, contact_name, contact_phone, address, locality, city, lat, lng, status, partner_id, assigned_at, en_route_at, arrived_at, started_at, ends_at, completed_at, early_finish_reason, report, report_updated_at, created_at'
+  'id, code, type, visit_kind, title, slot, is_instant, duration_minutes, patient, contact_name, address, locality, city, lat, lng, status, partner_id, assigned_at, en_route_at, arrived_at, started_at, ends_at, completed_at, early_finish_reason, report, report_updated_at, created_at'
 
 export interface VisitsState {
   /** offline = built without Supabase keys (or no partner row yet). */
@@ -284,8 +283,19 @@ export async function startVisit(orderId: string, otp: string) {
 
 export const saveReport = (orderId: string, report: VisitReport) => rpc<null>('save_visit_report', { p_order: orderId, p_report: report })
 
-export async function completeVisit(orderId: string, report: VisitReport, earlyReason: string | null) {
-  const row = rowOf(await rpc('complete_visit', { p_order: orderId, p_report: report, p_early_reason: earlyReason }))
+export const WRONG_END_OTP =
+  'Wrong end OTP — ask the patient/family for the 4-digit END code shown in their ALLCURO app now that the visit has started. After 5 wrong tries the visit locks.'
+
+/**
+ * Finishes the visit with the patient's END OTP (shown in their app once the
+ * visit starts). A wrong OTP comes back as the unchanged row, still
+ * in_progress (not an error); after 5 wrong tries the server raises.
+ */
+export async function completeVisit(orderId: string, report: VisitReport, earlyReason: string | null, endOtp: string) {
+  const row = rowOf(
+    await rpc('complete_visit', { p_order: orderId, p_report: report, p_early_reason: earlyReason, p_end_otp: endOtp.trim() }),
+  )
   if (row) upsert(row)
+  if (!row || row.status !== 'completed') throw new Error(WRONG_END_OTP)
   return row
 }

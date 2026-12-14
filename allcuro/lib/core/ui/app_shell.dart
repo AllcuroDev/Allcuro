@@ -769,7 +769,7 @@ class _MinimalActiveNurseVisitPopup extends ConsumerWidget {
                       border: Border.all(color: AppColors.border),
                     ),
                     child: Text(
-                      'OTP: $otp',
+                      booking.showsEndOtp ? 'End OTP: $otp' : 'OTP: $otp',
                       style: const TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,

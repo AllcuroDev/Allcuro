@@ -3,6 +3,7 @@ import { AlertTriangle, RefreshCw, Search } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import {
   ORDER_SELECT,
+  withCustomerPhones,
   ORDER_STATUS_LABEL,
   PAYMENT_LABEL,
   TYPE_LABEL,
@@ -91,7 +92,7 @@ export const OrdersView: React.FC<Props> = ({ initialQuick = 'all', onNeedsAssig
       .order('created_at', { ascending: false })
       .limit(LIMIT);
     setError(err?.message ?? null);
-    const list = (data as OrderRecord[]) ?? [];
+    const list = await withCustomerPhones((data as OrderRecord[]) ?? []);
     setRows(list);
     setLoading(false);
     onNeedsAssignmentChange?.(list.filter((o) => o.type === 'visit' && o.status === 'paid').length);

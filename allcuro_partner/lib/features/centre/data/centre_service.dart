@@ -28,7 +28,7 @@ class CentreService {
     if (client == null || centreId == null) return const [];
     final rows = await client
         .from('orders')
-        .select('id, code, title, item, slot, patient, contact_name, contact_phone, status, centre_response, created_at')
+        .select('id, code, title, item, slot, patient, contact_name, status, centre_response, created_at')
         .eq('type', 'centre')
         .eq('item->>partnerId', centreId)
         .eq('payment_status', 'paid')

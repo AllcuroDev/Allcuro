@@ -111,7 +111,6 @@ const EDITABLE: (keyof Row)[] = [
   'photos',
   'food_menu',
   'licence_no',
-  'public_phone',
 ]
 
 async function uploadImage(bucket: 'avatars' | 'centre-photos', file: File) {
@@ -313,8 +312,12 @@ export function PublicProfilePage() {
             <PField label="Area / locality">
               <input value={row.locality} onChange={text('locality')} placeholder="e.g. Indiranagar" />
             </PField>
-            <PField label="City">
-              <input value={row.city} onChange={text('city')} placeholder="e.g. Bengaluru" />
+            <PField
+              label="City (required)"
+              hint="Families in this city will see you. You’re not shown to anyone until it’s set."
+              error={row.city.trim() ? null : 'Add your city so families near you can find you.'}
+            >
+              <input required value={row.city} onChange={text('city')} placeholder="e.g. Bengaluru" />
             </PField>
           </div>
           {!isCentre && (
@@ -368,9 +371,6 @@ export function PublicProfilePage() {
                 <input value={row.licence_no} onChange={text('licence_no')} />
               </PField>
             </div>
-            <PField label="Front-desk phone">
-              <input type="tel" value={row.public_phone} onChange={text('public_phone')} />
-            </PField>
             <h2 className="pa-h2">Room types</h2>
             <ChipGroup options={[...new Set([...ROOM_TYPES, ...row.room_types])]} value={row.room_types} onChange={(v) => set('room_types', v)} />
             <h2 className="pa-h2">Services included</h2>

@@ -43,12 +43,13 @@ void main() {
   }
 
   final cases = {
-    '/nurses': 'No nurses available yet',
-    '/centres': 'No care centres listed yet',
+    // No city known in tests → the lists ask for the customer's location.
+    '/nurses': 'Set your location to see ALLCURO professionals',
+    '/centres': 'Set your location to see ALLCURO care centres',
     '/equipment': 'No equipment listed yet',
     '/medicines': 'Coming soon', // medicine ordering is switched off (AppFeatures.medicines)
     '/bookings': 'No bookings yet',
-    '/services/wound-dressing': 'No nurses available yet',
+    '/services/wound-dressing': 'Set your location to see ALLCURO professionals',
   };
   cases.forEach((route, message) {
     testWidgets('$route shows "$message" with zero partners', (tester) async {

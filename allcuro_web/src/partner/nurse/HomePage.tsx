@@ -1,5 +1,5 @@
 import { RequirementTag } from '../RequirementTag'
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Link } from '../../components/Link'
 import { Modal } from '../../components/ui'
 import { toast } from '../../lib/toast'
@@ -20,9 +20,9 @@ import {
   nurseDocs,
   setDutyStatus,
   setupProgress,
-  telUrl,
 } from './state'
-import { isFullTime, nextAvailable, readAvailability } from './freelanceSchedule'
+import { isFullTime, istDate, loadSchedule, nextAvailable, scheduleStore, windowLabel, windowsOn } from './freelanceSchedule'
+import { site } from '../../data/site'
 
 // Partner home for nurses and clinicians — features/nurse/presentation/home/nurse_home_screen.dart.
 // Three stages driven by verification status: setup hub (onboarding),
@@ -87,18 +87,28 @@ export function NurseHomePage() {
 
 // ---------------------------------------------------------------- duty bar
 
-/** Freelancers only: taking visits or paused, and the next date they've opened. */
+/** Freelancers only: taking visits or paused, and today's / the next times they've added. */
 function DutyStatusBar() {
   const session = usePartnerSession()
   const a = { isOnDuty: isOnDuty(availabilityStore.use(), session) }
-  const next = nextAvailable(readAvailability(session))
+  const sched = scheduleStore.use()
+  useEffect(() => {
+    void loadSchedule()
+  }, [])
+  const today = windowsOn(sched.windows, istDate(new Date()))
+  const next = nextAvailable(sched.windows)
   return (
     <div className={`pn-duty ${a.isOnDuty ? 'is-on' : ''}`}>
       <span className="pn-duty-dot" aria-hidden="true" />
       <div className="pn-duty-text">
         <strong>{a.isOnDuty ? 'TAKING VISITS' : 'PAUSED'}</strong>
-        <Link to={PR.nurseAvailability} className="pn-duty-timing" aria-label="Set the dates and times you're free">
-          {next ? `Next free: ${next}` : 'Set your dates & times'} <PIcon name="edit" size={13} />
+        <Link to={PR.nurseAvailability} className="pn-duty-timing" aria-label="Set the times you're available">
+          {today.length
+            ? `Today: ${today.map(windowLabel).join(', ')}`
+            : next
+              ? `Next: ${next}`
+              : 'Add your available times — families can’t book you until you do'}{' '}
+          <PIcon name="edit" size={13} />
         </Link>
       </div>
       <Toggle
@@ -167,7 +177,6 @@ function LiveDashboard() {
 function ActiveVisitCard({ order }: { order: PartnerOrder }) {
   const address = fullAddress(order)
   const destination = destinationOf(order)
-  const phone = order.contact_phone.trim()
   const pill =
     order.status === 'in_progress'
       ? 'VISIT IN PROGRESS'
@@ -202,11 +211,9 @@ function ActiveVisitCard({ order }: { order: PartnerOrder }) {
         <a className="p-btn p-btn-outline pn-btn-primary-text" href={directionsUrl(destination ?? address)} target="_blank" rel="noreferrer">
           <PIcon name="navigate" size={16} /> Maps
         </a>
-        {phone && (
-          <a className="p-btn p-btn-outline" href={telUrl(phone)}>
-            <PIcon name="phone" size={16} /> Call
-          </a>
-        )}
+        <a className="p-btn p-btn-outline" href={site.phoneHref} title="Families' numbers aren't shared — the ALLCURO care desk connects you">
+          <PIcon name="phone" size={16} /> Care desk
+        </a>
         <Link to={PR.nurseVisit(order.id)} className="p-btn p-btn-primary pn-grow2">
           <PIcon name="play" size={16} /> {order.status === 'in_progress' ? 'Visit report' : order.status === 'assigned' ? 'Open visit' : 'Continue'}
         </Link>

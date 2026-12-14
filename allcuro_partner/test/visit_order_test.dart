@@ -49,7 +49,6 @@ void main() {
       expect(v.patientAge, 72); // a string age still parses
       expect(v.patientSummary, '72 yrs · Female');
       expect(v.patientNotes, 'Diabetic, post-op dressing');
-      expect(v.contactPhone, '+919812345678');
       expect(v.fullAddress, '12 MG Road, Indiranagar, Bengaluru');
       expect(v.hasCoordinates, isTrue);
       expect(v.durationMinutes, 90);
@@ -177,7 +176,9 @@ void main() {
 
     expect(find.text('ALC-NUR-48213'), findsOneWidget);
     expect(find.text('Meera Kapoor'), findsWidgets);
-    expect(find.byTooltip('Call +919812345678'), findsOneWidget);
+    // The family's number is never shown: the partner calls the ALLCURO care desk.
+    expect(find.byTooltip('Call ALLCURO care desk'), findsOneWidget);
+    expect(find.textContaining('9812345678'), findsNothing);
     expect(find.text('Time left in the booked visit'), findsOneWidget);
     expect(find.textContaining('Vital Signs & Visit Report'), findsOneWidget);
 

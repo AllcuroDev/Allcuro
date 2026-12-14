@@ -9,7 +9,8 @@ import { Link } from '../../components/Link'
 import { EmptyState, PBody, PCard, PIcon, PPageHead } from '../ui'
 import { usePartnerSession } from '../session'
 import { ProgressBar, SosButton } from './parts'
-import { formatDuration, formatTimer, telUrl } from './state'
+import { formatDuration, formatTimer } from './state'
+import { site } from '../../data/site'
 import {
   KIND_LABEL,
   STATUS_LABEL,
@@ -190,7 +191,6 @@ function PatientCard({ order }: { order: PartnerOrder }) {
   const p = patientOf(order)
   const address = fullAddress(order)
   const destination = destinationOf(order)
-  const phone = order.contact_phone.trim()
   return (
     <PCard as="section" className="pn-stack">
       <div className="pn-active-body">
@@ -207,12 +207,7 @@ function PatientCard({ order }: { order: PartnerOrder }) {
           <span className="p-muted pn-small">
             {order.is_instant ? 'Instant visit' : order.slot || 'Slot not set'} · {durationLabel(order.duration_minutes)}
           </span>
-          {(order.contact_name || phone) && (
-            <span className="p-muted pn-small">
-              Contact: {order.contact_name || 'Family'}
-              {phone ? ` · ${phone}` : ''}
-            </span>
-          )}
+          {order.contact_name && <span className="p-muted pn-small">Booked by: {order.contact_name}</span>}
         </div>
       </div>
       {p.notes && (
@@ -232,15 +227,9 @@ function PatientCard({ order }: { order: PartnerOrder }) {
         >
           <PIcon name="navigate" size={16} /> Directions
         </a>
-        {phone ? (
-          <a className="p-btn p-btn-primary" href={telUrl(phone)}>
-            <PIcon name="phone" size={16} /> Call {order.contact_name ? order.contact_name.split(' ')[0] : 'family'}
-          </a>
-        ) : (
-          <span className="p-btn p-btn-outline" aria-disabled="true">
-            <PIcon name="phone" size={16} /> No phone number
-          </span>
-        )}
+        <a className="p-btn p-btn-primary" href={site.phoneHref} title="Families' numbers aren't shared — the ALLCURO care desk connects you">
+          <PIcon name="phone" size={16} /> Call ALLCURO care desk
+        </a>
       </div>
     </PCard>
   )
@@ -666,12 +655,12 @@ function useReportDraft(order: PartnerOrder) {
   }, [editable, flush])
 
   const complete = useCallback(
-    async (reason: string | null) => {
+    async (reason: string | null, endOtp: string) => {
       window.clearTimeout(timer.current)
       const wasDirty = dirty.current
       dirty.current = false
       try {
-        await completeVisit(orderId, latest.current, reason)
+        await completeVisit(orderId, latest.current, reason, endOtp)
       } catch (e) {
         if (wasDirty) {
           dirty.current = true
@@ -1010,11 +999,14 @@ function CompletionFooter({
   order: PartnerOrder
   report: VisitReport
   save: SaveState
-  onComplete: (reason: string | null) => Promise<void>
+  onComplete: (reason: string | null, endOtp: string) => Promise<void>
 }) {
   const now = useNow(1000)
   const [busy, setBusy] = useState(false)
   const [earlyOpen, setEarlyOpen] = useState(false)
+  const [endOtp, setEndOtp] = useState('')
+  const [otpError, setOtpError] = useState<string | null>(null)
+  const otpId = useId()
 
   if (order.status === 'completed') {
     const at = ms(order.completed_at)
@@ -1035,14 +1027,29 @@ function CompletionFooter({
   const ends = ms(order.ends_at)
   const early = ends != null && now < ends
 
+  const otpOk = /^\d{4}$/.test(endOtp)
+
   const finish = async (reason: string | null) => {
+    if (!otpOk) {
+      setOtpError('Enter the 4-digit end OTP from the patient’s ALLCURO app.')
+      setEarlyOpen(false)
+      return
+    }
     setBusy(true)
+    setOtpError(null)
     try {
-      await onComplete(reason)
+      await onComplete(reason, endOtp)
       setEarlyOpen(false)
       toast('Visit completed — report submitted.')
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Could not complete the visit. Try again.'
+      if (/end OTP/i.test(message)) {
+        setEarlyOpen(false)
+        setOtpError(message)
+        setEndOtp('')
+        setBusy(false)
+        return
+      }
       // The server's clock says the booked time isn't over (this device's clock
       // is ahead): ask for the early-finish reason instead of a dead end.
       if (reason == null && ends != null && /booked time/i.test(message)) setEarlyOpen(true)
@@ -1069,10 +1076,34 @@ function CompletionFooter({
           The booked time ends at {formatTime(ends)}. Finishing before then needs a reason, which ALLCURO reviews.
         </p>
       )}
+      <label htmlFor={otpId} className="pn-small">
+        <strong>Patient’s end OTP</strong> — ask the family for the 4-digit END code shown in their ALLCURO app. It’s different from the start
+        code.
+      </label>
+      <input
+        id={otpId}
+        className={`pn-otp ${otpError ? 'has-error' : ''}`}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={4}
+        placeholder="••••"
+        value={endOtp}
+        disabled={busy || missing.length > 0}
+        aria-invalid={otpError != null}
+        onChange={(e) => {
+          setEndOtp(e.target.value.replace(/\D/g, '').slice(0, 4))
+          setOtpError(null)
+        }}
+      />
+      {otpError && (
+        <span className="p-field-error" role="alert">
+          {otpError}
+        </span>
+      )}
       <button
         type="button"
         className="p-btn p-btn-primary p-btn-block pn-big-btn"
-        disabled={busy || missing.length > 0}
+        disabled={busy || missing.length > 0 || !otpOk}
         onClick={() => (early ? setEarlyOpen(true) : void finish(null))}
       >
         <PIcon name="check" size={18} /> {busy ? 'Submitting…' : early ? 'Finish early & submit report' : 'Complete visit & submit report'}

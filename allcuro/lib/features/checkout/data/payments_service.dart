@@ -28,7 +28,12 @@ class PaymentException implements Exception {
   /// the customer can open it from the failure screen (web PaymentDialog).
   final String? orderId;
 
-  const PaymentException(this.message, {this.orderId});
+  /// True when Cashfree hadn't confirmed either way yet: the payment may
+  /// still go through, so the customer must not be told it failed or be
+  /// nudged to pay again.
+  final bool pending;
+
+  const PaymentException(this.message, {this.orderId, this.pending = false});
 
   @override
   String toString() => message;
@@ -187,17 +192,40 @@ class CheckoutFlow {
   final PaymentsService _payments;
   final CashfreeGateway _gateway;
 
-  const CheckoutFlow(this._payments, this._gateway);
+  /// How long to keep asking Cashfree after the checkout closes before
+  /// calling it a failure: a successful UPI / card payment can take a few
+  /// seconds to show as PAID, and reporting "failed" for a paid booking is
+  /// the worst outcome.
+  final Duration confirmFor;
+  final Duration confirmEvery;
+
+  const CheckoutFlow(
+    this._payments,
+    this._gateway, {
+    this.confirmFor = const Duration(seconds: 15),
+    this.confirmEvery = const Duration(seconds: 2),
+  });
 
   /// Resolves with the paid booking; throws [PaymentException] otherwise.
-  Future<PaidCheckout> pay(Map<String, dynamic> request) async {
+  /// [onConfirming] fires once the checkout has closed and the app is
+  /// checking the result ("Confirming your payment…").
+  Future<PaidCheckout> pay(Map<String, dynamic> request, {VoidCallback? onConfirming}) async {
     final checkout = await _payments.create(request);
-    final Order order;
     try {
       await _gateway.open(checkout);
-      order = await _payments.verify(checkout.orderId);
     } on PaymentException catch (e) {
       throw PaymentException(e.message, orderId: checkout.orderId);
+    }
+    onConfirming?.call();
+    final order = await _confirm(checkout.orderId);
+    if (order == null || order.paymentStatus == 'pending') {
+      // Cashfree hasn't reported either way yet (or we couldn't reach it):
+      // never tell the customer it failed — the webhook settles it.
+      throw PaymentException(
+        'We couldn’t confirm the payment yet. If you completed it, your booking will update in a few minutes — check My Bookings.',
+        orderId: checkout.orderId,
+        pending: true,
+      );
     }
     if (order.paymentStatus != 'paid') {
       throw PaymentException(
@@ -206,6 +234,23 @@ class CheckoutFlow {
       );
     }
     return PaidCheckout(checkout, order);
+  }
+
+  /// Verifies until the order is paid or failed, or [confirmFor] runs out.
+  /// Returns the last order read (null if no verify call ever succeeded).
+  Future<Order?> _confirm(String orderId) async {
+    final deadline = DateTime.now().add(confirmFor);
+    Order? last;
+    while (true) {
+      try {
+        last = await _payments.verify(orderId);
+        if (last.paymentStatus == 'paid' || last.paymentStatus == 'failed') return last;
+      } on PaymentException catch (e) {
+        debugPrint('Payment verify: ${e.message}');
+      }
+      if (!DateTime.now().isBefore(deadline)) return last;
+      await Future<void>.delayed(confirmEvery);
+    }
   }
 }
 

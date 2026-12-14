@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/supabase_config.dart';
+import 'nearby.dart';
 
 /// Approved partners as the customer app may see them: rows of the
 /// `partners_public` view (approved only) plus their admin-priced rates from
@@ -14,7 +15,10 @@ class PartnerRows {
   final List<Map<String, dynamic>> partners;
   final Map<String, List<Map<String, dynamic>>> offeringsByPartner;
 
-  const PartnerRows({this.partners = const [], this.offeringsByPartner = const {}});
+  /// Upcoming availability windows (`partner_availability_public`) per partner.
+  final Map<String, List<AvailabilityWindow>> windowsByPartner;
+
+  const PartnerRows({this.partners = const [], this.offeringsByPartner = const {}, this.windowsByPartner = const {}});
 
   static const empty = PartnerRows();
 }
@@ -34,11 +38,33 @@ class PartnersSource {
       for (final o in results[1]) {
         offers.putIfAbsent(o['partner_id'].toString(), () => []).add(o);
       }
-      return PartnerRows(partners: List<Map<String, dynamic>>.from(results[0]), offeringsByPartner: offers);
+      return PartnerRows(
+        partners: List<Map<String, dynamic>>.from(results[0]),
+        offeringsByPartner: offers,
+        windowsByPartner: await _windows(),
+      );
     } catch (e) {
       debugPrint('Partners: not loaded — $e');
       return PartnerRows.empty;
     }
+  }
+}
+
+/// Freelancers' upcoming windows. Empty on error (freelancers then show as
+/// unavailable — the payments function has the final say anyway).
+Future<Map<String, List<AvailabilityWindow>>> _windows() async {
+  final client = supabaseOrNull;
+  if (client == null) return const {};
+  try {
+    final rows = await client.from('partner_availability_public').select('partner_id, starts_at, ends_at').order('starts_at');
+    final out = <String, List<AvailabilityWindow>>{};
+    for (final r in rows) {
+      out.putIfAbsent(r['partner_id'].toString(), () => []).add(AvailabilityWindow.fromJson(r));
+    }
+    return out;
+  } catch (e) {
+    debugPrint('Availability: not loaded — $e');
+    return const {};
   }
 }
 

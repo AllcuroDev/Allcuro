@@ -11,17 +11,15 @@ import '../../../../core/ui/tappable.dart';
 import '../../../../core/utils/currency.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 import '../../../auth/presentation/quick_login_sheet.dart';
+import '../../../partners/data/nearby.dart';
+import '../../../partners/data/partner_reviews.dart';
 import '../../data/models/nurse.dart';
 import '../quick_booking/nurse_quick_booking_screen.dart' show bookingPath;
 import 'nurse_detail_view_model.dart';
 
-const _checks = [
-  (label: 'Police verified', icon: Icons.verified_user_outlined),
-  (label: 'Medically fit', icon: Icons.monitor_heart_outlined),
-  (label: 'Reference checked', icon: Icons.how_to_reg_outlined),
-];
-
-/// Ports `src/routes/nurses.$nurseId.tsx`.
+/// Ports `src/routes/nurses.$nurseId.tsx`. Families see only the basics:
+/// photo, name, qualification, experience, specialisations, availability and
+/// reviews — never contact details, bio or address.
 class NurseDetailScreen extends ConsumerWidget {
   final String nurseId;
 
@@ -171,8 +169,8 @@ class _NurseDetail extends ConsumerWidget {
                 ),
                 elevation: 0,
               ),
-              child: const Text(
-                'Book this nurse',
+              child: Text(
+                'Book ${nurse.kind == 'doctor' ? 'this doctor' : 'now'}',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
               ),
             ),
@@ -237,23 +235,11 @@ class _NurseDetail extends ConsumerWidget {
                           Text(
                             [
                               if (nurse.level.isNotEmpty) nurse.level,
-                              if (nurse.experience > 0) '${nurse.experience} yrs',
-                              if (nurse.city.isNotEmpty) nurse.city,
+                              if (nurse.experience > 0) '${nurse.experience} yrs experience',
                             ].join(' · '),
                             style: const TextStyle(
                               fontSize: 14,
                               color: AppColors.mutedForeground,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          if (nurse.allcuroId.isNotEmpty)
-                          Text(
-                            'ID ${nurse.allcuroId}',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.6,
-                              color: AppColors.primary,
                             ),
                           ),
                         ],
@@ -302,51 +288,10 @@ class _NurseDetail extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.primarySoft,
-                    borderRadius: BorderRadius.circular(AppRadius.xxxl),
-                  ),
-                  child: Row(
-                    children: _checks
-                        .map(
-                          (c) => Expanded(
-                            child: Column(
-                              children: [
-                                Surface(
-                                  radius: AppRadius.lg,
-                                  padding: const EdgeInsets.all(9),
-                                  child: Icon(
-                                    c.icon,
-                                    size: 16,
-                                    color: AppColors.primary,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  c.label,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.mutedForeground,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ),
-                if (nurse.bio.isNotEmpty)
+                if (nurse.isFreelance)
                   _Section(
-                    title: 'About',
-                    child: Text(
-                      nurse.bio,
-                      style: const TextStyle(fontSize: 13.5, height: 1.45, color: AppColors.ink),
-                    ),
+                    title: 'Availability',
+                    child: _Availability(windows: nurse.windows),
                   ),
                 if (nurse.tags.isNotEmpty)
                 _Section(
@@ -355,15 +300,6 @@ class _NurseDetail extends ConsumerWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: nurse.tags.map(AllcuroChip.new).toList(),
-                  ),
-                ),
-                if (nurse.languages.isNotEmpty)
-                _Section(
-                  title: 'Languages',
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: nurse.languages.map(AllcuroChip.new).toList(),
                   ),
                 ),
                 if (nurse.shifts.isNotEmpty)
@@ -432,37 +368,9 @@ class _NurseDetail extends ConsumerWidget {
                     ),
                   ),
                 ),
-                if (nurse.highlights.isNotEmpty)
                 _Section(
-                  title: 'Highlights',
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: nurse.highlights
-                        .map(
-                          (h) => Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.primarySoft,
-                              borderRadius: BorderRadius.circular(
-                                AppRadius.pill,
-                              ),
-                            ),
-                            child: Text(
-                              h,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.primary,
-                              ),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
+                  title: 'Reviews',
+                  child: _Reviews(partnerId: nurse.partnerId),
                 ),
                 const SizedBox(height: 8),
               ],
@@ -500,6 +408,82 @@ class _Section extends StatelessWidget {
           child,
         ],
       ),
+    );
+  }
+}
+
+class _Availability extends StatelessWidget {
+  final List<AvailabilityWindow> windows;
+
+  const _Availability({required this.windows});
+
+  @override
+  Widget build(BuildContext context) {
+    final upcoming = upcomingWindows(windows);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          availabilityLabel(windows),
+          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.primary),
+        ),
+        for (final w in upcoming) ...[
+          const SizedBox(height: 6),
+          Text(
+            '${formatDay(w.start)} · ${formatClock(w.start)} – ${formatClock(w.end)}',
+            style: const TextStyle(fontSize: 13, color: AppColors.ink),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _Reviews extends ConsumerWidget {
+  final String partnerId;
+
+  const _Reviews({required this.partnerId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final reviews = ref.watch(partnerReviewsProvider(partnerId)).valueOrNull ?? const <PartnerReview>[];
+    if (reviews.isEmpty) {
+      return const Text(
+        'No reviews yet',
+        style: TextStyle(fontSize: 13, color: AppColors.mutedForeground),
+      );
+    }
+    return Column(
+      children: [
+        for (final r in reviews)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Surface(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      for (var i = 1; i <= 5; i++)
+                        Icon(
+                          i <= r.rating ? Icons.star_rounded : Icons.star_border_rounded,
+                          size: 15,
+                          color: AppColors.accent,
+                        ),
+                      const Spacer(),
+                      Text(r.monthLabel, style: const TextStyle(fontSize: 11, color: AppColors.mutedForeground)),
+                    ],
+                  ),
+                  if (r.text.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(r.text, style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.ink)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

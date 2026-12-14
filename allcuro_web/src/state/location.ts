@@ -21,9 +21,27 @@ export interface UserAddress {
   /** Form parts, kept so the address can be edited (houseNo + landmark make addressLine). */
   houseNo?: string
   landmark?: string
+  /** City and PIN code as typed (locality above shows them too). */
+  city?: string
+  pincode?: string
   /** True once the row lives in public.customer_addresses (id is its uuid). */
   remote?: boolean
 }
+
+/** The address's city: its own field, else the last part of the locality text. */
+export function addressCity(a: Pick<UserAddress, 'city' | 'locality'>) {
+  if (a.city?.trim()) return a.city.trim()
+  return (
+    a.locality
+      .split(',')
+      .map((x) => x.replace(/\b\d{6}\b/, '').trim())
+      .filter(Boolean)
+      .pop() ?? ''
+  )
+}
+
+/** A typed, saved address a visit can go to (not the detected GPS position). */
+export const isBookable = (a: UserAddress) => a.id !== 'gps' && a.id !== 'unset' && !!a.addressLine.trim() && !!addressCity(a)
 
 /** One short line for a detected location: street (when known), area, city. */
 export const shortAddress = (a: UserAddress) =>
@@ -71,20 +89,42 @@ const TITLES: Record<AddressTag, string> = { home: 'Home', work: 'Work', parents
 export interface AddressForm {
   houseNo: string
   landmark: string
+  /** Area / neighbourhood. */
   locality: string
+  city: string
+  pincode: string
   tag: AddressTag
+}
+
+const placeText = (locality: string, city: string, pincode: string) => {
+  const area = locality.trim()
+  const c = city.trim()
+  const place = !c || area.toLowerCase().endsWith(c.toLowerCase()) ? area || c : area ? `${area}, ${c}` : c
+  return [place, pincode.trim()].filter(Boolean).join(' ')
 }
 
 const composeLine = (houseNo: string, landmark: string) =>
   landmark.trim() ? `${houseNo.trim()}, ${landmark.trim()}` : houseNo.trim()
 
 /** Form values for editing a saved address. */
-export const addressForm = (a: UserAddress): AddressForm => ({
-  houseNo: a.houseNo ?? a.addressLine,
-  landmark: a.houseNo != null ? (a.landmark ?? '') : '',
-  locality: a.locality,
-  tag: a.tag,
-})
+export const addressForm = (a: UserAddress): AddressForm => {
+  const city = addressCity(a)
+  const pincode = a.pincode ?? a.locality.match(/\b\d{6}\b/)?.[0] ?? ''
+  const area = a.locality
+    .replace(/\b\d{6}\b/, '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter((x) => x && x.toLowerCase() !== city.toLowerCase())
+    .join(', ')
+  return {
+    houseNo: a.houseNo ?? a.addressLine,
+    landmark: a.houseNo != null ? (a.landmark ?? '') : '',
+    locality: area,
+    city,
+    pincode,
+    tag: a.tag,
+  }
+}
 
 // ---- Supabase rows ----
 
@@ -126,12 +166,29 @@ function fromRow(r: AddressRow): UserAddress {
     lng: r.lng ?? undefined,
     houseNo: r.house_no || undefined,
     landmark: r.house_no ? r.landmark : undefined,
+    city: city || undefined,
+    pincode: r.pincode || undefined,
     remote: true,
   }
 }
 
 /** "Indiranagar, Bengaluru 560038" → locality / city / pincode columns. */
 function toRow(a: UserAddress) {
+  if (a.city) {
+    const f = addressForm(a)
+    return {
+      tag: a.tag,
+      title: a.title,
+      house_no: a.houseNo ?? '',
+      address_line: a.addressLine,
+      landmark: a.landmark ?? '',
+      locality: f.locality,
+      city: f.city,
+      pincode: f.pincode,
+      lat: a.lat ?? null,
+      lng: a.lng ?? null,
+    }
+  }
   const pincode = a.locality.match(/\b\d{6}\b/)?.[0] ?? ''
   // The PIN code gets its own column; the area / city text keeps the rest.
   const parts = a.locality
@@ -250,16 +307,18 @@ export function selectAddress(id: string) {
     .then(({ error }) => error && failed('save your default address'))
 }
 
-export function addAddress({ houseNo, landmark, locality, tag }: AddressForm) {
+export function addAddress({ houseNo, landmark, locality, city, pincode, tag }: AddressForm) {
   const address: UserAddress = {
     id: `addr-${Date.now()}`,
     title: TITLES[tag],
     addressLine: composeLine(houseNo, landmark),
-    locality: locality.trim(),
+    locality: placeText(locality, city, pincode),
     arrivalTime: '',
     tag,
     houseNo: houseNo.trim(),
     landmark: landmark.trim(),
+    city: city.trim(),
+    pincode: pincode.trim(),
   }
   gpsPicked = false
   store.set((s) => ({ ...s, currentId: address.id, saved: [address, ...s.saved] }))
@@ -288,7 +347,7 @@ function upload(address: UserAddress) {
     })
 }
 
-export function editAddress(id: string, { houseNo, landmark, locality, tag }: AddressForm) {
+export function editAddress(id: string, { houseNo, landmark, locality, city, pincode, tag }: AddressForm) {
   const prev = store.get().saved.find((a) => a.id === id)
   if (!prev) return
   const next: UserAddress = {
@@ -296,10 +355,12 @@ export function editAddress(id: string, { houseNo, landmark, locality, tag }: Ad
     // A custom title stays; a tag-derived one follows the tag.
     title: prev.title === TITLES[prev.tag] || prev.id === 'gps' ? TITLES[tag] : prev.title,
     addressLine: composeLine(houseNo, landmark),
-    locality: locality.trim(),
+    locality: placeText(locality, city, pincode),
     tag,
     houseNo: houseNo.trim(),
     landmark: landmark.trim(),
+    city: city.trim(),
+    pincode: pincode.trim(),
   }
   // An edited detected location becomes an ordinary saved address.
   if (next.id === 'gps') next.id = `addr-${Date.now()}`
@@ -343,7 +404,7 @@ export function deleteAddress(id: string) {
     })
 }
 
-interface GeoPlace {
+export interface GeoPlace {
   /** House / building + street, e.g. "42, 12th Main Road" ('' when unknown). */
   street: string
   /** Neighbourhood or PIN code, e.g. "Indiranagar". */
@@ -380,7 +441,7 @@ async function bigDataCloud(lat: number, lng: number): Promise<GeoPlace | null> 
   return city || area ? { street: '', area, city } : null
 }
 
-async function reverseGeocode(lat: number, lng: number): Promise<GeoPlace | null> {
+export async function reverseGeocode(lat: number, lng: number): Promise<GeoPlace | null> {
   for (const lookup of [nominatim, bigDataCloud]) {
     try {
       const place = await lookup(lat, lng)
@@ -483,4 +544,50 @@ export const selectCity = (city: string) => {
   cityStore.set(city)
   // A city picked by hand wins over the detected area.
   detectedStore.set('')
+}
+
+/**
+ * Area + city of where the browser is now, for pre-filling a city field. Never
+ * a full address: GPS is often off by a street or more. Throws when location
+ * is unavailable or not allowed.
+ */
+export async function detectCityArea(): Promise<{ area: string; city: string }> {
+  if (!('geolocation' in navigator)) throw new Error('Your browser can’t share its location.')
+  const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
+    navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }),
+  ).catch(() => {
+    throw new Error('Location isn’t allowed. Please choose your city.')
+  })
+  const place = await reverseGeocode(pos.coords.latitude, pos.coords.longitude)
+  if (!place?.city) throw new Error('We couldn’t tell your city from your location. Please choose it.')
+  return { area: place.area.replace(/\b\d{6}\b/, '').trim(), city: place.city }
+}
+
+/** Location permission already granted (so asking won't pop a prompt)? */
+export async function locationAllowed(): Promise<boolean> {
+  try {
+    const p = await navigator.permissions?.query({ name: 'geolocation' as PermissionName })
+    return p?.state === 'granted'
+  } catch {
+    return false
+  }
+}
+
+// ---- Typed addresses (booking forms) ----
+
+export const EMPTY_ADDRESS: AddressForm = { houseNo: '', landmark: '', locality: '', city: '', pincode: '', tag: 'home' }
+
+/** What's missing from an address form, or '' when it's complete. */
+export function addressFormError(f: AddressForm) {
+  if (!f.houseNo.trim()) return 'Please enter the flat / house number and building.'
+  if (!f.landmark.trim()) return 'Please enter the street and a landmark.'
+  if (!f.locality.trim()) return 'Please enter the area / locality.'
+  if (!f.city.trim()) return 'Please enter the city.'
+  if (!/^\d{6}$/.test(f.pincode.trim())) return 'Please enter the 6-digit PIN code.'
+  return ''
+}
+
+/** The address a booking goes to: the selected one if it's a full typed address, else the first such. */
+export function pickBookingAddress(current: UserAddress, saved: UserAddress[]): UserAddress | null {
+  return isBookable(current) ? current : (saved.find(isBookable) ?? null)
 }

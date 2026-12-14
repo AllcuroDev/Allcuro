@@ -14,6 +14,8 @@ import '../../../auth/presentation/quick_login_sheet.dart';
 import '../../data/models/nurse.dart';
 import '../quick_booking/nurse_quick_booking_screen.dart' show bookingPath;
 import '../nurse_slot_sheet.dart';
+import '../../../partners/data/nearby.dart';
+import '../../../partners/data/nearby_partners.dart';
 import 'nurses_list_view_model.dart';
 
 /// Partner-kind filters (partners.kind), as on the website's nurses list
@@ -278,7 +280,7 @@ class _NursesListScreenState extends ConsumerState<NursesListScreen> {
                     if (allNurses.isEmpty)
                       EmptyState(
                         icon: Icons.medical_services_outlined,
-                        title: 'No nurses available yet',
+                        title: noneNearbyTitle(ref.watch(customerCityProvider)),
                         message: 'We are onboarding verified nurses and caregivers in your city. '
                             'Book a visit and our care desk will assign one for you.',
                         action: ElevatedButton(

@@ -1,9 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../centres/data/centres_repository.dart';
 import '../../centres/data/models/centre.dart';
 import '../../nurses/data/models/nurse.dart';
-import '../../nurses/data/nurses_repository.dart';
+import '../../partners/data/nearby_partners.dart';
 
 class HomeData {
   final List<Centre> centres;
@@ -13,13 +12,14 @@ class HomeData {
 }
 
 /// Composes two feature repositories — the home dashboard has no data of
-/// its own, it's a curated view over centres and nurses.
+/// its own, it's a curated view over centres and nurses in the customer's
+/// city (see nearby_partners.dart).
 class HomeViewModel extends AsyncNotifier<HomeData> {
   @override
   Future<HomeData> build() async {
     final results = await Future.wait([
-      ref.watch(centresRepositoryProvider).getAll(),
-      ref.watch(nursesRepositoryProvider).getAll(),
+      ref.watch(nearbyCentresProvider.future),
+      ref.watch(nearbyNursesProvider.future),
     ]);
     return HomeData(centres: results[0] as List<Centre>, nurses: results[1] as List<Nurse>);
   }

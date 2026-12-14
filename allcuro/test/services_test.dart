@@ -56,8 +56,8 @@ void main() {
       expect(n.name, 'Test Nurse');
       expect(n.photo, isEmpty, reason: 'no photo_url → initials avatar, never a stock photo');
       expect(n.level, 'GNM Diploma');
-      expect(n.city, 'Test Locality, Test City');
-      expect(n.tags, ['Wound Dressing', 'Injections & IV', 'Elderly Care']);
+      expect(n.city, 'Test City', reason: 'only the city — no locality on public profiles');
+      expect(n.tags, ['Elderly Care'], reason: 'specialisations only — skills are not on public profiles');
       expect(n.employment, Employment.partTime);
       expect(n.reviews, 0);
       expect(n.shifts.single.price, 630, reason: 'final_price from partner_offerings_public');

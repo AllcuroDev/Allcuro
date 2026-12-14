@@ -131,6 +131,13 @@ export function durationMinutes(...texts: string[]): number {
   return 60;
 }
 
+/** When the visit is for: `slotAt` (ISO time the customer picked), else now for instant bookings. */
+function visitTime(b: Json): Date {
+  const t = typeof b.slotAt === 'string' ? new Date(b.slotAt) : null;
+  if (t && !Number.isNaN(t.getTime()) && t.getTime() > Date.now() - 15 * 60_000) return t;
+  return new Date();
+}
+
 /** Visit kind from a partner's kind or a service's "professional" text. */
 function kindFrom(text: string): 'nurse' | 'doctor' | 'physiotherapist' {
   const s = text.toLowerCase();
@@ -186,8 +193,16 @@ async function priceVisit(b: Json, asUser: SupabaseClient): Promise<Priced> {
     // A specific partner's rate (booked from their profile).
     const { data: o } = await admin.from('partner_offerings_public').select('*').eq('id', offeringId).maybeSingle();
     if (!o) throw new HttpError(400, 'That service isn’t available any more.');
-    const { data: p } = await admin.from('partners_public').select('id, display_name, kind').eq('id', o.partner_id).maybeSingle();
+    const { data: p } = await admin.from('partners_public').select('id, display_name, kind, city_key').eq('id', o.partner_id).maybeSingle();
     if (!p || p.kind === 'centre') throw new HttpError(400, 'That professional isn’t available any more.');
+    // Same city as the visit address (public.city_key), and free at the booked time.
+    const { data: placeKey } = await admin.rpc('city_key', { p_city: str(b.city, 80) });
+    if (!p.city_key || !placeKey || p.city_key !== placeKey) {
+      throw new HttpError(400, `${p.display_name} doesn’t take visits in ${str(b.city, 80) || 'this city'}. Pick a professional near the visit address.`);
+    }
+    const at = visitTime(b);
+    const { data: free } = await admin.rpc('partner_available_at', { p_partner: p.id, p_at: at.toISOString() });
+    if (free !== true) throw new HttpError(400, `${p.display_name} isn’t available at that time. Pick another time or professional.`);
     let serviceDuration = '';
     if (o.service_id) {
       const { data: s } = await admin.from('services').select('duration').eq('id', o.service_id).maybeSingle();
@@ -231,7 +246,8 @@ async function priceVisit(b: Json, asUser: SupabaseClient): Promise<Priced> {
     prefix: kind === 'doctor' ? 'ALC-DOC' : kind === 'physiotherapist' ? 'ALC-PHY' : 'ALC-NUR',
     title: label,
     visitKind: kind,
-    item: { ...item, couponTitle: d?.title ?? null },
+    // slotAt: the visit time as an ISO timestamp (admin's assign picker checks availability at it).
+    item: { ...item, couponTitle: d?.title ?? null, slotAt: visitTime(b).toISOString() },
     slot,
     isInstant: b.instant === true || /instant|immediate|⚡/i.test(slot),
     durationMinutes: duration,
@@ -462,7 +478,8 @@ async function create(req: Request) {
     duration_minutes: priced.durationMinutes,
     patient: priced.patient,
     contact_name: contactName,
-    contact_phone: phone ? `+91${phone}` : '',
+    // Never stored: partners must not see the customer's number (admins read profiles.phone).
+    contact_phone: '',
     ...priced.place,
     lines: priced.lines,
     subtotal: priced.subtotal,

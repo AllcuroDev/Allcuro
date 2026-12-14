@@ -12,7 +12,10 @@ import '../../../../core/utils/currency.dart';
 import '../../../checkout/data/coupons_service.dart';
 import '../../../checkout/presentation/checkout_runner.dart';
 import '../../../checkout/presentation/coupon_box.dart';
+import '../../../location/presentation/location_sheet.dart';
 import '../../../location/presentation/location_view_model.dart';
+import '../../../location/presentation/visit_address_picker.dart';
+import '../../../partners/data/nearby.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 import '../../../auth/presentation/quick_login_sheet.dart';
 import '../../../services/data/master_services_catalog.dart';
@@ -151,7 +154,6 @@ class _NurseQuickBookingScreenState
   AppliedDiscount? _discount;
   final _nameController = TextEditingController();
   final _ageController = TextEditingController();
-  final _addressController = TextEditingController();
   final _notesController = TextEditingController();
   String _gender = 'Male';
   bool _isBooking = false;
@@ -160,7 +162,6 @@ class _NurseQuickBookingScreenState
   void dispose() {
     _nameController.dispose();
     _ageController.dispose();
-    _addressController.dispose();
     _notesController.dispose();
     super.dispose();
   }
@@ -174,11 +175,6 @@ class _NurseQuickBookingScreenState
     final custom = picked.isNotEmpty && !picked.startsWith('⚡');
     _slots = [if (custom && !_timeSlots.contains(picked)) picked, ..._timeSlots];
     _selectedSlotIdx = custom ? _slots.indexOf(picked) : _slots.indexOf(_timeSlots.first);
-    // Start from the address picked in the header (GPS or saved), if any.
-    final current = ref.read(locationViewModelProvider).currentAddress;
-    if (current.id != 'unset' && current.addressLine.trim().isNotEmpty) {
-      _addressController.text = current.fullAddress;
-    }
   }
 
   void _submitBooking() async {
@@ -199,24 +195,34 @@ class _NurseQuickBookingScreenState
     final all = _bookOptions(serviceId: widget.serviceId, nurse: _nurse);
     if (all.isEmpty) return;
     final patientName = _nameController.text.trim();
-    final address = _addressController.text.trim();
     final age = int.tryParse(_ageController.text.trim());
-    if (patientName.length < 2 || address.length < 5 || age == null) {
+    if (patientName.length < 2 || age == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please add the patient\'s name, age and the visit address.')),
+        const SnackBar(content: Text('Please add the patient\'s name and age.')),
       );
       return;
     }
+    // A saved, typed address (never the GPS guess) — the first booking adds one.
+    final visit = bookingAddressOf(ref.read(locationViewModelProvider));
+    if (visit == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please add the full visit address.')),
+      );
+      LocationSheet.show(context, startAdding: true);
+      return;
+    }
     final selectedService = all.firstWhere((s) => s.id == _selectedId, orElse: () => all.first);
-    setState(() => _isBooking = true);
-    final location = ref.read(locationViewModelProvider.notifier);
-    final current = ref.read(locationViewModelProvider).currentAddress;
-    // Coordinates only describe the typed address while it is still the one
-    // picked in the header; otherwise the tracker geocodes the address.
-    final sameAddress = address == current.fullAddress;
-    final coords = sameAddress || current.lat == null ? await location.visitCoordinates() : null;
-    final coupon = _discount?.code;
     final slot = _slots[_selectedSlotIdx];
+    final slotAt = slotTime(slot);
+    final nurse = _nurse;
+    if (selectedService.offeringId != null && nurse != null && !_bookable(nurse, slot)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${nurse.name} isn\'t available at that time. ${availabilityLabel(nurse.windows)}.')),
+      );
+      return;
+    }
+    setState(() => _isBooking = true);
+    final coupon = _discount?.code;
 
     // The payments function prices this itself: a partner's offering when one
     // was chosen on their profile, else the catalog service.
@@ -228,7 +234,8 @@ class _NurseQuickBookingScreenState
             else
               'serviceId': selectedService.id,
             'slot': slot,
-            'instant': slot == _timeSlots.first,
+            'slotAt': slotAt.toUtc().toIso8601String(),
+            'instant': slot == _timeSlots.first || slot.startsWith('⚡'),
             'patient': {
               'name': patientName,
               'age': age,
@@ -236,11 +243,13 @@ class _NurseQuickBookingScreenState
               'notes': _notesController.text.trim(),
             },
             'contactName': ref.read(authViewModelProvider).userProfile['name'] ?? patientName,
-            'address': address,
-            'locality': sameAddress ? current.locality : '',
-            'city': ref.read(authViewModelProvider).userProfile['city'] ?? '',
-            if (coords != null) 'lat': coords.lat,
-            if (coords != null) 'lng': coords.lng,
+            'address': visit.fullAddress,
+            'locality': visit.locality,
+            'city': visit.city,
+            'pincode': visit.pincode,
+            // Only the address's own pin — never the phone's position.
+            if (visit.lat != null && visit.lng != null) 'lat': visit.lat,
+            if (visit.lat != null && visit.lng != null) 'lng': visit.lng,
             if (coupon != null && coupon.isNotEmpty) 'couponCode': coupon,
           })
         : null;
@@ -249,6 +258,10 @@ class _NurseQuickBookingScreenState
     setState(() => _isBooking = false);
     if (paid != null) context.go('/bookings/${paid.order.id}');
   }
+
+  /// Freelancers only inside their availability windows; others when on duty.
+  bool _bookable(Nurse n, String slot) =>
+      availableAt(dutyOn: n.available, isFreelance: n.isFreelance, windows: n.windows, at: slotTime(slot));
 
   Nurse? get _nurse {
     final id = widget.nurseId;
@@ -503,16 +516,24 @@ class _NurseQuickBookingScreenState
                   '2. Timing & Shift Slot',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
                 ),
+                if (nurse != null && nurse.isFreelance && selectedService.offeringId != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '${nurse.name}: ${availabilityLabel(nurse.windows)}',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primary),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 ..._slots.asMap().entries.map((entry) {
                   final idx = entry.key;
                   final slot = entry.value;
                   final isSelected = _selectedSlotIdx == idx;
+                  final closed = nurse != null && selectedService.offeringId != null && !_bookable(nurse, slot);
 
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 6),
                     child: InkWell(
-                      onTap: () => setState(() => _selectedSlotIdx = idx),
+                      onTap: closed ? null : () => setState(() => _selectedSlotIdx = idx),
                       borderRadius: BorderRadius.circular(AppRadius.md),
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -534,7 +555,7 @@ class _NurseQuickBookingScreenState
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                slot,
+                                closed ? '$slot · not available' : slot,
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
@@ -608,16 +629,7 @@ class _NurseQuickBookingScreenState
                         ],
                       ),
                       const SizedBox(height: 12),
-                      TextField(
-                        controller: _addressController,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'Service Address (Home)',
-                          hintText: 'House / flat, street, locality',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
+                      const VisitAddressPicker(),
                       const SizedBox(height: 12),
                       TextField(
                         controller: _notesController,

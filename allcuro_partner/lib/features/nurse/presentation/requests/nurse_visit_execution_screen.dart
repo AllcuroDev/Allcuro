@@ -17,6 +17,7 @@ import '../../data/visits_remote.dart';
 import '../../../sos/presentation/sos_sheet.dart';
 import 'nurse_visit_view_model.dart';
 import 'visit_map_card.dart';
+import 'visit_otp_sheet.dart';
 import 'visit_report_section.dart';
 
 /// One assigned visit, start to finish:
@@ -43,7 +44,8 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
     super.initState();
     // Re-render every second so the countdown ticks.
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && ref.read(nurseVisitViewModelProvider(widget.visitId)).valueOrNull?.status == VisitStatus.inProgress) {
+      if (mounted &&
+          ref.read(nurseVisitViewModelProvider(widget.visitId)).valueOrNull?.status == VisitStatus.inProgress) {
         setState(() {});
       }
     });
@@ -199,9 +201,9 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _OtpSheet(
+      builder: (_) => VisitOtpSheet(
         onSubmit: _vm.startWithOtp,
-        onStarted: () {
+        onDone: () {
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -237,7 +239,8 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
                       child: EmptyState(
                         icon: Icons.medical_services_outlined,
                         title: 'Visit not available',
-                        message: 'This visit is no longer assigned to you. Visits ALLCURO assigns to you appear under Requests.',
+                        message:
+                            'This visit is no longer assigned to you. Visits ALLCURO assigns to you appear under Requests.',
                       ),
                     ),
                   ],
@@ -301,7 +304,10 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
       ),
       child: Row(
         children: [
-          IconButton(icon: const Icon(Icons.arrow_back, color: AppColors.ink), onPressed: widget.onBack),
+          IconButton(
+            icon: const Icon(Icons.arrow_back, color: AppColors.ink),
+            onPressed: widget.onBack,
+          ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -346,7 +352,10 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
                   children: [
                     Icon(Icons.emergency, color: Colors.white, size: 14),
                     SizedBox(width: 4),
-                    Text('SOS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 11)),
+                    Text(
+                      'SOS',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 11),
+                    ),
                   ],
                 ),
               ),
@@ -400,7 +409,10 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.ink)),
+                    Text(
+                      title,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.ink),
+                    ),
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
@@ -454,7 +466,12 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
       children: [
         Icon(Icons.my_location, size: 14, color: color),
         const SizedBox(width: 6),
-        Expanded(child: Text(text, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: color))),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: color),
+          ),
+        ),
         if (fix != null)
           TextButton(
             onPressed: () {
@@ -517,7 +534,13 @@ class _PatientCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = visit.displayPatientName;
-    final initials = name.split(RegExp(r'\s+')).where((e) => e.isNotEmpty).map((e) => e[0]).take(2).join().toUpperCase();
+    final initials = name
+        .split(RegExp(r'\s+'))
+        .where((e) => e.isNotEmpty)
+        .map((e) => e[0])
+        .take(2)
+        .join()
+        .toUpperCase();
     final rows = [
       ('Slot', visit.slot.isEmpty ? (visit.isInstant ? 'Instant' : '—') : visit.slot),
       ('Booked for', visit.durationLabel),
@@ -547,7 +570,10 @@ class _PatientCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.ink)),
+                    Text(
+                      name,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.ink),
+                    ),
                     if (visit.patientSummary.isNotEmpty)
                       Text(
                         visit.patientSummary,
@@ -561,11 +587,12 @@ class _PatientCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (visit.contactPhone.isNotEmpty && !visit.status.isFinished)
+              // Partners never get the family's number: the care desk connects them.
+              if (!visit.status.isFinished)
                 IconButton.filled(
-                  tooltip: 'Call ${visit.contactPhone}',
-                  onPressed: () => callNumber(context, visit.contactPhone),
-                  icon: const Icon(Icons.phone_in_talk, size: 18),
+                  tooltip: 'Call ALLCURO care desk',
+                  onPressed: () => callNumber(context, AppConfig.careDeskPhone),
+                  icon: const Icon(Icons.support_agent, size: 18),
                   style: IconButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
                 ),
             ],
@@ -583,10 +610,16 @@ class _PatientCard extends StatelessWidget {
                     width: 84,
                     child: Text(
                       label,
-                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.mutedForeground),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.mutedForeground,
+                      ),
                     ),
                   ),
-                  Expanded(child: Text(value, style: const TextStyle(fontSize: 12.5, color: AppColors.ink, height: 1.3))),
+                  Expanded(
+                    child: Text(value, style: const TextStyle(fontSize: 12.5, color: AppColors.ink, height: 1.3)),
+                  ),
                 ],
               ),
             ),
@@ -656,7 +689,10 @@ class _TimerCard extends StatelessWidget {
                   style: const TextStyle(fontSize: 11, color: AppColors.mutedForeground, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 2),
-                Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: color)),
+                Text(
+                  value,
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: color),
+                ),
                 Text(detail, style: const TextStyle(fontSize: 11, color: AppColors.mutedForeground)),
               ],
             ),
@@ -687,137 +723,10 @@ class _Notice extends StatelessWidget {
         children: [
           Icon(icon, color: color, size: 20),
           const SizedBox(width: 10),
-          Expanded(child: Text(text, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: color))),
-        ],
-      ),
-    );
-  }
-}
-
-/// Enter the patient's 4-digit OTP. A wrong code comes back as `false`; a
-/// lock / state error as [VisitActionException] — both shown inline.
-class _OtpSheet extends StatefulWidget {
-  final Future<bool> Function(String otp) onSubmit;
-  final VoidCallback onStarted;
-
-  const _OtpSheet({required this.onSubmit, required this.onStarted});
-
-  @override
-  State<_OtpSheet> createState() => _OtpSheetState();
-}
-
-class _OtpSheetState extends State<_OtpSheet> {
-  static const wrongOtp =
-      'Wrong OTP — ask the patient/family for the 4-digit code in their ALLCURO app. After 5 wrong tries the visit locks.';
-
-  final _otp = TextEditingController();
-  String? _error;
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _otp.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final code = _otp.text.trim();
-    if (!RegExp(r'^\d{4}$').hasMatch(code)) {
-      setState(() => _error = 'Enter the 4-digit OTP');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    String? error;
-    try {
-      if (!await widget.onSubmit(code)) error = wrongOtp;
-    } on VisitActionException catch (e) {
-      error = e.message;
-    }
-    if (!mounted) return;
-    if (error == null) {
-      Navigator.pop(context);
-      widget.onStarted();
-      return;
-    }
-    setState(() {
-      _busy = false;
-      _error = error;
-      _otp.clear();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xxl)),
-      ),
-      padding: EdgeInsets.fromLTRB(24, 20, 24, MediaQuery.of(context).viewInsets.bottom + 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(2)),
-            ),
-          ),
-          const SizedBox(height: 18),
-          const Text(
-            'Start visit',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.ink),
-          ),
-          const Text(
-            'Ask the patient / family for the 4-digit visit OTP in their ALLCURO app.',
-            style: TextStyle(fontSize: 12, color: AppColors.mutedForeground),
-          ),
-          const SizedBox(height: 20),
-          TextField(
-            key: const ValueKey('visit-otp'),
-            controller: _otp,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            maxLength: 4,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: 8),
-            onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              hintText: '• • • •',
-              counterText: '',
-              filled: true,
-              fillColor: AppColors.background,
-              errorText: _error,
-              errorMaxLines: 3,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                borderSide: const BorderSide(color: AppColors.border),
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _busy ? null : _submit,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: AppColors.primaryForeground,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
-              ),
-              child: _busy
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                    )
-                  : const Text('Verify OTP & start visit', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: color),
             ),
           ),
         ],

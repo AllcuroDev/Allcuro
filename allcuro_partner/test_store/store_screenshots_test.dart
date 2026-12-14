@@ -330,8 +330,6 @@ NurseVisit _visit(
   patientAge: age,
   patientGender: gender,
   contactName: 'Family',
-  // Never shown; only enables the Call button. Not a real number.
-  contactPhone: '+910000000000',
   address: address,
   locality: locality,
   city: 'Bengaluru',

@@ -35,12 +35,13 @@ class PlacementRequestSummary {
       text(patient['gender']),
     ].where((s) => s.isNotEmpty).join(' · ');
     final notes = text(patient['notes']);
-    final contact = [text(o['contact_name']), text(o['contact_phone'])].where((s) => s.isNotEmpty).join(' · ');
+    // Only the family's name: phone numbers aren't shared — the care desk connects you.
+    final contact = text(o['contact_name']);
 
     return PlacementRequestSummary(
       id: text(o['id']),
       careType: [text(o['code']), room.isEmpty ? text(o['title']) : room].where((s) => s.isNotEmpty).join(' · '),
-      familyContact: contact.isEmpty ? 'Family contact shared after you accept' : contact,
+      familyContact: contact.isEmpty ? 'Family — via the ALLCURO care desk' : '$contact · via the ALLCURO care desk',
       preference: [patientBits, notes].where((s) => s.isNotEmpty).join(' — ').ifEmpty('No patient notes'),
       duration: [if (days != null) '$days days', text(o['slot'])].where((s) => s.isNotEmpty).join(' · '),
       response: o['centre_response'] as String?,

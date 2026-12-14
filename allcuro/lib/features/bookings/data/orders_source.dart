@@ -81,7 +81,8 @@ class OrdersSource {
     }
   }
 
-  /// The 4-digit start OTP while the visit is paid…arrived; null otherwise.
+  /// The 4-digit start OTP while the visit is paid…arrived, the end OTP while
+  /// it is in progress; null otherwise.
   Future<String?> fetchOtp(String orderId) async {
     final client = supabaseOrNull;
     if (client == null) return null;

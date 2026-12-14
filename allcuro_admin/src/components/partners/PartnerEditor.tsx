@@ -385,6 +385,7 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
                   )}
                 </dl>
               </section>
+              {!isCentre && <AvailabilityWindows partnerId={p.id} details={p.details} city={p.city} />}
               {!isCentre && <RegistryCheck identity={identity} details={p.details} />}
               {!isCentre && <AadhaarKyc identity={identity} details={p.details} />}
               <section>
@@ -754,6 +755,62 @@ interface UploadedDoc {
   path?: string | null;
   uploadedAt?: string;
 }
+
+/**
+ * Where and when customers can see this partner: customers only see partners
+ * in their own city, and freelancers only during the times they added
+ * (public.partner_availability, set in the partner app / portal).
+ */
+const AvailabilityWindows: React.FC<{ partnerId: string; details: Record<string, unknown> | null; city: string }> = ({
+  partnerId,
+  details,
+  city,
+}) => {
+  const [rows, setRows] = useState<{ starts_at: string; ends_at: string }[] | null>(null);
+  const freelance = details?.engagement === 'freelance';
+  useEffect(() => {
+    if (!freelance) return;
+    let live = true;
+    void supabase
+      .from('partner_availability')
+      .select('starts_at, ends_at')
+      .eq('partner_id', partnerId)
+      .gt('ends_at', new Date().toISOString())
+      .order('starts_at')
+      .then(({ data }) => {
+        if (live) setRows((data as { starts_at: string; ends_at: string }[]) ?? []);
+      });
+    return () => {
+      live = false;
+    };
+  }, [partnerId, freelance]);
+  const tz = 'Asia/Kolkata';
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleString('en-IN', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const time = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
+  return (
+    <section>
+      <h3>Visibility &amp; availability</h3>
+      {!city.trim() && <div className="catalog-notice is-error">No city set — not visible to any customer until a city is set.</div>}
+      {!freelance ? (
+        <p className="date-sub">Full-time: rostered by ALLCURO, shown to customers in {city.trim() || 'their city'} whenever taking bookings.</p>
+      ) : rows === null ? (
+        <p className="date-sub">Loading…</p>
+      ) : rows.length === 0 ? (
+        <p className="date-sub">Freelancer with no upcoming available times — customers can’t book them.</p>
+      ) : (
+        <ul className="partner-dl" style={{ margin: 0, paddingLeft: 18 }}>
+          {rows.slice(0, 14).map((w) => (
+            <li key={w.starts_at}>
+              {fmt(w.starts_at)} – {time(w.ends_at)}
+            </li>
+          ))}
+          {rows.length > 14 && <li className="date-sub">+{rows.length - 14} more</li>}
+        </ul>
+      )}
+    </section>
+  );
+};
 
 const DOC_LABELS: Record<string, string> = {
   aadhaar_front: 'Aadhaar (front)',

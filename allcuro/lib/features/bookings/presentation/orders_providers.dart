@@ -34,9 +34,9 @@ final partnerLocationProvider = StreamProvider.autoDispose.family<PartnerLocatio
   return ref.watch(ordersSourceProvider).watchPartnerLocation(orderId);
 });
 
-/// The visit's start OTP. Re-read whenever the booking's status changes (it
-/// is only returned while paid / assigned / en route / arrived, and an admin
-/// reassignment issues a new one).
+/// The visit's OTP: the start code while paid / assigned / en route /
+/// arrived, then the end code while in progress. Re-read whenever the
+/// booking's status changes (and on reassignment, which issues a new one).
 final orderOtpProvider = FutureProvider.autoDispose.family<String?, String>((ref, orderId) async {
   // Keyed on the partner too, so a reassignment refetches the code.
   final (status, _) = ref.watch(orderProvider(orderId).select((o) => (o.valueOrNull?.status, o.valueOrNull?.partnerId)));

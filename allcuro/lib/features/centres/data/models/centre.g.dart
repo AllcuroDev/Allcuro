@@ -29,6 +29,7 @@ _Centre _$CentreFromJson(Map<String, dynamic> json) => _Centre(
       .map((e) => ScoreItem.fromJson(e as Map<String, dynamic>))
       .toList(),
   partnerId: json['partnerId'] as String? ?? '',
+  cityKey: json['cityKey'] as String? ?? '',
   phone: json['phone'] as String? ?? '',
   about: json['about'] as String? ?? '',
   roomTypes:
@@ -59,6 +60,7 @@ Map<String, dynamic> _$CentreToJson(_Centre instance) => <String, dynamic>{
   'services': instance.services,
   'scores': instance.scores,
   'partnerId': instance.partnerId,
+  'cityKey': instance.cityKey,
   'phone': instance.phone,
   'about': instance.about,
   'roomTypes': instance.roomTypes,

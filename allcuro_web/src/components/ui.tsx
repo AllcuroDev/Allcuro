@@ -89,6 +89,102 @@ export function Modal({
   )
 }
 
+let screenSeq = Date.now() // unique across reloads (history.state survives them)
+
+/**
+ * A full page shown over the current one (instead of a pop-up): back arrow +
+ * title, the browser's Back button and Escape close it. Customer site only.
+ */
+export function Screen({
+  title,
+  subtitle,
+  onClose,
+  closable = true,
+  hidden = false,
+  children,
+}: {
+  title: ReactNode
+  subtitle?: ReactNode
+  onClose: () => void
+  /** False while something is in flight (e.g. a payment). */
+  closable?: boolean
+  /** Kept mounted but out of sight (e.g. while Cashfree's own popup is open). */
+  hidden?: boolean
+  children: ReactNode
+}) {
+  const close = useRef(onClose)
+  const canClose = useRef(closable)
+  useEffect(() => {
+    close.current = onClose
+    canClose.current = closable
+  })
+
+  useEffect(() => {
+    const token = ++screenSeq
+    // Replacing another screen that just closed (its entry is still current): reuse its entry.
+    const prev = window.history.state?.screen
+    if (prev && !screenBack.has(prev)) window.history.replaceState({ inApp: true, screen: token }, '', window.location.href)
+    else window.history.pushState({ inApp: true, screen: token }, '', window.location.href)
+    const onPop = () => {
+      if (window.history.state?.screen === token) return
+      if (canClose.current) close.current()
+      // Can't leave right now (payment in flight): stay on this screen.
+      else window.history.pushState({ inApp: true, screen: token }, '', window.location.href)
+    }
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && canClose.current && back()
+    const back = () => {
+      if (window.history.state?.screen === token) window.history.back()
+      else close.current()
+    }
+    window.addEventListener('popstate', onPop)
+    window.addEventListener('keydown', onKey)
+    document.body.classList.add('no-scroll')
+    window.scrollTo({ top: 0 })
+    screenBack.set(token, back)
+    return () => {
+      window.removeEventListener('popstate', onPop)
+      window.removeEventListener('keydown', onKey)
+      document.body.classList.remove('no-scroll')
+      screenBack.delete(token)
+      // Closed by the page itself: pop our entry so the next Back isn't swallowed.
+      // Deferred, so a remount (StrictMode) or a navigation in the same tick wins.
+      setTimeout(() => {
+        if (window.history.state?.screen === token) window.history.back()
+      }, 0)
+    }
+  }, [])
+
+  return (
+    <div className="screen" role="dialog" aria-modal="true" hidden={hidden}>
+      <div className="container page page-narrow">
+        <div className="page-head">
+          {closable && (
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Go back"
+              onClick={() => {
+                const fn = [...screenBack.values()].pop()
+                if (fn) fn()
+                else onClose()
+              }}
+            >
+              <BackIcon />
+            </button>
+          )}
+          <div className="page-head-text">
+            <h1>{title}</h1>
+            {subtitle && <p>{subtitle}</p>}
+          </div>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+const screenBack = new Map<number, () => void>()
+
 export function StepTitle({ n, children }: { n?: number; children: ReactNode }) {
   return (
     <h2 className="step-title">

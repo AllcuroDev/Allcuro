@@ -6,20 +6,52 @@ import '../data/models/user_address.dart';
 import 'location_view_model.dart';
 
 class LocationSheet extends ConsumerStatefulWidget {
-  const LocationSheet({super.key});
+  /// Open with the "add address" form already showing (booking flow).
+  final bool startAdding;
 
-  static Future<void> show(BuildContext context) {
+  const LocationSheet({super.key, this.startAdding = false});
+
+  static Future<void> show(BuildContext context, {bool startAdding = false}) {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => const LocationSheet(),
+      builder: (ctx) => LocationSheet(startAdding: startAdding),
     );
   }
 
   @override
   ConsumerState<LocationSheet> createState() => _LocationSheetState();
 }
+
+/// Why a typed visit address can't be saved yet (null = complete). Every
+/// part is required: partners find the home from this text alone.
+String? addressFormProblem({
+  required String houseNo,
+  required String street,
+  required String locality,
+  required String city,
+  required String pincode,
+}) {
+  if (houseNo.trim().isEmpty) return 'Please enter the flat / house number and building';
+  if (street.trim().isEmpty) return 'Please enter the street or a landmark';
+  if (locality.trim().isEmpty) return 'Please enter the area / locality';
+  if (city.trim().isEmpty) return 'Please enter the city';
+  if (!RegExp(r'^[1-9]\d{5}$').hasMatch(pincode.trim())) return 'Please enter a valid 6-digit pincode';
+  return null;
+}
+
+InputDecoration _fieldDecoration(String label, String hint) => InputDecoration(
+      labelText: label,
+      hintText: hint,
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+      ),
+    );
 
 class _LocationSheetState extends ConsumerState<LocationSheet> {
   final TextEditingController _searchController = TextEditingController();
@@ -29,9 +61,27 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
   // Add new address form controllers
   final _houseNoController = TextEditingController();
   final _landmarkController = TextEditingController();
-  final _localityController = TextEditingController(
-    text: 'Indiranagar, Bengaluru',
-  );
+  final _localityController = TextEditingController();
+  final _cityController = TextEditingController();
+  final _pincodeController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _isAddingNew = widget.startAdding;
+    _suggestArea();
+  }
+
+  /// GPS may only suggest the locality and city (both editable) — the house,
+  /// street and pincode are always typed: reverse geocoding is often wrong.
+  void _suggestArea() {
+    final gps = ref.read(locationViewModelProvider).savedAddresses.where((a) => a.id == 'gps').firstOrNull;
+    if (gps == null) return;
+    if (_localityController.text.trim().isEmpty && !RegExp(r'^-?\d').hasMatch(gps.locality)) {
+      _localityController.text = gps.locality.split(',').first.trim();
+    }
+    if (_cityController.text.trim().isEmpty) _cityController.text = gps.city;
+  }
   AddressTag _selectedTag = AddressTag.home;
 
   /// The saved address being edited in the inline form (null = adding).
@@ -44,6 +94,8 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
       _houseNoController.text = addr.houseNo.isNotEmpty ? addr.houseNo : addr.addressLine;
       _landmarkController.text = addr.houseNo.isNotEmpty ? addr.landmark : '';
       _localityController.text = addr.locality;
+      _cityController.text = addr.city;
+      _pincodeController.text = addr.pincode;
       _selectedTag = addr.tag;
     });
   }
@@ -80,6 +132,8 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
     _houseNoController.dispose();
     _landmarkController.dispose();
     _localityController.dispose();
+    _cityController.dispose();
+    _pincodeController.dispose();
     super.dispose();
   }
 
@@ -358,7 +412,11 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                         _editing = null;
                         _houseNoController.clear();
                         _landmarkController.clear();
+                        _localityController.clear();
+                        _cityController.clear();
+                        _pincodeController.clear();
                         _selectedTag = AddressTag.home;
+                        _suggestArea();
                       }
                     });
                   },
@@ -475,7 +533,7 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                         TextField(
                           controller: _landmarkController,
                           decoration: InputDecoration(
-                            labelText: 'Street / Landmark',
+                            labelText: 'Street / Road / Landmark',
                             hintText: 'e.g. Near Indiranagar Metro Station',
                             filled: true,
                             fillColor: Colors.white,
@@ -495,8 +553,8 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                         TextField(
                           controller: _localityController,
                           decoration: InputDecoration(
-                            labelText: 'Area & City',
-                            hintText: 'Indiranagar, Bengaluru',
+                            labelText: 'Area / Locality',
+                            hintText: 'e.g. Indiranagar',
                             filled: true,
                             fillColor: Colors.white,
                             contentPadding: const EdgeInsets.symmetric(
@@ -510,6 +568,29 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                               ),
                             ),
                           ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: TextField(
+                                controller: _cityController,
+                                textCapitalization: TextCapitalization.words,
+                                decoration: _fieldDecoration('City', 'e.g. Bengaluru'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: TextField(
+                                controller: _pincodeController,
+                                keyboardType: TextInputType.number,
+                                maxLength: 6,
+                                decoration: _fieldDecoration('Pincode', '560038').copyWith(counterText: ''),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 12),
                         const Text(
@@ -553,13 +634,16 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                           width: double.infinity,
                           child: ElevatedButton(
                             onPressed: () {
-                              if (_houseNoController.text.trim().isEmpty) {
+                              final problem = addressFormProblem(
+                                houseNo: _houseNoController.text,
+                                street: _landmarkController.text,
+                                locality: _localityController.text,
+                                city: _cityController.text,
+                                pincode: _pincodeController.text,
+                              );
+                              if (problem != null) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Please enter flat/house number',
-                                    ),
-                                  ),
+                                  SnackBar(content: Text(problem)),
                                 );
                                 return;
                               }
@@ -570,6 +654,8 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                                       houseNo: _houseNoController.text.trim(),
                                       landmark: _landmarkController.text.trim(),
                                       locality: _localityController.text.trim(),
+                                      city: _cityController.text.trim(),
+                                      pincode: _pincodeController.text.trim(),
                                       tag: _selectedTag,
                                     )
                                   : locationNotifier.updateAddress(
@@ -577,6 +663,8 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                                       houseNo: _houseNoController.text.trim(),
                                       landmark: _landmarkController.text.trim(),
                                       locality: _localityController.text.trim(),
+                                      city: _cityController.text.trim(),
+                                      pincode: _pincodeController.text.trim(),
                                       tag: _selectedTag,
                                     );
                               Navigator.of(context).pop();

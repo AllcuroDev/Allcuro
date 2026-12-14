@@ -10,7 +10,8 @@ import '../../../core/ui/surface.dart';
 import '../../auth/presentation/auth_view_model.dart';
 import '../../auth/presentation/quick_login_sheet.dart';
 import '../../nurses/data/models/nurse.dart';
-import '../../nurses/data/nurses_repository.dart';
+import '../../partners/data/nearby.dart';
+import '../../partners/data/nearby_partners.dart';
 import '../../nurses/presentation/nurse_slot_sheet.dart';
 import '../../nurses/presentation/quick_booking/nurse_quick_booking_screen.dart' show bookingPath;
 import '../data/master_services_catalog.dart';
@@ -27,15 +28,6 @@ class ServiceDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
-  // Cached nurses future so it doesn't re-trigger on every rebuild
-  Future<List<Nurse>>? _nursesFuture;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _nursesFuture ??= ref.read(nursesRepositoryProvider).getAll();
-  }
-
   void _handleBookingGuard(VoidCallback onAuthenticated) {
     final authState = ref.read(authViewModelProvider);
     final isAuthenticated =
@@ -167,10 +159,12 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
           ),
         ),
       ),
-      child: FutureBuilder<List<Nurse>>(
-        future: _nursesFuture,
-        builder: (context, snapshot) {
-          final all = snapshot.data ?? const <Nurse>[];
+      child: Builder(
+        builder: (context) {
+          // Only professionals in the customer's city who can take visits.
+          final nearby = ref.watch(nearbyNursesProvider);
+          final city = ref.watch(customerCityProvider);
+          final all = nearby.valueOrNull ?? const <Nurse>[];
           final filtered = all.where((n) {
             if (degreeFilters.isEmpty) return true;
             return degreeFilters.any((f) =>
@@ -307,15 +301,15 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
                     ),
                   ),
                 )
-              else if (!snapshot.hasData)
+              else if (!nearby.hasValue)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 40),
                   child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
                 )
               else if (nurses.isEmpty)
-                const EmptyState(
+                EmptyState(
                   icon: Icons.medical_services_outlined,
-                  title: 'No nurses available yet',
+                  title: noneNearbyTitle(city),
                   message: 'You can still book this service — our care desk will assign '
                       'a verified ALLCURO nurse and call you to confirm.',
                 )

@@ -209,6 +209,7 @@ class LocationViewModel extends StateNotifier<LocationState> {
       );
 
       var addressLine = 'Current location';
+      var city = '';
       var locality =
           '${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)}';
       // Reverse geocoding is not available on Flutter web; keep coordinates there.
@@ -231,6 +232,9 @@ class LocationViewModel extends StateNotifier<LocationState> {
               p.name,
             ].firstWhere(filled, orElse: () => null);
             if (area.isNotEmpty) locality = area;
+            // Only a suggestion for the city / locality: the visit address
+            // itself is always typed by the customer.
+            city = <String?>[p.locality, p.subAdministrativeArea].firstWhere(filled, orElse: () => null)?.trim() ?? '';
             if (street != null) addressLine = street;
           }
         } catch (_) {}
@@ -243,6 +247,7 @@ class LocationViewModel extends StateNotifier<LocationState> {
         locality: locality,
         arrivalTime: '',
         tag: AddressTag.other,
+        city: city,
         lat: pos.latitude,
         lng: pos.longitude,
       );
@@ -289,6 +294,8 @@ class LocationViewModel extends StateNotifier<LocationState> {
     required String landmark,
     required String locality,
     required AddressTag tag,
+    String city = '',
+    String pincode = '',
     bool isDefault = false,
     DateTime? createdAt,
   }) {
@@ -303,6 +310,8 @@ class LocationViewModel extends StateNotifier<LocationState> {
       isDefault: isDefault,
       houseNo: houseNo.trim(),
       landmark: landmark.trim(),
+      city: city.trim(),
+      pincode: pincode.trim(),
       createdAt: createdAt,
     );
   }
@@ -315,6 +324,8 @@ class LocationViewModel extends StateNotifier<LocationState> {
     required String landmark,
     required String locality,
     required AddressTag tag,
+    String city = '',
+    String pincode = '',
   }) async {
     final newAddr = _compose(
       id: 'addr-${DateTime.now().millisecondsSinceEpoch}',
@@ -322,6 +333,8 @@ class LocationViewModel extends StateNotifier<LocationState> {
       landmark: landmark,
       locality: locality,
       tag: tag,
+      city: city,
+      pincode: pincode,
     );
 
     state = state.copyWith(
@@ -348,6 +361,8 @@ class LocationViewModel extends StateNotifier<LocationState> {
     required String landmark,
     required String locality,
     required AddressTag tag,
+    String city = '',
+    String pincode = '',
   }) async {
     // A new address text drops the old coordinates: they'd point elsewhere.
     final edited = _compose(
@@ -356,6 +371,8 @@ class LocationViewModel extends StateNotifier<LocationState> {
       landmark: landmark,
       locality: locality,
       tag: tag,
+      city: city,
+      pincode: pincode,
       isDefault: original.isDefault,
       createdAt: original.createdAt,
     );

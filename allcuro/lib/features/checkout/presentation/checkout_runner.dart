@@ -10,18 +10,40 @@ import '../data/payments_service.dart';
 /// (coupon invalid, payments not set up, payment cancelled…).
 Future<PaidCheckout?> runCheckout(BuildContext context, WidgetRef ref, Map<String, dynamic> request) async {
   String message;
+  var confirming = false;
+  void closeConfirming() {
+    if (confirming && context.mounted) Navigator.of(context, rootNavigator: true).pop();
+    confirming = false;
+  }
+
   try {
-    return await ref.read(checkoutFlowProvider).pay(request);
+    final paid = await ref.read(checkoutFlowProvider).pay(
+      request,
+      onConfirming: () {
+        if (!context.mounted) return;
+        confirming = true;
+        showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          useRootNavigator: true,
+          builder: (_) => const PopScope(canPop: false, child: _ConfirmingDialog()),
+        );
+      },
+    );
+    closeConfirming();
+    return paid;
   } on PaymentException catch (e) {
+    closeConfirming();
     message = e.message;
     // A booking was created but not paid: offer "View booking" / "Try again"
     // like the website's PaymentDialog. Medicine checkout keeps its snackbar.
-    if (e.orderId != null && request['type'] != 'medicine' && context.mounted) {
-      final choice = await PaymentFailedSheet.show(context, message: message, orderId: e.orderId);
+    if (e.orderId != null && (request['type'] != 'medicine' || e.pending) && context.mounted) {
+      final choice = await PaymentFailedSheet.show(context, message: message, orderId: e.orderId, pending: e.pending);
       if (choice == PaymentFailedChoice.retry && context.mounted) return runCheckout(context, ref, request);
       return null;
     }
   } catch (e) {
+    closeConfirming();
     debugPrint('Checkout failed: $e');
     message = 'Something went wrong with the payment. No money was taken — please try again.';
   }
@@ -34,6 +56,34 @@ Future<PaidCheckout?> runCheckout(BuildContext context, WidgetRef ref, Map<Strin
     ));
   }
   return null;
+}
+
+/// Shown between the Cashfree checkout closing and the result being known.
+class _ConfirmingDialog extends StatelessWidget {
+  const _ConfirmingDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Dialog(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(24, 28, 24, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(width: 34, height: 34, child: CircularProgressIndicator(strokeWidth: 3)),
+            SizedBox(height: 16),
+            Text('Confirming your payment…', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: AppColors.ink)),
+            SizedBox(height: 6),
+            Text(
+              'This takes a few seconds. Please don’t close the app.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.5, color: AppColors.mutedForeground),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// "Paid online via Cashfree" reassurance shown under every pay button's bill.

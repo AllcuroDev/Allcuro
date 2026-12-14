@@ -15,7 +15,7 @@ import {
 } from '../components/Icons'
 import { Link } from '../components/Link'
 import { TrackingMap } from '../components/TrackingMap'
-import { Bill, Modal, PageHead, PageLoading, PartnerPhoto, Rating, Spinner, StepList, TextArea, type Step } from '../components/ui'
+import { Bill, PageHead, PageLoading, PartnerPhoto, Rating, Screen, Spinner, StepList, TextArea, type Step } from '../components/ui'
 import { centreFormalities } from '../data/booking'
 import { site } from '../data/site'
 import { verifyCheckout } from '../lib/cashfree'
@@ -376,18 +376,22 @@ function VisitTracker({ order: o }: { order: Order }) {
           </p>
         )}
 
-        {OTP_STATUSES.includes(o.status) && (
-          <section className="otp-card">
+        {(OTP_STATUSES.includes(o.status) || o.status === 'in_progress') && (
+          <section className={`otp-card${o.status === 'in_progress' ? ' is-end' : ''}`}>
             <div className="otp-card-head">
               <span>
-                <ShieldIcon size={16} /> VISIT START OTP
+                <ShieldIcon size={16} /> {o.status === 'in_progress' ? 'VISIT END OTP' : 'VISIT START OTP'}
               </span>
               <span className="otp-badge">CONFIDENTIAL</span>
             </div>
             <strong className="otp-code" aria-label={otp ? `OTP ${otp.split('').join(' ')}` : 'Loading OTP'}>
               {otp ?? '····'}
             </strong>
-            <p>Share this with your {pro} when they arrive. Don’t share it on the phone — it starts the visit and its timer.</p>
+            <p>
+              {o.status === 'in_progress'
+                ? `Share this code when the visit ends — your ${pro} needs it to close the visit.`
+                : `Share to start: give this to your ${pro} when they arrive. Don’t share it on the phone — it starts the visit and its timer.`}
+            </p>
           </section>
         )}
 
@@ -703,7 +707,6 @@ function OrderTracker({ order: o }: { order: Order }) {
   })
   const idx = stages.findIndex((s) => s.status === o.status)
   const current = o.status === 'completed' ? steps.length : idx >= 0 ? idx : stages.filter((s) => at(s.status)).length
-  const centre = usePartner(type === 'centre' ? (o.item.partnerId as string | undefined) : null)
 
   return (
     <div className="container page page-narrow">
@@ -728,7 +731,7 @@ function OrderTracker({ order: o }: { order: Order }) {
           <StepList steps={steps} current={current} />
         </section>
 
-        {type === 'centre' && <CentreDetails order={o} phone={centre?.public_phone || ''} />}
+        {type === 'centre' && <CentreDetails order={o} />}
         {type === 'equipment' && <EquipmentDetails order={o} />}
         {type === 'medicine' && <MedicineDetails order={o} />}
 
@@ -764,7 +767,7 @@ function CentreResponseNote({ order: o }: { order: Order }) {
   return null
 }
 
-function CentreDetails({ order: o, phone }: { order: Order; phone: string }) {
+function CentreDetails({ order: o }: { order: Order }) {
   const name = (o.item.centreName as string) || o.title
   const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.address)}`
   return (
@@ -790,8 +793,8 @@ function CentreDetails({ order: o, phone }: { order: Order; phone: string }) {
           <a className="btn btn-outline" href={maps} target="_blank" rel="noreferrer">
             <NavigateIcon /> Google Maps
           </a>
-          <a className="btn btn-primary" href={phone ? `tel:${phone.replace(/[^\d+]/g, '')}` : site.phoneHref}>
-            <PhoneIcon size={18} /> {phone ? 'Call centre' : 'Call ALLCURO'}
+          <a className="btn btn-primary" href={site.phoneHref}>
+            <PhoneIcon size={18} /> Call ALLCURO
           </a>
         </div>
       </section>
@@ -1013,10 +1016,7 @@ function SosDialog({ order, alert: existing, onClose }: { order: Order; alert: S
   }
 
   return (
-    <Modal onClose={onClose} labelledBy="sos-title" dismissable={!busy}>
-      <h2 id="sos-title" className="login-title sos-title">
-        <AlertIcon size={22} /> {sent || active ? 'SOS alert sent' : 'Emergency help'}
-      </h2>
+    <Screen title={sent || active ? 'SOS alert sent' : 'Emergency help'} subtitle={order.code} onClose={onClose} closable={!busy}>
 
       {sent || active ? (
         <>
@@ -1067,7 +1067,7 @@ function SosDialog({ order, alert: existing, onClose }: { order: Order; alert: S
           </button>
         )}
       </div>
-    </Modal>
+    </Screen>
   )
 }
 
@@ -1089,10 +1089,7 @@ function RatingDialog({ order, partnerName, onClose }: { order: Order; partnerNa
     }
   }
   return (
-    <Modal onClose={onClose} labelledBy="rate-title" dismissable={!busy}>
-      <h2 id="rate-title" className="login-title">
-        Rate your visit
-      </h2>
+    <Screen title="Rate your visit" onClose={onClose} closable={!busy}>
       <p className="login-sub">How was your visit{partnerName ? ` with ${partnerName}` : ''}?</p>
       <div className="star-picker" role="radiogroup" aria-label="Rating">
         {[1, 2, 3, 4, 5].map((n) => (
@@ -1124,6 +1121,6 @@ function RatingDialog({ order, partnerName, onClose }: { order: Order; partnerNa
       <button type="button" className="btn btn-primary btn-lg btn-block" onClick={() => void submit()} disabled={busy}>
         {busy ? 'Submitting…' : 'Submit rating'}
       </button>
-    </Modal>
+    </Screen>
   )
 }

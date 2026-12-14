@@ -1,7 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { ArtTile, IconTile } from './CareIcon'
 import { ArrowIcon, ClockIcon, SearchIcon } from './Icons'
-import { ServiceDialog } from './ServiceDialog'
 import { ALL_SLUG, categories, categoryById, inCategory } from '../data/categories'
 import { navigate } from '../router'
 import { useCategoryImages, useServices } from '../state/catalog'
@@ -27,7 +26,6 @@ export function ServiceGridExplorer({
   const [activeSlug, setActiveSlug] = useState<string>(initialSlug)
   const [searchQuery, setSearchQuery] = useState('')
   const [activeSubcat, setActiveSubcat] = useState<string>('all')
-  const [selectedService, setSelectedService] = useState<Service | null>(null)
   const dockRef = useRef<HTMLDivElement>(null)
   const services = useServices()
   const categoryImages = useCategoryImages()
@@ -168,7 +166,7 @@ export function ServiceGridExplorer({
                 key={service.id}
                 service={service}
                 index={index}
-                onSelect={() => setSelectedService(service)}
+                onSelect={() => navigate(`/service/${service.id}`)}
               />
             ))}
           </div>
@@ -189,7 +187,6 @@ export function ServiceGridExplorer({
         )}
       </div>
 
-      {selectedService && <ServiceDialog service={selectedService} onClose={() => setSelectedService(null)} />}
     </section>
   )
 }

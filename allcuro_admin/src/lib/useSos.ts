@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from './supabase';
-import { channelName } from './orders';
+import { channelName, withCustomerPhones } from './orders';
 import type { SosAlert, SosStatus } from './features';
 
 /** Booking + partner context shown next to an alert. */
 export interface SosOrder {
   id: string;
   code: string;
+  customer_id: string | null;
   contact_name: string;
   contact_phone: string;
   address: string;
@@ -39,11 +40,12 @@ export function useSosAlerts(limit = 200) {
     const partnerIds = [...new Set(xs.map((a) => a.partner_id).filter((x): x is string => !!x))];
     const [o, p] = await Promise.all([
       orderIds.length
-        ? supabase.from('orders').select('id, code, contact_name, contact_phone, address, locality, city').in('id', orderIds)
+        ? supabase.from('orders').select('id, code, customer_id, contact_name, contact_phone, address, locality, city').in('id', orderIds)
         : null,
       partnerIds.length ? supabase.from('partners').select('id, display_name, phone, kind').in('id', partnerIds) : null,
     ]);
-    if (o?.data) setOrders((prev) => ({ ...prev, ...Object.fromEntries((o.data as SosOrder[]).map((x) => [x.id, x])) }));
+    const withPhones = o?.data ? await withCustomerPhones(o.data as SosOrder[]) : null;
+    if (withPhones) setOrders((prev) => ({ ...prev, ...Object.fromEntries(withPhones.map((x) => [x.id, x])) }));
     if (p?.data) setPartners((prev) => ({ ...prev, ...Object.fromEntries((p.data as SosPartner[]).map((x) => [x.id, x])) }));
   }, []);
 

@@ -19,6 +19,12 @@ export interface ShiftOption {
 
 export type PartnerKind = 'nurse' | 'doctor' | 'physiotherapist' | 'caregiver'
 
+/** A freelancer's availability window (public.partner_availability_public). */
+export interface AvailabilityWindow {
+  start: Date
+  end: Date
+}
+
 export interface Nurse {
   /** URL slug. */
   id: string
@@ -43,7 +49,14 @@ export interface Nurse {
   /** Catalog services this partner offers. */
   serviceIds: string[]
   employment: 'Freelance' | 'Full-time' | 'Part-time' | 'Live-in'
+  /** partners.is_available — the partner's duty switch. */
   available: boolean
+  /** public.city_key(city): customers only see partners in their own city. */
+  cityKey: string
+  /** Freelancers are shown only inside their availability windows. */
+  isFreelance: boolean
+  /** Upcoming windows (freelancers), soonest first. */
+  windows: AvailabilityWindow[]
 }
 
 export interface Centre {
@@ -70,9 +83,10 @@ export interface Centre {
   services: string[]
   roomTypes: string[]
   about: string
-  phone: string
   /** partners.is_available — the centre's "Accepting new placements" switch. */
   available: boolean
+  /** public.city_key(city). */
+  cityKey: string
 }
 
 export interface Equipment {

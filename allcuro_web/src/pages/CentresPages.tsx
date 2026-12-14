@@ -5,6 +5,8 @@ import { PaymentDialog } from '../components/PaymentDialog'
 import { ActionBar, Bill, Field, OptionCard, PageHead, PageLoading, Rating, Select, StepTitle, TextArea } from '../components/ui'
 import { CENTRE_DEPOSIT, billTotal, centreFormalities, stayDurations } from '../data/booking'
 import { centreById, centres, type Centre } from '../data/providers'
+import { NearbyEmpty } from '../components/Nearby'
+import { inCity, useCustomerCity } from '../state/nearby'
 import { site } from '../data/site'
 import { inr } from '../lib/format'
 import { navigate } from '../router'
@@ -19,10 +21,13 @@ const CENTRE_FILTERS = ['All Centres', 'Elderly', 'Rehab', 'Day-care', 'Physioth
 /** Verified care centres (the app's CentresListScreen). */
 export function CentresPage() {
   const [filter, setFilter] = useState(CENTRE_FILTERS[0])
+  // Only centres in the customer's city.
+  const city = useCustomerCity()
+  const local = centres.filter((c) => inCity(c, city.key))
   const list =
     filter === CENTRE_FILTERS[0]
-      ? centres
-      : centres.filter((c) => [c.type, ...c.services].some((t) => t.toLowerCase().includes(filter.toLowerCase())))
+      ? local
+      : local.filter((c) => [c.type, ...c.services].some((t) => t.toLowerCase().includes(filter.toLowerCase())))
 
   return (
     <div className="container page">
@@ -67,15 +72,16 @@ export function CentresPage() {
             </div>
           </Link>
         ))}
-        {!list.length && (
-          <p className="empty">
-            {!contentReady()
-              ? 'Loading centres…'
-              : centres.length
-                ? `No centres match “${filter}” yet.`
-                : 'No verified care centres are listed yet. Call our care desk and we’ll help you find one.'}
-          </p>
-        )}
+        {!list.length &&
+          (!contentReady() || (city.name && city.key === undefined) ? (
+            <p className="empty">Loading centres…</p>
+          ) : local.length ? (
+            <p className="empty">
+              No centres in {city.name} match “{filter}” yet.
+            </p>
+          ) : (
+            <NearbyEmpty city={city.name} what="care centres" />
+          ))}
       </div>
     </div>
   )

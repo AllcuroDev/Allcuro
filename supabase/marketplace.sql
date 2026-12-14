@@ -456,6 +456,104 @@ alter table public.services add column if not exists quick_book_rank smallint
 --    These run as the view owner, so they bypass partners' RLS on purpose and
 --    expose only the columns listed here.
 -- ------------------------------------------------------------------------------
+-- ------------------------------------------------------------------------------
+-- CITY MATCHING — customers only see partners in their own city. city_key()
+-- normalises spellings ("BENGALURU URBAN", "Bangalore" → 'bengaluru') so the
+-- apps, the website and the payments function all compare the same key.
+-- ------------------------------------------------------------------------------
+create or replace function public.city_key(p_city text)
+returns text language sql immutable set search_path = public as $$
+  select case k
+    when 'bangalore' then 'bengaluru'
+    when 'gurgaon' then 'gurugram'
+    when 'newdelhi' then 'delhi'
+    when 'delhincr' then 'delhi'
+    when 'bombay' then 'mumbai'
+    when 'calcutta' then 'kolkata'
+    when 'madras' then 'chennai'
+    when 'poona' then 'pune'
+    when 'mysore' then 'mysuru'
+    when 'trivandrum' then 'thiruvananthapuram'
+    when 'cochin' then 'kochi'
+    when 'ernakulam' then 'kochi'
+    when 'baroda' then 'vadodara'
+    when 'gauhati' then 'guwahati'
+    when 'secunderabad' then 'hyderabad'
+    when 'navimumbai' then 'mumbai'
+    when 'thane' then 'mumbai'
+    else k end
+  from (
+    select regexp_replace(
+             regexp_replace(lower(split_part(coalesce(p_city, ''), ',', 1)),
+                            '\m(urban|rural|district|city|metropolitan|region|nct of|nct)\M', '', 'g'),
+             '[^a-z]', '', 'g') as k
+  ) x;
+$$;
+grant execute on function public.city_key(text) to anon, authenticated;
+
+-- ------------------------------------------------------------------------------
+-- AVAILABILITY — freelance partners say when they can take visits ("today
+-- 12:00–21:00"). Customers only see a freelancer when a window covers the time
+-- they book for; full-time partners are rostered by ALLCURO and always shown
+-- (unless their duty switch, is_available, is off).
+-- ------------------------------------------------------------------------------
+create table if not exists public.partner_availability (
+    id uuid primary key default gen_random_uuid(),
+    partner_id uuid not null references public.partners(id) on delete cascade,
+    starts_at timestamp with time zone not null,
+    ends_at timestamp with time zone not null,
+    created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+    check (ends_at > starts_at and ends_at - starts_at <= interval '24 hours')
+);
+create index if not exists partner_availability_idx on public.partner_availability (partner_id, ends_at);
+
+alter table public.partner_availability enable row level security;
+revoke all on public.partner_availability from anon;
+drop policy if exists "Availability: own or staff" on public.partner_availability;
+create policy "Availability: own or staff"
+  on public.partner_availability for all to authenticated
+  using (partner_id in (select id from public.partners where user_id = auth.uid())
+         or has_admin_section('orders', 'verification'))
+  with check (partner_id in (select id from public.partners where user_id = auth.uid())
+              or has_admin_section('verification'));
+grant select, insert, update, delete on public.partner_availability to authenticated;
+
+-- Freelancer = details.engagement 'freelance' (set at sign-up).
+create or replace function public.partner_is_freelance(p public.partners)
+returns boolean language sql stable as $$
+  select coalesce(p.details->>'engagement', '') = 'freelance';
+$$;
+
+-- Can this partner take a visit at p_at? Duty switch on, and for freelancers a
+-- window covering p_at.
+create or replace function public.partner_available_at(p_partner uuid, p_at timestamp with time zone default now())
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((
+    select p.is_available and (not partner_is_freelance(p) or exists (
+      select 1 from partner_availability a
+      where a.partner_id = p.id and a.starts_at <= p_at and a.ends_at > p_at))
+    from partners p where p.id = p_partner), false);
+$$;
+grant execute on function public.partner_available_at(uuid, timestamp with time zone) to anon, authenticated;
+
+-- One-time copy of the old planner (details.availability: date → morning /
+-- afternoon / evening / night) into windows, for partners with none yet.
+insert into public.partner_availability (partner_id, starts_at, ends_at)
+select p.id,
+       (d.key::date + case slot when 'morning' then time '08:00' when 'afternoon' then time '12:00'
+                                when 'evening' then time '16:00' else time '20:00' end) at time zone 'Asia/Kolkata',
+       (d.key::date + case slot when 'morning' then time '12:00' when 'afternoon' then time '16:00'
+                                when 'evening' then time '20:00' else time '20:00' end
+                    + case slot when 'night' then interval '12 hours' else interval '0' end) at time zone 'Asia/Kolkata'
+from public.partners p
+cross join lateral jsonb_each(case when jsonb_typeof(p.details->'availability') = 'object'
+                                   then p.details->'availability' else '{}'::jsonb end) d
+cross join lateral jsonb_array_elements_text(case when jsonb_typeof(d.value) = 'array' then d.value else '[]'::jsonb end) slot
+where d.key ~ '^\d{4}-\d{2}-\d{2}$'
+  and d.key::date >= (now() at time zone 'Asia/Kolkata')::date
+  and slot in ('morning', 'afternoon', 'evening', 'night')
+  and not exists (select 1 from public.partner_availability x where x.partner_id = p.id);
+
 drop view if exists public.partner_offerings_public;
 drop view if exists public.partners_public;
 
@@ -466,9 +564,14 @@ create view public.partners_public as
     p.languages, p.skills, p.highlights, p.qualification, p.specialisations,
     p.experience_years, p.employment_type, p.is_available,
     p.centre_type, p.year_established, p.staff_ratio, p.total_beds, p.beds_available,
-    p.services_included, p.room_types, p.photos, p.food_menu, p.licence_no, p.public_phone,
+    p.services_included, p.room_types, p.photos, p.food_menu, p.licence_no,
+    -- Contact details are never shown to customers (they call ALLCURO); the
+    -- column stays, empty, so older app versions that select it keep working.
+    ''::text as public_phone,
     p.price_per_day, p.price_per_month, p.discount_percent,
-    p.rating, p.review_count, p.reviewed_at as approved_at
+    p.rating, p.review_count, p.reviewed_at as approved_at,
+    public.city_key(p.city) as city_key,
+    public.partner_is_freelance(p) as is_freelance
   from public.partners p
   where p.status = 'approved' and p.is_active;
 
@@ -488,6 +591,16 @@ create view public.partner_offerings_public as
     and coalesce(o.price, s.price_from) is not null;
 
 grant select on public.partners_public, public.partner_offerings_public to anon, authenticated;
+
+-- Upcoming availability windows of listed partners, for "Available today
+-- 12:00–21:00" on profiles and for filtering by booking time.
+drop view if exists public.partner_availability_public;
+create view public.partner_availability_public as
+  select a.partner_id, a.starts_at, a.ends_at
+  from public.partner_availability a
+  join public.partners p on p.id = a.partner_id and p.status = 'approved' and p.is_active
+  where a.ends_at > now();
+grant select on public.partner_availability_public to anon, authenticated;
 
 -- ------------------------------------------------------------------------------
 -- 5. EQUIPMENT — extend schema.sql's table so the admin can edit everything.

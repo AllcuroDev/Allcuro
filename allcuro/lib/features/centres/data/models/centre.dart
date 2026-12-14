@@ -26,6 +26,7 @@ abstract class Centre with _$Centre {
     required List<String> services,
     required List<ScoreItem> scores,
     @Default('') String partnerId,
+    @Default('') String cityKey,
     @Default('') String phone,
     @Default('') String about,
     @Default(<String>[]) List<String> roomTypes,

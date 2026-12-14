@@ -13,15 +13,24 @@ class PaymentFailedSheet extends StatelessWidget {
   final String message;
   final String? orderId;
 
-  const PaymentFailedSheet({super.key, required this.message, this.orderId});
+  /// Not confirmed yet (rather than failed): no "Try again", so the customer
+  /// isn't charged twice while Cashfree settles the first payment.
+  final bool pending;
+
+  const PaymentFailedSheet({super.key, required this.message, this.orderId, this.pending = false});
 
   /// Shows the sheet; opens the booking itself when "View booking" is chosen.
-  static Future<PaymentFailedChoice> show(BuildContext context, {required String message, String? orderId}) async {
+  static Future<PaymentFailedChoice> show(
+    BuildContext context, {
+    required String message,
+    String? orderId,
+    bool pending = false,
+  }) async {
     final choice = await showModalBottomSheet<PaymentFailedChoice>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => PaymentFailedSheet(message: message, orderId: orderId),
+      builder: (_) => PaymentFailedSheet(message: message, orderId: orderId, pending: pending),
     );
     if (choice == PaymentFailedChoice.viewBooking && orderId != null && context.mounted) {
       context.push('/bookings/$orderId');
@@ -57,13 +66,20 @@ class PaymentFailedSheet extends StatelessWidget {
                 width: 60,
                 height: 60,
                 alignment: Alignment.center,
-                decoration: const BoxDecoration(color: Color(0xFFFDECEC), shape: BoxShape.circle),
-                child: const Icon(Icons.error_outline_rounded, color: AppColors.destructive, size: 32),
+                decoration: BoxDecoration(
+                  color: pending ? AppColors.warningSoft : const Color(0xFFFDECEC),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  pending ? Icons.hourglass_top_rounded : Icons.error_outline_rounded,
+                  color: pending ? AppColors.warning : AppColors.destructive,
+                  size: 32,
+                ),
               ),
             ),
             const SizedBox(height: 14),
-            const Text(
-              'Payment not completed',
+            Text(
+              pending ? 'Confirming your payment' : 'Payment not completed',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.ink),
             ),
@@ -90,7 +106,7 @@ class PaymentFailedSheet extends StatelessWidget {
                   ),
                   const SizedBox(width: 10),
                 ],
-                Expanded(
+                if (!pending) Expanded(
                   child: ElevatedButton(
                     onPressed: () => Navigator.of(context).pop(PaymentFailedChoice.retry),
                     style: ElevatedButton.styleFrom(

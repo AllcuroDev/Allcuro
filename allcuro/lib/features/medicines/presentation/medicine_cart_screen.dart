@@ -14,6 +14,7 @@ import '../../checkout/data/payments_service.dart';
 import '../../checkout/presentation/checkout_runner.dart';
 import '../../location/presentation/location_sheet.dart';
 import '../../location/presentation/location_view_model.dart';
+import '../../location/presentation/visit_address_picker.dart';
 import 'medicine_cart_view_model.dart';
 import 'medicine_widgets.dart';
 
@@ -75,8 +76,16 @@ class _MedicineCartScreenState extends ConsumerState<MedicineCartScreen> {
   Future<void> _placeOrder() async {
     final cart = ref.read(medicineCartProvider);
     if (!cart.canCheckout) return;
+    // Deliveries go to a typed, saved address — never the GPS guess.
+    final address = bookingAddressOf(ref.read(locationViewModelProvider));
+    if (address == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please add the full delivery address.')),
+      );
+      LocationSheet.show(context, startAdding: true);
+      return;
+    }
     setState(() => _placing = true);
-    final address = ref.read(locationViewModelProvider).currentAddress;
     final auth = ref.read(authViewModelProvider);
 
     ({String path, String name})? rx;
@@ -103,9 +112,10 @@ class _MedicineCartScreenState extends ConsumerState<MedicineCartScreen> {
       'prescriptionPath': ?rx?.path,
       'prescriptionName': ?rx?.name,
       'contactName': auth.userProfile['name'] ?? '',
-      'address': address.id == 'unset' ? '' : address.fullAddress,
+      'address': address.fullAddress,
       'locality': address.locality,
-      'city': auth.userProfile['city'] ?? '',
+      'city': address.city,
+      'pincode': address.pincode,
       'slot': 'Delivery today, within 3 hrs',
     });
     if (!mounted) return;
@@ -118,7 +128,7 @@ class _MedicineCartScreenState extends ConsumerState<MedicineCartScreen> {
   @override
   Widget build(BuildContext context) {
     final cart = ref.watch(medicineCartProvider);
-    final address = ref.watch(locationViewModelProvider).currentAddress;
+    final address = bookingAddressOf(ref.watch(locationViewModelProvider));
     final rxOnly = cart.isPrescriptionOnly;
 
     return AppShell(
@@ -201,12 +211,12 @@ class _MedicineCartScreenState extends ConsumerState<MedicineCartScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            address.title,
+                            address?.title ?? 'Add the delivery address',
                             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.ink),
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            address.fullAddress,
+                            address?.fullAddress ?? 'House / flat, street, area, city and pincode',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.mutedForeground),
@@ -215,9 +225,9 @@ class _MedicineCartScreenState extends ConsumerState<MedicineCartScreen> {
                       ),
                     ),
                     TextButton(
-                      onPressed: () => LocationSheet.show(context),
+                      onPressed: () => LocationSheet.show(context, startAdding: address == null),
                       style: TextButton.styleFrom(foregroundColor: AppColors.primary),
-                      child: const Text('Change', style: TextStyle(fontWeight: FontWeight.w800)),
+                      child: Text(address == null ? 'Add' : 'Change', style: const TextStyle(fontWeight: FontWeight.w800)),
                     ),
                   ],
                 ),

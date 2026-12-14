@@ -192,7 +192,9 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
     final row = _row;
     if (row == null) return;
     if (_name.text.trim().isEmpty) return setState(() => _error = 'Add the name families will see.');
-    if (_city.text.trim().isEmpty) return setState(() => _error = 'Add your city.');
+    if (_city.text.trim().isEmpty) {
+      return setState(() => _error = 'Add your city — families in that city will see you.');
+    }
     setState(() {
       _error = '';
       _busy = true;
@@ -428,8 +430,15 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
               children: [
                 Expanded(child: _Field(label: 'Area / locality', hint: 'e.g. Indiranagar', controller: _locality)),
                 const SizedBox(width: 12),
-                Expanded(child: _Field(label: 'City', hint: 'e.g. Bengaluru', controller: _city)),
+                Expanded(child: _Field(label: 'City *', hint: 'e.g. Bengaluru', controller: _city)),
               ],
+            ),
+            const Padding(
+              padding: EdgeInsets.only(bottom: 14),
+              child: Text(
+                'Families in this city will see you. Families in other cities won’t.',
+                style: TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
+              ),
             ),
             if (!isCentre) ...[
               _Field(
@@ -531,7 +540,12 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                 Expanded(child: _Field(label: 'Licence / CEA no.', controller: _licence)),
               ],
             ),
-            _Field(label: 'Front-desk phone', controller: _publicPhone, keyboardType: TextInputType.phone),
+            _Field(
+              label: 'Front-desk phone (ALLCURO only)',
+              hint: 'Not shown to families — they reach you through the ALLCURO care desk',
+              controller: _publicPhone,
+              keyboardType: TextInputType.phone,
+            ),
             const _SectionTitle('Room types'),
             _Chips(
               options: {..._roomTypes, ..._roomTypesSel}.toList(),

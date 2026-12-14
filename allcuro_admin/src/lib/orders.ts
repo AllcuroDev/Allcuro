@@ -127,6 +127,19 @@ export interface PartnerLocation {
   updated_at: string;
 }
 
+/**
+ * orders.contact_phone is no longer stored (partners must never see the
+ * customer's number). Admins read it from the customer's profile instead: this
+ * fills contact_phone from profiles.phone for display, search and calls.
+ */
+export async function withCustomerPhones<T extends { customer_id: string | null; contact_phone: string }>(rows: T[]): Promise<T[]> {
+  const ids = [...new Set(rows.map((r) => r.customer_id).filter((x): x is string => !!x))];
+  if (!ids.length) return rows;
+  const { data } = await supabase.from('profiles').select('id, phone').in('id', ids);
+  const phone = new Map(((data as { id: string; phone: string | null }[]) ?? []).map((p) => [p.id, p.phone ?? '']));
+  return rows.map((r) => ({ ...r, contact_phone: r.contact_phone || (r.customer_id ? (phone.get(r.customer_id) ?? '') : '') }));
+}
+
 /** select() string for orders with the assigned partner embedded. */
 export const ORDER_SELECT = '*, partner:partners(id, display_name, phone, kind, city, locality, photo_url)';
 

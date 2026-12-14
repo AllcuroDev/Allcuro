@@ -540,6 +540,7 @@ class _OtpCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final otp = ref.watch(orderOtpProvider(order.id));
     final code = otp.valueOrNull;
+    final ending = order.showsEndOtp;
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -552,14 +553,14 @@ class _OtpCard extends ConsumerWidget {
       ),
       child: Column(
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.security_rounded, color: Colors.white, size: 18),
-              SizedBox(width: 8),
+              const Icon(Icons.security_rounded, color: Colors.white, size: 18),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'VISIT START OTP',
-                  style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w800, fontSize: 10.5, letterSpacing: 1.2),
+                  ending ? 'VISIT END OTP' : 'VISIT START OTP',
+                  style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w800, fontSize: 10.5, letterSpacing: 1.2),
                 ),
               ),
             ],
@@ -583,7 +584,9 @@ class _OtpCard extends ConsumerWidget {
           Text(
             otp.hasError
                 ? 'Could not load your OTP. Pull down or reopen this page to try again.'
-                : 'Share with your ${order.professional} when they arrive — the visit starts only with this code.',
+                : ending
+                    ? 'Share this code when the visit ends — your ${order.professional} needs it to finish the visit.'
+                    : 'Share with your ${order.professional} when they arrive — the visit starts only with this code.',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 11.5, color: Colors.white70, height: 1.35),
           ),
@@ -1559,10 +1562,8 @@ class _CentreCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final o = order;
-    final partnerId = o.item['partnerId'] is String ? o.item['partnerId'] as String : '';
-    final centrePhone = partnerId.isEmpty ? '' : (ref.watch(partnerInfoProvider(partnerId)).valueOrNull?.phone ?? '');
-    final careDesk = ref.watch(careDeskPhoneProvider);
-    final phone = centrePhone.isNotEmpty ? centrePhone : careDesk;
+    // Families never get a centre's own number: ALLCURO's care desk connects them.
+    final phone = ref.watch(careDeskPhoneProvider);
     final name = '${o.item['centreName'] ?? ''}'.trim();
     final room = '${o.item['roomType'] ?? ''}'.trim();
     final days = o.item['days'];
@@ -1625,7 +1626,7 @@ class _CentreCard extends ConsumerWidget {
                 Expanded(
                   child: _ActionButton(
                     icon: Icons.call_rounded,
-                    label: centrePhone.isNotEmpty ? 'Call centre' : 'Call ALLCURO',
+                    label: 'Call ALLCURO',
                     primary: true,
                     onPressed: () => _dial(context, phone),
                   ),

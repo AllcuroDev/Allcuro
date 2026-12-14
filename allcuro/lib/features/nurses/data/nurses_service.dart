@@ -1,3 +1,4 @@
+import '../../partners/data/nearby.dart';
 import '../../partners/data/partners_source.dart';
 import 'models/nurse.dart';
 import 'models/shift_option.dart';
@@ -14,16 +15,27 @@ class NursesService {
     final rows = await _load();
     return [
       for (final p in rows.partners)
-        if (rowText(p, 'kind') != 'centre') nurseFromRow(p, rows.offeringsByPartner[rowText(p, 'id')] ?? const []),
+        if (rowText(p, 'kind') != 'centre')
+          nurseFromRow(
+            p,
+            rows.offeringsByPartner[rowText(p, 'id')] ?? const [],
+            windows: rows.windowsByPartner[rowText(p, 'id')] ?? const [],
+          ),
     ];
   }
 }
 
-Nurse nurseFromRow(Map<String, dynamic> p, List<Map<String, dynamic>> offers) {
+Nurse nurseFromRow(
+  Map<String, dynamic> p,
+  List<Map<String, dynamic>> offers, {
+  List<AvailabilityWindow> windows = const [],
+}) {
   final available = p['is_available'] as bool? ?? true;
-  final skills = rowList(p, 'skills');
-  final place = [rowText(p, 'locality'), rowText(p, 'city')].where((s) => s.isNotEmpty).join(', ');
   final headline = rowText(p, 'headline');
+  final city = rowText(p, 'city');
+  // Customers see only basic info: no bio, languages, skills, highlights,
+  // locality or contact details (see the profile screen).
+  final cityKey = rowText(p, 'city_key');
   return Nurse(
     id: rowText(p, 'slug').isNotEmpty ? rowText(p, 'slug') : rowText(p, 'id'),
     partnerId: rowText(p, 'id'),
@@ -33,14 +45,16 @@ Nurse nurseFromRow(Map<String, dynamic> p, List<Map<String, dynamic>> offers) {
     allcuroId: rowText(p, 'allcuro_code'),
     level: headline.isNotEmpty ? headline : rowText(p, 'qualification'),
     experience: rowInt(p, 'experience_years'),
-    city: place,
-    languages: rowList(p, 'languages'),
-    tags: [...skills, ...rowList(p, 'specialisations').where((s) => !skills.contains(s))],
+    city: city,
+    languages: const [],
+    tags: rowList(p, 'specialisations'),
     rating: rowDouble(p, 'rating'),
     reviews: rowInt(p, 'review_count'),
-    highlights: rowList(p, 'highlights'),
-    bio: rowText(p, 'bio'),
+    highlights: const [],
     available: available,
+    cityKey: cityKey.isNotEmpty ? cityKey : cityKeyLocal(city),
+    isFreelance: p['is_freelance'] == true,
+    windows: windows,
     shifts: [
       for (final o in offers)
         ShiftOption(

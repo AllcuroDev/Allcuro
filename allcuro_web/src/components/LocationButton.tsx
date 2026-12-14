@@ -5,7 +5,7 @@ import { fullAddress, selectCity, useCity, useDetectedPlace, useLocation } from 
 import { toast } from '../lib/toast'
 import { AddressPicker } from './AddressPicker'
 import { CheckIcon, ChevronDownIcon, PinIcon } from './Icons'
-import { Modal } from './ui'
+import { Screen } from './ui'
 
 // One-line location next to the ALLCURO name. Signed out: just the city, which
 // the visitor can change. Signed in: the saved address in use
@@ -48,13 +48,9 @@ export function LocationButton() {
   )
 }
 
-function CityPicker({ current, onClose }: { current: string; onClose: () => void }) {
+export function CityPicker({ current, onClose }: { current: string; onClose: () => void }) {
   return (
-    <Modal onClose={onClose} labelledBy="city-title">
-      <h2 id="city-title" className="login-title">
-        Select your city
-      </h2>
-      <p className="login-sub">Sign in to save the exact address for visits and deliveries.</p>
+    <Screen title="Select your city" subtitle="We show ALLCURO professionals who work in your city." onClose={onClose}>
       <ul className="addr-list">
         {site.cities.map((c) => (
           <li key={c}>
@@ -77,6 +73,6 @@ function CityPicker({ current, onClose }: { current: string; onClose: () => void
           </li>
         ))}
       </ul>
-    </Modal>
+    </Screen>
   )
 }

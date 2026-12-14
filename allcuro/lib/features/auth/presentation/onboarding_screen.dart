@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../location/presentation/location_view_model.dart';
 import '../data/auth_service.dart';
 import 'auth_view_model.dart';
 import 'onboarding_view_model.dart';
@@ -20,12 +22,67 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _emergencyController = TextEditingController();
-  String _selectedCity = onboardingCities.first;
+  /// '' until detected from the phone's location or chosen.
+  String _selectedCity = '';
+  bool _detecting = false;
+  static const _other = '__other__';
 
   List<String> get _cities => [
+        if (_selectedCity.isNotEmpty && !onboardingCities.contains(_selectedCity)) _selectedCity,
         ...onboardingCities,
-        if (!onboardingCities.contains(_selectedCity)) _selectedCity,
       ];
+
+  /// City / area from the phone's location when permission is (or gets)
+  /// granted; otherwise the customer picks or types it.
+  Future<void> _detectCity() async {
+    setState(() => _detecting = true);
+    final location = ref.read(locationViewModelProvider.notifier);
+    var gps = ref.read(locationViewModelProvider).savedAddresses.where((a) => a.id == 'gps').firstOrNull;
+    if (gps == null || gps.city.isEmpty) {
+      try {
+        await location.useCurrentGpsLocation(requestPermission: true, onlyIfUnset: true);
+      } catch (_) {}
+      gps = ref.read(locationViewModelProvider).savedAddresses.where((a) => a.id == 'gps').firstOrNull;
+    }
+    if (!mounted) return;
+    setState(() {
+      _detecting = false;
+      final city = gps?.city.trim() ?? '';
+      if (city.isEmpty || _selectedCity.isNotEmpty) return;
+      final area = gps!.locality.split(',').first.trim();
+      final looksLikeCoords = RegExp(r'^-?\d').hasMatch(area);
+      _selectedCity = area.isEmpty || looksLikeCoords || area.toLowerCase() == city.toLowerCase() ? city : '$area, $city';
+    });
+  }
+
+  Future<void> _typeCity() async {
+    final controller = TextEditingController();
+    final typed = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Your city / area'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(hintText: 'e.g. Kothrud, Pune'),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, controller.text), child: const Text('Use this')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || typed == null || typed.trim().isEmpty) return;
+    setState(() => _selectedCity = typed.trim());
+  }
+
+  Future<void> _signOut() async {
+    await ref.read(authViewModelProvider.notifier).logout();
+    if (mounted) context.go('/welcome');
+  }
 
   @override
   void initState() {
@@ -35,7 +92,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     _emailController.text = profile['email'] ?? '';
     _emergencyController.text = profile['emergencyContact'] ?? '';
     final city = profile['city'] ?? '';
-    if (city.isNotEmpty) _selectedCity = city;
+    if (city.isNotEmpty) {
+      _selectedCity = city;
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _detectCity();
+      });
+    }
   }
 
   @override
@@ -111,6 +174,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           ),
                         ],
                       ),
+                    ),
+                    TextButton.icon(
+                      onPressed: state.isSubmitting ? null : _signOut,
+                      style: TextButton.styleFrom(foregroundColor: AppColors.primaryForeground),
+                      icon: const Icon(Icons.logout_rounded, size: 18),
+                      label: const Text('Sign out', style: TextStyle(fontWeight: FontWeight.w700)),
                     ),
                   ],
                 ),
@@ -220,7 +289,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   ),
                   child: DropdownButtonHideUnderline(
                     child: DropdownButton<String>(
-                      value: _selectedCity,
+                      value: _selectedCity.isEmpty ? null : _selectedCity,
+                      hint: Text(
+                        _detecting ? 'Finding your location…' : 'Choose your city / area',
+                        style: TextStyle(color: AppColors.primaryForeground.withValues(alpha: 0.7)),
+                      ),
                       isExpanded: true,
                       dropdownColor: const Color(0xFF1B432C),
                       icon: const Icon(
@@ -253,14 +326,36 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             ],
                           ),
                         );
-                      }).toList(),
+                      }).toList()
+                        ..add(
+                          const DropdownMenuItem(
+                            value: _other,
+                            child: Text(
+                              'Other city — type it',
+                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.primarySoft),
+                            ),
+                          ),
+                        ),
                       onChanged: (val) {
-                        if (val != null) setState(() => _selectedCity = val);
+                        if (val == _other) {
+                          _typeCity();
+                        } else if (val != null) {
+                          setState(() => _selectedCity = val);
+                        }
                       },
                     ),
                   ),
                 ),
-                const SizedBox(height: 18),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _detecting ? null : _detectCity,
+                    style: TextButton.styleFrom(foregroundColor: AppColors.primarySoft),
+                    icon: const Icon(Icons.my_location_rounded, size: 16),
+                    label: Text(_detecting ? 'Finding your location…' : 'Use my current location'),
+                  ),
+                ),
+                const SizedBox(height: 8),
 
                 // Emergency Contact
                 const _FieldLabel('Emergency Family Contact (For Safety & SOS)'),

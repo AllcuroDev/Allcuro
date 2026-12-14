@@ -62,7 +62,6 @@ class NurseVisit {
   final String patientGender;
   final String patientNotes;
   final String contactName;
-  final String contactPhone;
   final String address;
   final String locality;
   final String city;
@@ -97,7 +96,6 @@ class NurseVisit {
     this.patientGender = '',
     this.patientNotes = '',
     this.contactName = '',
-    this.contactPhone = '',
     this.address = '',
     this.locality = '',
     this.city = '',
@@ -138,7 +136,7 @@ class NurseVisit {
       patientGender: _str(patient['gender']),
       patientNotes: _str(patient['notes']),
       contactName: _str(row['contact_name']),
-      contactPhone: _str(row['contact_phone']),
+      // contact_phone is never read: partners don't get the family's number.
       address: _str(row['address']),
       locality: _str(row['locality']),
       city: _str(row['city']),
@@ -225,7 +223,6 @@ class NurseVisit {
       patientGender: patientGender,
       patientNotes: patientNotes,
       contactName: contactName,
-      contactPhone: contactPhone,
       address: address,
       locality: locality,
       city: city,

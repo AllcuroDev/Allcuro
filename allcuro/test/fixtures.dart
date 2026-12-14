@@ -8,6 +8,7 @@ import 'package:allcuro/features/equipment/data/equipment_repository.dart';
 import 'package:allcuro/features/equipment/data/equipment_service.dart';
 import 'package:allcuro/features/equipment/data/models/equipment.dart';
 import 'package:allcuro/features/medicines/data/medicine.dart';
+import 'package:allcuro/features/partners/data/nearby.dart';
 import 'package:allcuro/features/partners/data/partners_source.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -271,6 +272,8 @@ class FixtureEquipmentService extends EquipmentService {
 
 /// Overrides that make every data source return the fixtures above.
 List<Override> seededOverrides() => [
+      // The customer is in the seeded partners' city (nearby-only lists).
+      customerCityProvider.overrideWithValue('Test City'),
       partnersSourceProvider.overrideWithValue(const FixturePartnersSource()),
       equipmentServiceProvider.overrideWithValue(const FixtureEquipmentService()),
       ordersSourceProvider.overrideWithValue(

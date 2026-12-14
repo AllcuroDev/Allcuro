@@ -5,7 +5,7 @@ import { memoryStore } from '../lib/store'
 import { supabase } from '../lib/supabase'
 import type { VisitReport } from '../partner/nurse/visitReport'
 import { useAuth } from './auth'
-import { fullAddress, type UserAddress } from './location'
+import { addressCity, fullAddress, type UserAddress } from './location'
 
 // The signed-in customer's bookings: public.orders (supabase/orders.sql),
 // created and marked paid by the `payments` Edge Function, then moved along by
@@ -93,7 +93,6 @@ export interface PartnerInfo {
   experience_years: number | null
   rating: number | null
   review_count: number
-  public_phone: string
 }
 
 export interface PartnerFix {
@@ -306,7 +305,8 @@ export function rememberOrder(row: Partial<Order> & { id: string }) {
 /** The visit start OTP, while the visit hasn't started. Re-read when the status changes. */
 export function useOrderOtp(order: Pick<Order, 'id' | 'type' | 'status'> | null) {
   const [otp, setOtp] = useState<{ key: string; value: string | null } | null>(null)
-  const want = !!order && order.type === 'visit' && OTP_STATUSES.includes(order.status)
+  // Before the visit: the start code. While it runs: the end code.
+  const want = !!order && order.type === 'visit' && (OTP_STATUSES.includes(order.status) || order.status === 'in_progress')
   const key = order ? `${order.id}:${order.status}` : ''
   useEffect(() => {
     if (!supabase || !want) return
@@ -355,7 +355,7 @@ export function usePartner(id: string | null | undefined) {
     partnerLoads.add(id)
     void supabase
       .from('partners_public')
-      .select('id, kind, display_name, photo_url, headline, qualification, experience_years, rating, review_count, public_phone')
+      .select('id, kind, display_name, photo_url, headline, qualification, experience_years, rating, review_count')
       .eq('id', id)
       .maybeSingle()
       .then(({ data, error }) => {
@@ -411,16 +411,13 @@ export async function rateOrder(id: string, stars: number, review: string) {
 
 /** Address fields for the payments function, from the chosen care address. */
 export function checkoutPlace(a: UserAddress, profileCity = '') {
+  // The visit's city is the chosen address's city: partners are matched on it.
+  const city = addressCity(a) || profileCity || site.cities[0] || ''
   const parts = a.locality.split(',').map((x) => x.trim()).filter(Boolean)
-  const city = parts.length > 1 ? parts[parts.length - 1] : profileCity || site.cities[0] || ''
-  return {
-    address: fullAddress(a),
-    locality: parts.length > 1 ? parts.slice(0, -1).join(', ') : a.locality,
-    city,
-  }
+  const locality = a.city ? a.locality : parts.length > 1 ? parts.slice(0, -1).join(', ') : a.locality
+  return { address: fullAddress(a), locality, city }
 }
 
-export const hasAddress = (a: UserAddress) => a.id !== 'unset' && fullAddress(a).trim().length >= 5
 
 /**
  * Coordinates for a visit: saved with a detected address, or asked from the

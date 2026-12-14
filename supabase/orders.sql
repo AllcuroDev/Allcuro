@@ -118,8 +118,13 @@ create table if not exists public.order_otps (
     order_id uuid primary key references public.orders(id) on delete cascade,
     otp text not null check (otp ~ '^\d{4}$'),
     failed_attempts smallint not null default 0,
+    end_otp text check (end_otp ~ '^\d{4}$'),      -- set when the visit starts; finishes it
+    end_failed_attempts smallint not null default 0,
     created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
+
+alter table public.order_otps add column if not exists end_otp text check (end_otp ~ '^\d{4}$');
+alter table public.order_otps add column if not exists end_failed_attempts smallint not null default 0;
 
 create table if not exists public.order_events (
     id bigint generated always as identity primary key,
@@ -260,7 +265,9 @@ end $$;
 -- 4. CUSTOMER
 -- ------------------------------------------------------------------------------
 
--- The start OTP for the customer's visit, once a partner is on the way.
+-- The OTP the customer reads out: the START code until the visit begins, then
+-- the END code while it is in progress (the partner needs it to finish).
+-- Clients label it from orders.status ('in_progress' = end OTP).
 create or replace function public.my_order_otp(p_order uuid)
 returns text language plpgsql stable security definer set search_path = public as $$
 declare
@@ -269,6 +276,10 @@ declare
 begin
   select * into o from orders where id = p_order and customer_id = auth.uid();
   if not found then raise exception 'Booking not found.'; end if;
+  if o.status = 'in_progress' then
+    select end_otp into code from order_otps where order_id = p_order;
+    return code;
+  end if;
   if o.status not in ('paid', 'assigned', 'en_route', 'arrived') then return null; end if;
   select otp into code from order_otps where order_id = p_order;
   return code;
@@ -380,6 +391,8 @@ begin
     return o;
   end if;
   perform _act('partner', 'OTP verified');
+  update order_otps set end_otp = lpad((floor(random() * 9000) + 1000)::int::text, 4, '0'), end_failed_attempts = 0
+  where order_id = o.id;
   update orders set
     status = 'in_progress',
     arrived_at = coalesce(arrived_at, now()),
@@ -403,16 +416,37 @@ begin
   update orders set report = p_report, report_updated_at = now() where id = o.id;
 end $$;
 
--- Finishes the visit. Before the booked time is up a reason is required; the
--- admin sees it flagged.
+-- Older apps called complete_visit without the end OTP: tell them to update.
 create or replace function public.complete_visit(p_order uuid, p_report jsonb, p_early_reason text default null)
+returns public.orders language plpgsql security definer set search_path = public as $$
+begin
+  raise exception 'Update the ALLCURO Partner app: finishing a visit now needs the patient’s end OTP.';
+end $$;
+
+-- Finishes the visit with the END OTP the customer reads out (shown in their
+-- app once the visit starts). A wrong OTP returns the visit unchanged (still
+-- in_progress) — clients show "Wrong OTP"; five wrong tries lock it (raises;
+-- ALLCURO support finishes it). Before the booked time is up a reason is
+-- required; the admin sees it flagged.
+create or replace function public.complete_visit(p_order uuid, p_report jsonb, p_early_reason text, p_end_otp text)
 returns public.orders language plpgsql security definer set search_path = public as $$
 declare
   o orders := _my_visit(p_order);
+  t order_otps;
   early boolean;
 begin
   if o.status = 'completed' then return o; end if;
   if o.status <> 'in_progress' then raise exception 'Start the visit with the patient’s OTP first.'; end if;
+  select * into t from order_otps where order_id = o.id for update;
+  if found and t.end_otp is not null then
+    if t.end_failed_attempts >= 5 then
+      raise exception 'Too many wrong end OTPs. Contact ALLCURO support to finish this visit.';
+    end if;
+    if trim(coalesce(p_end_otp, '')) <> t.end_otp then
+      update order_otps set end_failed_attempts = end_failed_attempts + 1 where order_id = o.id;
+      return o;
+    end if;
+  end if;
   if p_report is null or jsonb_typeof(p_report) <> 'object'
      or length(trim(coalesce(p_report->>'partnerSignature', ''))) < 2
      or length(trim(coalesce(p_report->>'patientSignature', ''))) < 2 then
@@ -561,6 +595,7 @@ revoke all on function public.update_partner_location(uuid, double precision, do
 revoke all on function public.start_visit(uuid, text) from public, anon;
 revoke all on function public.save_visit_report(uuid, jsonb) from public, anon;
 revoke all on function public.complete_visit(uuid, jsonb, text) from public, anon;
+revoke all on function public.complete_visit(uuid, jsonb, text, text) from public, anon;
 revoke all on function public.admin_assign_partner(uuid, uuid, text) from public, anon;
 revoke all on function public.admin_set_order_status(uuid, text, text) from public, anon;
 revoke all on function public.mark_order_paid(uuid, text, text) from public, anon, authenticated;
@@ -574,6 +609,7 @@ grant execute on function public.update_partner_location(uuid, double precision,
 grant execute on function public.start_visit(uuid, text) to authenticated;
 grant execute on function public.save_visit_report(uuid, jsonb) to authenticated;
 grant execute on function public.complete_visit(uuid, jsonb, text) to authenticated;
+grant execute on function public.complete_visit(uuid, jsonb, text, text) to authenticated;
 grant execute on function public.admin_assign_partner(uuid, uuid, text) to authenticated;
 grant execute on function public.admin_set_order_status(uuid, text, text) to authenticated;
 grant execute on function public.mark_order_paid(uuid, text, text) to service_role;
@@ -598,3 +634,28 @@ drop policy if exists "Customers read own prescriptions, admins all" on storage.
 create policy "Customers read own prescriptions, admins all"
   on storage.objects for select to authenticated
   using (bucket_id = 'prescriptions' and ((storage.foldername(name))[1] = auth.uid()::text or has_admin_section('orders')));
+
+-- ------------------------------------------------------------------------------
+-- REVIEWS ON PARTNER PROFILES — stars, text and month only. No customer name,
+-- phone or booking details.
+-- ------------------------------------------------------------------------------
+drop view if exists public.partner_reviews_public;
+create view public.partner_reviews_public as
+  select o.partner_id, o.rating, o.review, date_trunc('month', o.completed_at) as reviewed_month
+  from public.orders o
+  join public.partners p on p.id = o.partner_id and p.status = 'approved' and p.is_active
+  where o.type = 'visit' and o.status = 'completed' and o.rating is not null
+  union all
+  select p.id, o.rating, o.review, date_trunc('month', o.completed_at)
+  from public.orders o
+  join public.partners p on p.kind = 'centre' and p.status = 'approved' and p.is_active
+       and p.id::text = o.item->>'partnerId'
+  where o.type = 'centre' and o.status = 'completed' and o.rating is not null;
+grant select on public.partner_reviews_public to anon, authenticated;
+
+-- ------------------------------------------------------------------------------
+-- CONTACT PRIVACY — customers and partners never see each other's phone. The
+-- payments function no longer stores orders.contact_phone (admins read the
+-- customer's phone from profiles); clear what older bookings stored.
+-- ------------------------------------------------------------------------------
+update public.orders set contact_phone = '' where contact_phone <> '';

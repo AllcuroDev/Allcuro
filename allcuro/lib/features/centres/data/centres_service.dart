@@ -1,3 +1,4 @@
+import '../../partners/data/nearby.dart';
 import '../../partners/data/partners_source.dart';
 import 'models/centre.dart';
 
@@ -30,6 +31,9 @@ Centre centreFromRow(Map<String, dynamic> p) {
     type: type.isNotEmpty ? type : rowText(p, 'headline'),
     locality: rowText(p, 'locality'),
     city: rowText(p, 'city'),
+    cityKey: rowText(p, 'city_key').isNotEmpty
+        ? rowText(p, 'city_key')
+        : cityKeyLocal(rowText(p, 'city')),
     photo: photos.isNotEmpty ? photos.first : rowText(p, 'photo_url'),
     photos: photos,
     photoCount: photos.length,
@@ -44,7 +48,8 @@ Centre centreFromRow(Map<String, dynamic> p) {
     services: rowList(p, 'services_included'),
     roomTypes: rowList(p, 'room_types'),
     about: rowText(p, 'bio'),
-    phone: rowText(p, 'public_phone'),
+    // Contact details are never shown to families (they call ALLCURO).
+    phone: '',
     isAvailable: p['is_available'] != false,
     scores: const [],
   );

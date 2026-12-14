@@ -16,6 +16,8 @@ export type CheckoutRequest =
 
 interface Common {
   slot?: string
+  /** ISO time the visit is booked for (now for instant): checked against the partner's availability. */
+  slotAt?: string
   instant?: boolean
   patient?: { name: string; age?: number | string; gender?: string; notes?: string }
   contactName?: string
@@ -75,22 +77,59 @@ function loadSdk(): Promise<any> {
   return sdk
 }
 
+export interface CheckoutClosed {
+  /** Cashfree's error code when it reported one (e.g. payment_aborted) — informational only. */
+  code?: string
+  message?: string
+}
+
 /**
  * Opens Cashfree's checkout as a popup over the page and resolves once it
- * closes. Then call verifyCheckout — closing the popup doesn't mean it was paid.
+ * closes — whatever it reports. Its result is NOT the payment's result (a paid
+ * UPI payment can still come back with an error); always verify afterwards.
  */
-export async function openCashfreeCheckout(checkout: CreatedCheckout): Promise<void> {
+export async function openCashfreeCheckout(checkout: CreatedCheckout): Promise<CheckoutClosed> {
   const Cashfree = await loadSdk()
   const cf = Cashfree({ mode: checkout.environment })
-  const result = await cf.checkout({ paymentSessionId: checkout.paymentSessionId, redirectTarget: '_modal' })
-  if (result?.error && result.error.code !== 'payment_aborted') throw new PaymentError(result.error.message ?? 'Payment failed.')
+  try {
+    const result = await cf.checkout({ paymentSessionId: checkout.paymentSessionId, redirectTarget: '_modal' })
+    return result?.error ? { code: result.error.code, message: result.error.message } : {}
+  } catch (e) {
+    return { message: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+export type VerifiedOrder = Awaited<ReturnType<typeof verifyCheckout>>['order']
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * Asks the server for the payment's real state, retrying every 2s for ~15s
+ * while it isn't 'paid' yet (banks/UPI can confirm a few seconds late).
+ * Resolves with the last order seen; throws only if no check ever succeeded.
+ */
+export async function confirmPayment(orderId: string, { tries = 8, everyMs = 2000 } = {}): Promise<VerifiedOrder> {
+  let last: VerifiedOrder | null = null
+  let lastError: unknown = null
+  for (let i = 0; i < tries; i++) {
+    if (i > 0) await wait(everyMs)
+    try {
+      last = (await verifyCheckout(orderId)).order
+      lastError = null
+      if (last.payment_status === 'paid' || last.payment_status === 'failed') return last
+    } catch (e) {
+      lastError = e
+    }
+  }
+  if (last) return last
+  throw lastError instanceof Error ? lastError : new PaymentError('We couldn’t confirm your payment.')
 }
 
 /** create → popup → verify. Resolves with the order once Cashfree reports it paid. */
 export async function payWithCashfree(req: CheckoutRequest) {
   const checkout = await createCheckout(req)
   await openCashfreeCheckout(checkout)
-  const { order } = await verifyCheckout(checkout.orderId)
+  const order = await confirmPayment(checkout.orderId)
   if (order.payment_status !== 'paid') throw new PaymentError('Payment was not completed. No money was taken — you can try again.')
   return { checkout, order }
 }

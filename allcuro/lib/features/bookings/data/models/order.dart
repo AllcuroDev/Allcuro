@@ -324,8 +324,12 @@ class Order {
   bool get isActive => OrderStatus.active.contains(status);
   bool get isClosed => OrderStatus.closed.contains(status);
 
-  /// The start OTP is readable (rpc my_order_otp) only in these states.
+  /// An OTP is readable (rpc my_order_otp) in these states: the START code
+  /// until the visit begins, then the END code while it is in progress.
   bool get showsOtp => isVisit && OrderStatus.otpVisible.contains(status);
+
+  /// While in progress, my_order_otp returns the code that finishes the visit.
+  bool get showsEndOtp => isVisit && status == OrderStatus.inProgress;
 
   /// The assigned partner shares their location from assignment until the visit ends.
   bool get isTrackable => isVisit && partnerId != null && OrderStatus.tracking.contains(status);
@@ -361,7 +365,7 @@ abstract final class OrderStatus {
   static const completed = 'completed';
   static const cancelled = 'cancelled';
 
-  static const otpVisible = {paid, assigned, enRoute, arrived};
+  static const otpVisible = {paid, assigned, enRoute, arrived, inProgress};
   static const tracking = {assigned, enRoute, arrived, inProgress};
   static const closed = {completed, cancelled, paymentFailed};
   static const active = {paid, assigned, confirmed, enRoute, arrived, inProgress};
@@ -453,7 +457,8 @@ class PartnerInfo {
         experienceYears: _num(r['experience_years']).toInt(),
         rating: _double(r['rating']),
         reviewCount: _num(r['review_count']).toInt(),
-        phone: _text(r['public_phone']),
+        // Never shown: customers reach partners through ALLCURO's care desk.
+        phone: '',
       );
 
   String get subtitle => [

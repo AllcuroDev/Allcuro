@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/partner_avatar.dart';
 import '../../../core/utils/currency.dart';
+import '../../partners/data/nearby.dart';
 import '../data/models/nurse.dart';
 import 'quick_booking/nurse_quick_booking_screen.dart' show bookingPath;
 
@@ -44,7 +45,15 @@ class _NurseSlotSheetState extends State<NurseSlotSheet> {
     final i = widget.nurse.shifts.indexWhere((s) => s.serviceId != null && s.serviceId == widget.serviceId);
     return i < 0 ? 0 : i;
   }();
-  String _slot = slotSheetTimes.first;
+  late String _slot = slotSheetTimes.firstWhere(_open, orElse: () => slotSheetTimes.first);
+
+  /// Freelancers can only be booked inside their availability windows.
+  bool _open(String slot) => availableAt(
+        dutyOn: widget.nurse.available,
+        isFreelance: widget.nurse.isFreelance,
+        windows: widget.nurse.windows,
+        at: slotTime(slot),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -128,6 +137,13 @@ class _NurseSlotSheetState extends State<NurseSlotSheet> {
                 ),
               const SizedBox(height: 10),
               const Text('Arrival time', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.ink)),
+              if (n.isFreelance) ...[
+                const SizedBox(height: 4),
+                Text(
+                  availabilityLabel(n.windows),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primary),
+                ),
+              ],
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -137,13 +153,13 @@ class _NurseSlotSheetState extends State<NurseSlotSheet> {
                     ChoiceChip(
                       label: Text(t, style: const TextStyle(fontSize: 12)),
                       selected: t == _slot,
-                      onSelected: (_) => setState(() => _slot = t),
+                      onSelected: _open(t) ? (_) => setState(() => _slot = t) : null,
                     ),
                 ],
               ),
               const SizedBox(height: 18),
               ElevatedButton(
-                onPressed: () {
+                onPressed: !_open(_slot) ? null : () {
                   final picked = n.shifts[_rate];
                   final path = bookingPath(
                     service: picked.serviceId ?? widget.serviceId,

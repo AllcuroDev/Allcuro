@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { AddressPicker } from '../components/AddressPicker'
+import { BookingAddress } from '../components/AddressPicker'
 import {
   CartIcon,
   CloseIcon,
   FileIcon,
   MinusIcon,
   PhoneIcon,
-  PinIcon,
   PlusIcon,
   SearchIcon,
   ShieldIcon,
@@ -32,7 +31,7 @@ import { toast } from '../lib/toast'
 import { navigate, useQuery } from '../router'
 import { requireLogin, useAuth } from '../state/auth'
 import type { CheckoutRequest } from '../lib/cashfree'
-import { checkoutPlace, hasAddress } from '../state/orders'
+import { checkoutPlace } from '../state/orders'
 import {
   addToCart,
   attachPrescription,
@@ -45,7 +44,7 @@ import {
   setQty,
   useCart,
 } from '../state/cart'
-import { fullAddress, useLocation } from '../state/location'
+import { addAddress, addressFormError, EMPTY_ADDRESS, pickBookingAddress, selectAddress, useLocation, type AddressForm } from '../state/location'
 
 // Order Medicines: search or upload a prescription → cart → pay → the order
 // shows in My Bookings with a delivery OTP and status timeline.
@@ -458,9 +457,11 @@ function RxThumb({ preview }: { preview?: string }) {
 /** Cart lines, prescription, delivery address, bill and payment. */
 export function MedicineCartPage() {
   const cart = useCart()
-  const { current } = useLocation()
+  const { current, saved } = useLocation()
   const { profile } = useAuth()
-  const [pickingAddress, setPickingAddress] = useState(false)
+  // A saved full address, or (first order) one typed here.
+  const chosen = pickBookingAddress(current, saved)
+  const [addrForm, setAddrForm] = useState<AddressForm>(EMPTY_ADDRESS)
   const [paying, setPaying] = useState(false)
   const { items, totals, count } = cart
   const lines = medicineBill(totals)
@@ -468,11 +469,13 @@ export function MedicineCartPage() {
   const orderTitle = `Medicine order · ${plural(count, 'item')}`
 
   const pay = () => {
-    if (!hasAddress(current)) {
-      toast('Please add the delivery address first.', 'danger')
-      return setPickingAddress(true)
-    }
-    requireLogin(() => setPaying(true), {
+    const err = chosen ? '' : addressFormError(addrForm)
+    if (err) return toast(err, 'danger')
+    requireLogin(() => {
+      if (!chosen) addAddress(addrForm)
+      else if (chosen.id !== current.id) selectAddress(chosen.id)
+      setPaying(true)
+    }, {
       title: 'Login to Order',
       subtitle: 'Verify your mobile number to place your medicine order',
     })
@@ -489,7 +492,7 @@ export function MedicineCartPage() {
       slot: 'Delivery today, within 3 hrs',
       patient: { name: profile?.name ?? '' },
       contactName: profile?.name || undefined,
-      ...checkoutPlace(current, profile?.city),
+      ...checkoutPlace(chosen ?? current, profile?.city),
     }
   }
 
@@ -564,15 +567,8 @@ export function MedicineCartPage() {
           <>
             <section className="form-section">
               <StepTitle n={3}>Delivery address</StepTitle>
-              <div className="address-box panel">
-                <PinIcon />
-                <span>
-                  <strong>{current.title}</strong>
-                  <small>{fullAddress(current)}</small>
-                </span>
-                <button type="button" className="link-btn" onClick={() => setPickingAddress(true)}>
-                  Change
-                </button>
+              <div className="panel">
+                <BookingAddress chosen={chosen} form={addrForm} onForm={setAddrForm} label="Delivery address" />
               </div>
             </section>
 
@@ -622,7 +618,6 @@ export function MedicineCartPage() {
       )}
       <CartAnnouncer />
 
-      {pickingAddress && <AddressPicker onClose={() => setPickingAddress(false)} />}
       {paying && (
         <PaymentDialog
           title={orderTitle}

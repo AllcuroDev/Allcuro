@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/app_config.dart';
 import '../../../../core/provider_role.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/requirement_tag.dart';
@@ -186,6 +187,7 @@ class _NurseHomeContent extends ConsumerWidget {
     final fullTime =
         ref.watch(authViewModelProvider.select((s) => s.valueOrNull?.engagement)) == PartnerEngagement.fullTime;
     final nextFree = nextAvailable(ref.watch(freelanceAvailabilityProvider));
+    final city = ref.watch(partnerCityProvider).valueOrNull;
 
     return ListView(
       padding: EdgeInsets.zero,
@@ -257,7 +259,7 @@ class _NurseHomeContent extends ConsumerWidget {
               if (isVerified && !fullTime)
                 _DutyStatusQuickBar(
                   isOnDuty: summary.isOnDuty,
-                  shiftTiming: nextFree == null ? 'Set your dates & times' : 'Next free: $nextFree',
+                  shiftTiming: nextFree == null ? 'No times set — families can’t book you' : 'Available: $nextFree',
                   onToggleDuty: (val) {
                     ref.read(nurseHomeViewModelProvider.notifier).toggleDutyStatus(val);
                   },
@@ -271,6 +273,29 @@ class _NurseHomeContent extends ConsumerWidget {
         // STAGE 1: ONBOARDING & ACTIVATION HUB (INCOMPLETE ONLY)
         // (Excluded from daily view when verified)
         // ========================================================
+        // Families are matched by city, and freelancers are bookable only in their times.
+        if (isVerified && city != null && city.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            child: _SetupNudge(
+              icon: Icons.location_city_outlined,
+              title: 'Add your city',
+              message: 'Families only see partners in their own city. Add yours so they can find you.',
+              action: 'Edit profile',
+              onTap: onOpenPublicProfile,
+            ),
+          ),
+        if (isVerified && !fullTime && nextFree == null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            child: _SetupNudge(
+              icon: Icons.event_available_outlined,
+              title: 'Set when you’re available',
+              message: 'Families can book you only during the times you set, e.g. today 12:00 PM – 9:00 PM.',
+              action: 'Set times',
+              onTap: onOpenAvailability,
+            ),
+          ),
         if (isRejected || isSuspended)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
@@ -523,9 +548,13 @@ class _DutyStatusQuickBar extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        shiftTiming,
-                        style: const TextStyle(fontSize: 11, color: AppColors.ink, fontWeight: FontWeight.w600),
+                      Flexible(
+                        child: Text(
+                          shiftTiming,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11, color: AppColors.ink, fontWeight: FontWeight.w600),
+                        ),
                       ),
                       const SizedBox(width: 4),
                       const Icon(Icons.edit_outlined, size: 12, color: AppColors.primary),
@@ -674,10 +703,11 @@ class _ActiveVisitActionCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Expanded(
+                // Partners never get the family's number: questions go through the care desk.
                 child: OutlinedButton.icon(
-                  onPressed: visit.contactPhone.isEmpty ? null : () => callNumber(context, visit.contactPhone),
-                  icon: const Icon(Icons.phone_in_talk, size: 14),
-                  label: const Text('Call', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  onPressed: () => callNumber(context, AppConfig.careDeskPhone),
+                  icon: const Icon(Icons.support_agent, size: 14),
+                  label: const Text('ALLCURO', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.ink,
                     side: const BorderSide(color: AppColors.border),
@@ -1195,3 +1225,47 @@ class _NurseCheckTile extends StatelessWidget {
   }
 }
 
+/// A one-line "finish this to get bookings" card on home.
+class _SetupNudge extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String message;
+  final String action;
+  final VoidCallback onTap;
+
+  const _SetupNudge({
+    required this.icon,
+    required this.title,
+    required this.message,
+    required this.action,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Surface(
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: const BoxDecoration(color: AppColors.amberSoft, shape: BoxShape.circle),
+            child: Icon(icon, size: 20, color: AppColors.warning),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: AppColors.ink)),
+                const SizedBox(height: 2),
+                Text(message, style: const TextStyle(fontSize: 11.5, height: 1.35, color: AppColors.mutedForeground)),
+              ],
+            ),
+          ),
+          TextButton(onPressed: onTap, child: Text(action, style: const TextStyle(fontWeight: FontWeight.w800))),
+        ],
+      ),
+    );
+  }
+}

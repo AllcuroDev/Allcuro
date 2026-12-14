@@ -6,8 +6,9 @@ import '../../data/models/nurse_visit_model.dart';
 import '../../data/visits_remote.dart';
 import '../visits/assigned_visits_provider.dart';
 
-final nurseVisitViewModelProvider =
-    AsyncNotifierProvider.autoDispose.family<NurseVisitViewModel, NurseVisit?, String>(NurseVisitViewModel.new);
+final nurseVisitViewModelProvider = AsyncNotifierProvider.autoDispose.family<NurseVisitViewModel, NurseVisit?, String>(
+  NurseVisitViewModel.new,
+);
 
 enum ReportSaveState { idle, saving, saved, failed }
 
@@ -122,9 +123,11 @@ class NurseVisitViewModel extends AutoDisposeFamilyAsyncNotifier<NurseVisit?, St
     }
   }
 
-  /// Completes the visit. [earlyReason] is required (≥ 10 chars) before the
-  /// booked time is up — checked here and again by the server.
-  Future<void> complete({String? earlyReason}) async {
+  /// Completes the visit with the patient's END OTP. False for a wrong OTP
+  /// (the server returns the row unchanged). [earlyReason] is required
+  /// (≥ 10 chars) before the booked time is up — checked here and again by
+  /// the server.
+  Future<bool> complete({String? earlyReason, required String endOtp}) async {
     final visit = state.valueOrNull;
     if (visit == null) throw const VisitActionException('This visit is no longer available.');
     final blocker = visit.completionBlocker(DateTime.now(), earlyReason: earlyReason);
@@ -133,6 +136,8 @@ class NurseVisitViewModel extends AutoDisposeFamilyAsyncNotifier<NurseVisit?, St
     _unsaved = null;
     // Send a given reason as is: the server decides "early" by its own clock
     // and ignores the reason once the booked time is over.
-    _apply(await VisitsRemote.completeVisit(_id, visit.report, earlyReason));
+    final done = await VisitsRemote.completeVisit(_id, visit.report, earlyReason, endOtp);
+    _apply(done);
+    return done.status == VisitStatus.completed;
   }
 }

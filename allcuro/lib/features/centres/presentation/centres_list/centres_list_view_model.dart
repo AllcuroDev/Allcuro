@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/centres_repository.dart';
+import '../../../partners/data/nearby_partners.dart';
 import '../../data/models/centre.dart';
 
 class CentresListViewModel extends AsyncNotifier<List<Centre>> {
   @override
   Future<List<Centre>> build() {
-    return ref.watch(centresRepositoryProvider).getAll();
+    return ref.watch(nearbyCentresProvider.future);
   }
 }
 

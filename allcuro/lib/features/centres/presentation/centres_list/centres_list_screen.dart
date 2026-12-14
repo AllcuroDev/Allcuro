@@ -10,6 +10,8 @@ import '../../../../core/ui/screen_header.dart';
 import '../../../../core/ui/surface.dart';
 import '../../../../core/utils/currency.dart';
 import '../../data/models/centre.dart';
+import '../../../partners/data/nearby.dart';
+import '../../../partners/data/nearby_partners.dart';
 import 'centres_list_view_model.dart';
 
 /// Same filters as the website's centres list (`CENTRE_FILTERS`): a centre
@@ -108,9 +110,9 @@ class _CentresListScreenState extends ConsumerState<CentresListScreen> {
               ),
               data: (centres) {
                 if (centres.isEmpty) {
-                  return const EmptyState(
+                  return EmptyState(
                     icon: Icons.apartment_rounded,
-                    title: 'No care centres listed yet',
+                    title: noneNearbyTitle(ref.watch(customerCityProvider), what: 'care centres'),
                     message: 'We are inspecting and onboarding care centres. '
                         'Call our care desk and we will help you find a bed.',
                   );

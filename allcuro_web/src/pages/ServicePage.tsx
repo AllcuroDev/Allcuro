@@ -1,11 +1,12 @@
 import { IconTile } from '../components/CareIcon'
 import { CheckIcon, ClockIcon, MinusIcon, UserIcon, BoltIcon, PhoneIcon, ShieldIcon } from '../components/Icons'
+import { useNearbyNurses } from '../state/nearby'
 import { NurseCard } from '../components/NurseCard'
 import { bookingPath } from '../data/booking'
 import { ActionBar, PageHead } from '../components/ui'
 import { categories, categoryById, categoryPath, isCompanionService } from '../data/categories'
 import { site } from '../data/site'
-import { nurses, type Nurse } from '../data/providers'
+import type { Nurse } from '../data/providers'
 import { useServices } from '../state/catalog'
 import { navigate } from '../router'
 import { requireLogin } from '../state/auth'
@@ -34,11 +35,13 @@ const canServe = (n: Nurse, s: { id: string; category: string }) =>
 /** One service: what's included, who can come, and the way into booking (the app's ServiceDetailScreen). */
 export function ServicePage({ id }: { id: string }) {
   const s = useServices().find((x) => x.id === id)
+  // Only professionals in the customer's city who are taking visits.
+  const nearby = useNearbyNurses()
   if (!s) return <NotFound />
   const cat = categoryById[s.category] ?? categories[0]
   if (!cat) return <NotFound />
   const companion = isCompanionService(s)
-  const pros = companion ? [] : nurses.filter((n) => canServe(n, s))
+  const pros = companion ? [] : nearby.list.filter((n) => canServe(n, s))
 
   const book = () => requireLogin(() => navigate(bookingPath({ service: s.id })))
 
@@ -128,7 +131,7 @@ export function ServicePage({ id }: { id: string }) {
               </div>
             ) : (
               <p className="panel muted">
-                Book now and our care desk assigns a verified {s.professional.toLowerCase()} near you. You’ll see who is
+                {nearby.city ? `No ALLCURO professionals in ${nearby.city} yet. ` : ''}Book now and our care desk assigns a verified {s.professional.toLowerCase()} near you. You’ll see who is
                 coming, their ID and a visit OTP in My Bookings.
               </p>
             )}

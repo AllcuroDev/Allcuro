@@ -93,12 +93,19 @@ interface PartnerRow {
   room_types: string[]
   photos: string[]
   licence_no: string
-  public_phone: string
   price_per_day: number | null
   price_per_month: number | null
   discount_percent: number
   rating: number | null
   review_count: number
+  city_key: string | null
+  is_freelance: boolean | null
+}
+
+interface WindowRow {
+  partner_id: string
+  starts_at: string
+  ends_at: string
 }
 
 interface OfferingRow {
@@ -179,7 +186,7 @@ const toService = (r: ServiceRow): Service => ({
   quickBookRank: r.quick_book_rank ?? undefined,
 })
 
-function toNurse(p: PartnerRow, offers: OfferingRow[]): Nurse {
+function toNurse(p: PartnerRow, offers: OfferingRow[], windows: WindowRow[]): Nurse {
   return {
     id: p.slug,
     partnerId: p.id,
@@ -208,6 +215,11 @@ function toNurse(p: PartnerRow, offers: OfferingRow[]): Nurse {
     serviceIds: offers.flatMap((o) => (o.service_id ? [o.service_id] : [])),
     employment: (p.employment_type || 'Full-time') as Nurse['employment'],
     available: p.is_available,
+    cityKey: p.city_key ?? '',
+    isFreelance: p.is_freelance === true,
+    windows: windows
+      .map((w) => ({ start: new Date(w.starts_at), end: new Date(w.ends_at) }))
+      .sort((a, b) => a.start.getTime() - b.start.getTime()),
   }
 }
 
@@ -237,8 +249,8 @@ function toCentre(p: PartnerRow): Centre {
     services: p.services_included,
     roomTypes: p.room_types,
     about: p.bio,
-    phone: p.public_phone || site.phoneDisplay,
     available: p.is_available !== false,
+    cityKey: p.city_key ?? '',
   }
 }
 
@@ -279,7 +291,7 @@ async function load() {
     return
   }
   const db = supabase
-  const [cats, svcs, partners, offers, eq, meds, faq, settings] = await Promise.all([
+  const [cats, svcs, partners, offers, eq, meds, faq, settings, wins] = await Promise.all([
     db.from('service_categories').select('id, slug, label, blurb, icon, art, ink, wash, href, image_url').eq('is_active', true).order('sort_order'),
     db
       .from('services')
@@ -292,6 +304,7 @@ async function load() {
     db.from('medicines').select('id, name, pack, category, mrp, price, rx, image_url').eq('is_active', true).order('sort_order'),
     db.from('faqs').select('question, answer').eq('is_active', true).order('sort_order'),
     db.from('site_settings').select('key, value'),
+    db.from('partner_availability_public').select('partner_id, starts_at, ends_at').order('starts_at'),
   ])
 
   const failed = [cats, svcs, partners, offers, eq, meds, faq, settings].find((r) => r.error)
@@ -311,10 +324,12 @@ async function load() {
   for (const o of (offers.data ?? []) as OfferingRow[]) {
     offersBy.set(o.partner_id, [...(offersBy.get(o.partner_id) ?? []), o])
   }
+  const winsBy = new Map<string, WindowRow[]>()
+  for (const w of (wins.data ?? []) as WindowRow[]) winsBy.set(w.partner_id, [...(winsBy.get(w.partner_id) ?? []), w])
   const partnerRows = (partners.data ?? []) as PartnerRow[]
   refill(
     nurses,
-    partnerRows.filter((p) => p.kind !== 'centre').map((p) => toNurse(p, offersBy.get(p.id) ?? [])),
+    partnerRows.filter((p) => p.kind !== 'centre').map((p) => toNurse(p, offersBy.get(p.id) ?? [], winsBy.get(p.id) ?? [])),
   )
   refill(centres, partnerRows.filter((p) => p.kind === 'centre').map(toCentre))
 

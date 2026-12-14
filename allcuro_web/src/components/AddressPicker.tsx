@@ -3,9 +3,13 @@ import {
   addAddress,
   addressForm,
   deleteAddress,
+  detectCityArea,
   detectGpsLocation,
   editAddress,
   fullAddress,
+  isBookable,
+  addressFormError,
+  EMPTY_ADDRESS,
   selectAddress,
   useLocation,
   type AddressForm,
@@ -13,11 +17,12 @@ import {
   type UserAddress,
 } from '../state/location'
 import { CheckIcon, NavigateIcon, PencilIcon, PinIcon, PlusIcon, TrashIcon } from './Icons'
-import { Field, Modal, Spinner } from './ui'
+import { Field, Screen, Spinner } from './ui'
 import { toast } from '../lib/toast'
 
-// The app's LocationSheet: pick a saved address, use GPS, or add / edit / remove one.
-// Signed in, every change is saved to the account (state/location.ts).
+// The app's LocationSheet as a full page: pick a saved address, add / edit /
+// remove one. Signed in, every change is saved to the account (state/location.ts).
+// Visit addresses are always typed in full: GPS only suggests the city and area.
 
 const TAGS: { tag: AddressTag; label: string }[] = [
   { tag: 'home', label: 'Home' },
@@ -26,24 +31,95 @@ const TAGS: { tag: AddressTag; label: string }[] = [
   { tag: 'other', label: 'Other' },
 ]
 
-const EMPTY: AddressForm = { houseNo: '', landmark: '', locality: '', tag: 'home' }
+/** The address fields; "Fill city from my location" only suggests city + area. */
+export function AddressFields({ form, onChange }: { form: AddressForm; onChange: (f: AddressForm) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  const fill = async () => {
+    setBusy(true)
+    setNote('')
+    try {
+      const { area, city } = await detectCityArea()
+      onChange({ ...form, city, locality: form.locality || area })
+      setNote('City and area filled from your location — please check them.')
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : 'We couldn’t get your location.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="addr-form" role="group" aria-label="Address">
+      <Field
+        label="Flat / House No / Building *"
+        placeholder="e.g. Flat 402, Green Glen Palms"
+        value={form.houseNo}
+        onChange={(e) => onChange({ ...form, houseNo: e.target.value })}
+      />
+      <Field
+        label="Street & landmark *"
+        placeholder="e.g. 12th Main Road, near City Hospital"
+        value={form.landmark}
+        onChange={(e) => onChange({ ...form, landmark: e.target.value })}
+      />
+      <Field
+        label="Area / Locality *"
+        placeholder="e.g. Indiranagar"
+        value={form.locality}
+        onChange={(e) => onChange({ ...form, locality: e.target.value })}
+      />
+      <div className="form-row">
+        <Field label="City *" placeholder="e.g. Bengaluru" value={form.city} onChange={(e) => onChange({ ...form, city: e.target.value })} />
+        <Field
+          label="PIN code *"
+          inputMode="numeric"
+          placeholder="560038"
+          value={form.pincode}
+          onChange={(e) => onChange({ ...form, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })}
+        />
+      </div>
+      <button type="button" className="link-btn" onClick={() => void fill()} disabled={busy}>
+        {busy ? <Spinner /> : <NavigateIcon size={16} />} Fill city & area from my location
+      </button>
+      {note && <small className="muted">{note}</small>}
+      <span className="field-label">Save as</span>
+      <div className="chip-row">
+        {TAGS.map((t) => (
+          <button
+            key={t.tag}
+            type="button"
+            className={`chip ${form.tag === t.tag ? 'is-active' : ''}`}
+            aria-pressed={form.tag === t.tag}
+            onClick={() => onChange({ ...form, tag: t.tag })}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
 
-export function AddressPicker({ onClose }: { onClose: () => void }) {
+/**
+ * Pick / add / edit addresses. `forBooking`: only typed addresses can be
+ * chosen (no "current location"), as a visit needs the exact address.
+ */
+export function AddressPicker({ onClose, forBooking = false }: { onClose: () => void; forBooking?: boolean }) {
   const { current, saved } = useLocation()
+  const list = forBooking ? saved.filter(isBookable) : saved
   // null: list only; 'new': adding; else the id being edited.
-  const [editing, setEditing] = useState<string | null>(null)
-  const adding = editing !== null
+  const [editing, setEditing] = useState<string | null>(list.length ? null : 'new')
   const [detecting, setDetecting] = useState(false)
-  const [form, setForm] = useState<AddressForm>(EMPTY)
+  const [form, setForm] = useState<AddressForm>(EMPTY_ADDRESS)
   const [error, setError] = useState('')
   const [gpsError, setGpsError] = useState('')
 
-  const useGps = async () => {
+  const detectHere = async () => {
     setDetecting(true)
     setGpsError('')
     try {
       await detectGpsLocation()
-      toast('📍 Location updated to your current position')
+      toast('📍 Showing care near your current location')
       onClose()
     } catch (e) {
       setGpsError(e instanceof Error ? e.message : 'We couldn’t get your location.')
@@ -53,10 +129,8 @@ export function AddressPicker({ onClose }: { onClose: () => void }) {
   }
 
   const save = () => {
-    if (!form.houseNo.trim()) {
-      setError('Please enter flat / house number')
-      return
-    }
+    const err = addressFormError(form)
+    if (err) return setError(err)
     if (editing && editing !== 'new') {
       editAddress(editing, form)
       toast('📍 Address updated')
@@ -66,12 +140,6 @@ export function AddressPicker({ onClose }: { onClose: () => void }) {
     addAddress(form)
     toast('📍 Address saved and selected')
     onClose()
-  }
-
-  const startAdd = () => {
-    setForm(EMPTY)
-    setError('')
-    setEditing('new')
   }
 
   const startEdit = (a: UserAddress) => {
@@ -87,28 +155,58 @@ export function AddressPicker({ onClose }: { onClose: () => void }) {
     toast('Address removed', 'info')
   }
 
+  if (editing !== null)
+    return (
+      <Screen
+        title={editing === 'new' ? 'Add address' : 'Edit address'}
+        subtitle="Type the exact address so the professional reaches the right door."
+        onClose={() => (list.length ? setEditing(null) : onClose())}
+      >
+        <div className="panel">
+          <AddressFields form={form} onChange={setForm} />
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="screen-actions">
+            <button type="button" className="btn btn-primary btn-lg" onClick={save}>
+              {editing === 'new' ? 'Save address' : 'Save changes'}
+            </button>
+          </div>
+        </div>
+      </Screen>
+    )
+
   return (
-    <Modal onClose={onClose} labelledBy="addr-title">
-      <h2 id="addr-title" className="login-title">
-        Select care location
-      </h2>
-      <p className="login-sub">Nurses and deliveries are sent to this address.</p>
+    <Screen title="Select care location" subtitle="Professionals and deliveries are sent to this address." onClose={onClose}>
+      <div className="stack">
+        {!forBooking && (
+          <>
+            <button type="button" className="addr-action" onClick={() => void detectHere()} disabled={detecting}>
+              <span className="addr-action-icon">{detecting ? <Spinner /> : <NavigateIcon size={18} />}</span>
+              <span>
+                <strong>{detecting ? 'Detecting your location…' : 'Use current location'}</strong>
+                <small>Shows care available near you</small>
+              </span>
+            </button>
+            {gpsError && (
+              <p className="form-error" role="alert">
+                {gpsError}
+              </p>
+            )}
+          </>
+        )}
 
-      <button type="button" className="addr-action" onClick={useGps} disabled={detecting}>
-        <span className="addr-action-icon">{detecting ? <Spinner /> : <NavigateIcon size={18} />}</span>
-        <span>
-          <strong>{detecting ? 'Detecting your location…' : 'Use current location'}</strong>
-          <small>Fastest nurse dispatch in your area</small>
-        </span>
-      </button>
-      {gpsError && (
-        <p className="form-error" role="alert">
-          {gpsError}
-        </p>
-      )}
-
-      {!adding ? (
-        <button type="button" className="addr-action" onClick={startAdd}>
+        <button
+          type="button"
+          className="addr-action"
+          onClick={() => {
+            setForm(EMPTY_ADDRESS)
+            setError('')
+            setEditing('new')
+          }}
+        >
           <span className="addr-action-icon">
             <PlusIcon />
           </span>
@@ -117,80 +215,85 @@ export function AddressPicker({ onClose }: { onClose: () => void }) {
             <small>Home, clinic, hospital or a relative’s house</small>
           </span>
         </button>
-      ) : (
-        <div className="addr-form" role="group" aria-label={editing === 'new' ? 'New address' : 'Edit address'}>
-          {editing !== 'new' && <strong className="addr-form-title">Edit address</strong>}
-          <Field
-            label="Flat / House No / Building"
-            value={form.houseNo}
-            onChange={(e) => setForm({ ...form, houseNo: e.target.value })}
-            autoFocus
-          />
-          <Field label="Street / Landmark" value={form.landmark} onChange={(e) => setForm({ ...form, landmark: e.target.value })} />
-          <Field
-            label="Area & City"
-            placeholder="Indiranagar, Bengaluru"
-            value={form.locality}
-            onChange={(e) => setForm({ ...form, locality: e.target.value })}
-          />
-          <span className="field-label">Save as</span>
-          <div className="chip-row">
-            {TAGS.map((t) => (
-              <button
-                key={t.tag}
-                type="button"
-                className={`chip ${form.tag === t.tag ? 'is-active' : ''}`}
-                aria-pressed={form.tag === t.tag}
-                onClick={() => setForm({ ...form, tag: t.tag })}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          {error && <p className="form-error">{error}</p>}
-          <div className="row-actions">
-            <button type="button" className="btn btn-outline" onClick={() => setEditing(null)}>
-              Cancel
-            </button>
-            <button type="button" className="btn btn-primary" onClick={save}>
-              {editing === 'new' ? 'Save address' : 'Save changes'}
-            </button>
-          </div>
-        </div>
-      )}
 
-      <span className="eyebrow addr-saved-label">SAVED ADDRESSES</span>
-      <ul className="addr-list">
-        {saved.map((a) => (
-          <li key={a.id} className="addr-row">
-            <button
-              type="button"
-              className={`addr-item ${a.id === current.id ? 'is-active' : ''}`}
-              aria-pressed={a.id === current.id}
-              onClick={() => {
-                selectAddress(a.id)
-                toast(`📍 Location changed to ${a.title}`)
-                onClose()
-              }}
-            >
-              <PinIcon />
-              <span>
-                <strong>{a.title}</strong>
-                <small>{fullAddress(a)}</small>
-              </span>
-              {a.id === current.id && <CheckIcon />}
-            </button>
-            <div className="addr-tools">
-              <button type="button" className="icon-btn" onClick={() => startEdit(a)} aria-label={`Edit ${a.title}`}>
-                <PencilIcon />
+        {list.length > 0 && <span className="eyebrow addr-saved-label">SAVED ADDRESSES</span>}
+        <ul className="addr-list">
+          {list.map((a) => (
+            <li key={a.id} className="addr-row">
+              <button
+                type="button"
+                className={`addr-item ${a.id === current.id ? 'is-active' : ''}`}
+                aria-pressed={a.id === current.id}
+                onClick={() => {
+                  selectAddress(a.id)
+                  toast(`📍 ${a.title} selected`)
+                  onClose()
+                }}
+              >
+                <PinIcon />
+                <span>
+                  <strong>{a.title}</strong>
+                  <small>{fullAddress(a)}</small>
+                </span>
+                {a.id === current.id && <CheckIcon />}
               </button>
-              <button type="button" className="icon-btn" onClick={() => remove(a)} aria-label={`Remove ${a.title}`}>
-                <TrashIcon size={16} />
-              </button>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </Modal>
+              {a.id !== 'gps' && (
+                <div className="addr-tools">
+                  <button type="button" className="icon-btn" onClick={() => startEdit(a)} aria-label={`Edit ${a.title}`}>
+                    <PencilIcon />
+                  </button>
+                  <button type="button" className="icon-btn" onClick={() => remove(a)} aria-label={`Remove ${a.title}`}>
+                    <TrashIcon size={16} />
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Screen>
+  )
+}
+
+/**
+ * The visit address on a booking form. With a saved address: it, with Change
+ * (pick another or add one). First booking: the full address typed in place —
+ * the page saves it (addAddress) when the customer books.
+ */
+export function BookingAddress({
+  chosen,
+  form,
+  onForm,
+  label = 'Service address',
+}: {
+  chosen: UserAddress | null
+  form: AddressForm
+  onForm: (f: AddressForm) => void
+  label?: string
+}) {
+  const [picking, setPicking] = useState(false)
+  if (!chosen)
+    return (
+      <div className="field">
+        <span className="field-label">{label} — your full address</span>
+        <p className="muted small">We need the exact address for the visit. It’s saved to your account for next time.</p>
+        <AddressFields form={form} onChange={onForm} />
+      </div>
+    )
+  return (
+    <div className="field">
+      <span className="field-label">{label}</span>
+      <div className="address-box">
+        <PinIcon />
+        <span>
+          <strong>{chosen.title}</strong>
+          <small>{fullAddress(chosen)}</small>
+        </span>
+        <button type="button" className="link-btn" onClick={() => setPicking(true)}>
+          Change
+        </button>
+      </div>
+      {picking && <AddressPicker forBooking onClose={() => setPicking(false)} />}
+    </div>
   )
 }

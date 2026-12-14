@@ -190,6 +190,10 @@ class Order {
   final String paymentStatus;
   final String paymentMethod;
 
+  /// Cashfree order id / payment id — shown on the payment receipt.
+  final String cfOrderId;
+  final String cfPaymentId;
+
   /// See [OrderStatus].
   final String status;
   final String? partnerId;
@@ -236,6 +240,8 @@ class Order {
     required this.amount,
     this.paymentStatus = 'pending',
     this.paymentMethod = '',
+    this.cfOrderId = '',
+    this.cfPaymentId = '',
     required this.status,
     this.partnerId,
     this.paidAt,
@@ -282,6 +288,8 @@ class Order {
       amount: _num(r['amount']),
       paymentStatus: _text(r['payment_status']).isEmpty ? 'pending' : _text(r['payment_status']),
       paymentMethod: _text(r['payment_method']),
+      cfOrderId: _text(r['cf_order_id']),
+      cfPaymentId: _text(r['cf_payment_id']),
       status: _text(r['status']),
       partnerId: partner.isEmpty ? null : partner,
       paidAt: _date(r['paid_at']),
@@ -308,6 +316,9 @@ class Order {
 
   /// Money was taken at some point (refunded orders were paid first).
   bool get wasPaid => isPaid || isRefunded;
+
+  /// A payment receipt exists once money was taken (paid, or paid then refunded).
+  bool get hasReceipt => wasPaid && paidAt != null;
 
   /// Active & upcoming (web `isActive`): paid…in progress.
   bool get isActive => OrderStatus.active.contains(status);

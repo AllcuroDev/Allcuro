@@ -116,6 +116,8 @@ export interface PartnerRecord {
   review_count: number;
   allcuro_code: string | null;
   admin_note: string;
+  /** Admin's on/off switch: false hides an approved partner and blocks new bookings. */
+  is_active: boolean;
   site_visit_at: string | null;
   reviewed_at: string | null;
   phone: string;

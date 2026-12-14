@@ -345,6 +345,7 @@ function applySettings(contact?: Record<string, string>, home?: Record<string, s
     if (contact.phone) site.phoneHref = `tel:${contact.phone.replace(/[^\d+]/g, '')}`
     if (contact.whatsapp) site.whatsappHref = `https://wa.me/${contact.whatsapp.replace(/\D/g, '')}`
     if (contact.email) site.email = contact.email
+    if (contact.address) site.address = contact.address
     if (contact.cities) site.cities = String(contact.cities).split(',').map((c) => c.trim()).filter(Boolean)
   }
   if (home) {

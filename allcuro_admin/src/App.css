@@ -3131,3 +3131,12 @@
 .centre-inventory { display: grid; gap: 16px; }
 .centre-inventory h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 800; }
 .bed-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* Team: section checkboxes for a sub-admin */
+.team-section-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 6px; }
+.team-section-option { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 10px; cursor: pointer; background: #fff; }
+.team-section-option.is-on { border-color: #26593B; background: #E7F4EB; }
+.team-section-option input { margin-top: 3px; accent-color: #26593B; }
+.team-section-option span { display: flex; flex-direction: column; gap: 2px; }
+.team-section-option b { font-size: 13px; font-weight: 700; color: var(--ink-primary); }
+.team-section-option small { font-size: 11.5px; color: var(--ink-secondary, #6b7280); line-height: 1.35; }

@@ -73,8 +73,8 @@ alter table public.customer_addresses enable row level security;
 drop policy if exists "Customers manage own addresses" on public.customer_addresses;
 create policy "Customers manage own addresses"
   on public.customer_addresses for all to authenticated
-  using (user_id = auth.uid() or is_admin())
-  with check (user_id = auth.uid() or is_admin());
+  using (user_id = auth.uid() or has_admin_section('orders'))
+  with check (user_id = auth.uid() or has_admin_section('orders'));
 revoke all on public.customer_addresses from anon;
 grant select, insert, update, delete on public.customer_addresses to authenticated;
 
@@ -173,7 +173,7 @@ declare
   first_at timestamptz;
   last_at timestamptz;
 begin
-  if not is_admin() then raise exception 'Admins only.'; end if;
+  if not has_admin_section('payouts') then raise exception 'Admins only.'; end if;
   select coalesce(sum(amount), 0), count(*), min(earned_at), max(earned_at)
     into total, n, first_at, last_at
   from partner_earnings where partner_id = p_partner and status = 'pending';
@@ -192,7 +192,7 @@ returns public.partner_payouts language plpgsql security definer set search_path
 declare
   po partner_payouts;
 begin
-  if not is_admin() then raise exception 'Admins only.'; end if;
+  if not has_admin_section('payouts') then raise exception 'Admins only.'; end if;
   if p_status not in ('paid', 'failed') then raise exception 'Status must be paid or failed.'; end if;
   update partner_payouts set
     status = p_status,
@@ -215,18 +215,18 @@ alter table public.partner_payouts enable row level security;
 drop policy if exists "Earnings: own partner rows, admin all" on public.partner_earnings;
 create policy "Earnings: own partner rows, admin all"
   on public.partner_earnings for select to authenticated
-  using (is_admin() or partner_id in (select my_partner_ids()));
+  using (has_admin_section('payouts', 'analytics') or partner_id in (select my_partner_ids()));
 drop policy if exists "Earnings: admin edits" on public.partner_earnings;
 create policy "Earnings: admin edits"
-  on public.partner_earnings for update to authenticated using (is_admin()) with check (is_admin());
+  on public.partner_earnings for update to authenticated using (has_admin_section('payouts')) with check (has_admin_section('payouts'));
 
 drop policy if exists "Payouts: own partner rows, admin all" on public.partner_payouts;
 create policy "Payouts: own partner rows, admin all"
   on public.partner_payouts for select to authenticated
-  using (is_admin() or partner_id in (select my_partner_ids()));
+  using (has_admin_section('payouts') or partner_id in (select my_partner_ids()));
 drop policy if exists "Payouts: admin edits" on public.partner_payouts;
 create policy "Payouts: admin edits"
-  on public.partner_payouts for update to authenticated using (is_admin()) with check (is_admin());
+  on public.partner_payouts for update to authenticated using (has_admin_section('payouts')) with check (has_admin_section('payouts'));
 
 revoke all on public.partner_earnings, public.partner_payouts from anon;
 grant select, update on public.partner_earnings, public.partner_payouts to authenticated;
@@ -235,7 +235,7 @@ grant select, update on public.partner_earnings, public.partner_payouts to authe
 create or replace function public.partners_commission_guard()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if not is_admin() and auth.uid() is not null
+  if not has_admin_section('verification', 'payouts') and auth.uid() is not null
      and coalesce(current_setting('allcuro.system', true), '') <> 'on' then
     new.commission_percent := case when tg_op = 'INSERT' then null else old.commission_percent end;
   end if;
@@ -367,6 +367,17 @@ create trigger orders_notify after update of status, partner_id on public.orders
 create or replace function public.partners_notify()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  -- Admin's on/off switch, while the partner stays approved.
+  if new.is_active is distinct from old.is_active and new.status = 'approved' and new.status is not distinct from old.status then
+    if new.is_active then
+      perform notify(new.user_id, 'partner', 'account', 'Your profile is active again',
+        'Families can find and book you on ALLCURO again.', null, '');
+    else
+      perform notify(new.user_id, 'partner', 'account', 'Your profile was turned off by ALLCURO',
+        coalesce(nullif(new.admin_note, ''), 'You won''t get new bookings for now. Contact the ALLCURO care desk.'), null, '');
+    end if;
+    return new;
+  end if;
   if new.status is not distinct from old.status then return new; end if;
   case new.status
     when 'approved' then
@@ -387,7 +398,7 @@ begin
 end $$;
 
 drop trigger if exists partners_notify on public.partners;
-create trigger partners_notify after update of status on public.partners
+create trigger partners_notify after update of status, is_active on public.partners
   for each row execute procedure public.partners_notify();
 
 -- Payout paid → the partner's inbox.
@@ -468,7 +479,7 @@ begin
           left(coalesce(p_note, ''), 1000))
   returning * into a;
   -- Every admin gets it in their inbox too (the panel also listens live).
-  for adm in select id from profiles where role = 'admin' loop
+  for adm in select id from admin_recipients('live_ops') as id loop
     perform notify(adm.id, 'admin', 'sos', 'SOS from a ' || as_who || coalesce(' · ' || o.code, ''),
       coalesce(nullif(a.note, ''), 'Call them now.'), p_order, '');
   end loop;
@@ -481,7 +492,7 @@ returns public.sos_alerts language plpgsql security definer set search_path = pu
 declare
   a sos_alerts;
 begin
-  if not is_admin() then raise exception 'Admins only.'; end if;
+  if not has_admin_section('live_ops') then raise exception 'Admins only.'; end if;
   if p_status not in ('acknowledged', 'resolved') then raise exception 'Status must be acknowledged or resolved.'; end if;
   select * into a from sos_alerts where id = p_alert for update;
   if not found then raise exception 'Alert not found.'; end if;
@@ -507,7 +518,7 @@ end $$;
 alter table public.sos_alerts enable row level security;
 drop policy if exists "SOS: own alerts, admin all" on public.sos_alerts;
 create policy "SOS: own alerts, admin all"
-  on public.sos_alerts for select to authenticated using (raised_by = auth.uid() or is_admin());
+  on public.sos_alerts for select to authenticated using (raised_by = auth.uid() or has_admin_section('live_ops'));
 revoke all on public.sos_alerts from anon;
 grant select on public.sos_alerts to authenticated;
 
@@ -617,8 +628,8 @@ begin
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "Centre owner manages, admin all" on public.%I', t);
     execute format($p$create policy "Centre owner manages, admin all" on public.%I for all to authenticated
-      using (is_admin() or partner_id in (select my_partner_ids()))
-      with check (is_admin() or partner_id in (select my_partner_ids()))$p$, t);
+      using (has_admin_section('centres_beds', 'verification') or partner_id in (select my_partner_ids()))
+      with check (has_admin_section('centres_beds', 'verification') or partner_id in (select my_partner_ids()))$p$, t);
     execute format('revoke all on public.%I from anon', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
   end loop;

@@ -37,6 +37,7 @@ supabase functions deploy nuid
 supabase functions deploy doctor
 supabase functions deploy payments --no-verify-jwt   # Cashfree's webhook has no Supabase JWT;
                                                       # /create and /verify check the user's JWT themselves
+supabase functions deploy push --no-verify-jwt       # called by the database (x-push-secret); setup: ../PUSH_SETUP.md
 ```
 
 Before `payments` works, run `supabase/orders.sql` (repo root) in the SQL editor and add the

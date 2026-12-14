@@ -10,6 +10,7 @@ import '../features/auth/presentation/splash_screen.dart';
 import '../features/auth/presentation/welcome_screen.dart';
 import '../features/bookings/presentation/bookings_screen.dart';
 import '../features/bookings/presentation/order_detail_screen.dart';
+import '../features/bookings/presentation/receipt_screen.dart';
 import '../features/centres/presentation/booking/centre_booking_screen.dart';
 import '../features/centres/presentation/centre_detail/centre_detail_screen.dart';
 import '../features/centres/presentation/centres_list/centres_list_screen.dart';
@@ -151,6 +152,13 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/bookings/:id',
       builder: (context, state) => OrderDetailScreen(
+        orderId: state.pathParameters['id']!,
+      ),
+    ),
+    // Payment receipt for a paid booking (view + download PDF).
+    GoRoute(
+      path: '/bookings/:id/receipt',
+      builder: (context, state) => ReceiptScreen(
         orderId: state.pathParameters['id']!,
       ),
     ),

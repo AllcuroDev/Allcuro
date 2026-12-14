@@ -18,6 +18,9 @@ class SiteContact {
   final String whatsapp;
   final String email;
 
+  /// Office address for receipts (contact.address); '' until the admin sets one.
+  final String address;
+
   /// "Cities served" (contact.cities, comma separated in the admin).
   final List<String> cities;
 
@@ -26,6 +29,7 @@ class SiteContact {
     this.phone = '',
     this.whatsapp = '',
     this.email = '',
+    this.address = '',
     this.cities = defaultServedCities,
   });
 
@@ -55,6 +59,7 @@ class SiteContact {
       phone: s('phone'),
       whatsapp: s('whatsapp'),
       email: s('email'),
+      address: s('address'),
       cities: cities.isEmpty ? defaultServedCities : cities,
     );
   }

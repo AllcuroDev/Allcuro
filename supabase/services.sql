@@ -91,27 +91,27 @@ drop policy if exists "Anyone can view active service categories" on public.serv
 create policy "Anyone can view active service categories"
   on public.service_categories for select
   to anon, authenticated
-  using (is_active or is_admin());
+  using (is_active or has_admin_section('services'));
 
 drop policy if exists "Admins manage service categories" on public.service_categories;
 create policy "Admins manage service categories"
   on public.service_categories for all
   to authenticated
-  using (is_admin())
-  with check (is_admin());
+  using (has_admin_section('services'))
+  with check (has_admin_section('services'));
 
 drop policy if exists "Anyone can view active services" on public.services;
 create policy "Anyone can view active services"
   on public.services for select
   to anon, authenticated
-  using (is_active or is_admin());
+  using (is_active or has_admin_section('services'));
 
 drop policy if exists "Admins manage services" on public.services;
 create policy "Admins manage services"
   on public.services for all
   to authenticated
-  using (is_admin())
-  with check (is_admin());
+  using (has_admin_section('services'))
+  with check (has_admin_section('services'));
 
 grant select on public.service_categories, public.services to anon, authenticated;
 grant insert, update, delete on public.service_categories, public.services to authenticated;
@@ -135,17 +135,17 @@ create policy "Anyone can view service images"
 drop policy if exists "Admins upload service images" on storage.objects;
 create policy "Admins upload service images"
   on storage.objects for insert to authenticated
-  with check (bucket_id = 'service-images' and is_admin());
+  with check (bucket_id = 'service-images' and has_admin_section('services'));
 
 drop policy if exists "Admins update service images" on storage.objects;
 create policy "Admins update service images"
   on storage.objects for update to authenticated
-  using (bucket_id = 'service-images' and is_admin());
+  using (bucket_id = 'service-images' and has_admin_section('services'));
 
 drop policy if exists "Admins delete service images" on storage.objects;
 create policy "Admins delete service images"
   on storage.objects for delete to authenticated
-  using (bucket_id = 'service-images' and is_admin());
+  using (bucket_id = 'service-images' and has_admin_section('services'));
 
 -- ------------------------------------------------------------------------------
 -- 4. SEED — generated from allcuro_web/src/data/{categories,services}.ts, which
@@ -215,6 +215,17 @@ insert into public.services (id, name, category_id, extra_category_ids, subcateg
   ('hospital-visit-companion', 'Hospital Visit Companion', 'Hospital Companion', array['Elder Care'], 'Hospital Visit', 'Non-clinical support during a hospital visit, including wayfinding, waiting support, belongings and family updates with consent.', 'Meet at home or hospital entrance; wayfinding to OPD, labs, scans & pharmacy; waiting-room support and queue help; minding belongings & documents; family updates with consent.', 'Medical care, medication, clinical decisions, signing consent forms or transport fare.', 'Up to 4 hr', 'Hospital Companion', '₹999', 999, 'Extra time ₹199/hr', 'Popular', 'companionship', 49),
   ('full-day-hospital-companion', 'Full-Day Hospital Companion', 'Hospital Companion', array['Elder Care'], 'Hospital Visit', 'A companion stays with the patient through a long hospital day — day-care procedures, dialysis or multiple tests.', 'Everything in a hospital visit; meal & refreshment reminders; help between departments; collecting reports; family updates with consent.', 'Medical care, medication, clinical decisions or overnight stay.', 'Up to 8 hr', 'Hospital Companion', '₹1,699', 1699, 'Extra time ₹199/hr', '', 'caregiver', 50),
   ('admission-discharge-companion', 'Admission & Discharge Support', 'Hospital Companion', array['Elder Care'], 'Admission & Discharge', 'Non-clinical help through hospital admission or discharge paperwork and waiting.', 'Queue & desk support; carrying belongings; collecting discharge summary, bills & reports; settling the patient in; family updates with consent.', 'Paying bills on your behalf, insurance decisions, medical care or transport fare.', '3–5 hr', 'Hospital Companion', '₹1,299', 1299, '', 'Value', 'clipboard', 51)
+on conflict (id) do nothing;
+
+-- Doctor specialities, added Dec 2026.
+insert into public.services (id, name, category_id, extra_category_ids, subcategory, description, includes, not_included, duration, professional, price, price_from, notes, badge, icon, sort_order) values
+  ('general-physician-home-visit', 'General Physician', 'Doctor Care', '{}', 'Doctor', 'A general physician examines the patient at home for common illnesses and ongoing conditions.', 'History; examination; medical advice; prescription where appropriate.', 'Emergency services; lab tests.', '30–45 min', 'MBBS Doctor', '₹999+', 999, '', 'Popular', 'doctor', 35),
+  ('gynaecologist-home-visit', 'Gynaecologist', 'Doctor Care', '{}', 'Specialist', 'A gynaecologist consults at home on women''s health, pregnancy and menstrual concerns.', 'History; examination as appropriate; advice; prescription where appropriate.', 'Procedures; scans; emergency obstetric care.', '30–45 min', 'Gynaecologist (MD/MS/DNB)', '₹1,499+', 1499, '', 'Advanced', 'pregnancy', 36),
+  ('pediatrics-home-visit', 'Pediatrics', 'Doctor Care', '{}', 'Specialist', 'A paediatrician checks infants and children at home for illness, growth and development.', 'History; examination; growth review; advice; prescription where appropriate.', 'Vaccines; lab tests; emergency care.', '30–45 min', 'Paediatrician (MD/DNB)', '₹1,499+', 1499, '', 'Advanced', 'baby', 37),
+  ('cardiologist-home-visit', 'Cardiologist', 'Doctor Care', '{}', 'Specialist', 'A cardiologist reviews heart health, blood pressure and cardiac medicines at home.', 'History; examination; review of reports and medicines; advice; prescription where appropriate.', 'ECG/echo unless booked separately; emergency cardiac care.', '30–45 min', 'Cardiologist (DM/DNB)', '₹1,999+', 1999, '', 'Advanced', 'heartbeat', 38),
+  ('physiotherapist-doctor-visit', 'Physiotherapist', 'Doctor Care', '{}', 'Therapy', 'A physiotherapist assesses pain, mobility and recovery at home and starts a therapy plan.', 'Assessment; therapy session; home exercise plan.', 'Medical diagnosis; equipment.', '30–45 min', 'Physiotherapist (BPT/MPT)', '₹899+', 899, '', '', 'physio', 39),
+  ('ayurvedic-doctor-home-visit', 'Ayurvedic', 'Doctor Care', '{}', 'AYUSH', 'An Ayurvedic doctor consults at home with diet, lifestyle and Ayurvedic treatment advice.', 'Consultation; prakriti assessment; diet & lifestyle advice; prescription where appropriate.', 'Medicine cost; panchakarma procedures.', '30–45 min', 'Ayurvedic Doctor (BAMS)', '₹799+', 799, 'Medicines extra', '', 'nutrition', 40),
+  ('homeopathic-doctor-home-visit', 'Homeopathic', 'Doctor Care', '{}', 'AYUSH', 'A homeopathic doctor consults at home and prescribes homeopathic treatment.', 'Detailed case taking; consultation; prescription where appropriate.', 'Medicine cost.', '30–45 min', 'Homeopathic Doctor (BHMS)', '₹799+', 799, 'Medicines extra', '', 'bottle', 41)
 on conflict (id) do nothing;
 
 -- The Oct 2026 clean-up (removing Tests at Home and Diet & Wellness) has

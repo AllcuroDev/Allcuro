@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { PushPrompt } from '../components/PushPrompt'
 import { navigate } from '../router'
 import { markRead, notificationTarget, unreadCount, useInbox, type NotificationKind, type PartnerNotification } from './notifications'
 import { usePartnerSession } from './session'
@@ -79,6 +80,7 @@ export function NotificationsBell({ light = false }: { light?: boolean }) {
               </button>
             )}
           </div>
+          <PushPrompt app="partner" />
           {items.length === 0 ? (
             <p className="p-bell-empty">
               {phase === 'loading' ? 'Loading…' : phase === 'offline' ? 'Notifications aren’t available in this build.' : 'No notifications yet. New visits, approvals and payouts show up here.'}

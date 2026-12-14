@@ -14,6 +14,7 @@ import { autoDetectLocation } from './state/location'
 import { PageLoading } from './components/ui'
 import { LoginPage, ProfilePage } from './pages/AccountPages'
 import { BookingDetailPage, BookingsPage } from './pages/BookingsPages'
+import { ReceiptPage } from './pages/ReceiptPage'
 import { CategoryPage, NotFound } from './pages/CategoryPage'
 import { CentreBookingPage, CentrePage, CentresPage } from './pages/CentresPages'
 import { EquipmentCheckoutPage, EquipmentPage } from './pages/EquipmentPages'
@@ -80,6 +81,7 @@ const routes: { pattern: RegExp; page: (id: string) => ReactNode; title: (id: st
   { pattern: /^\/medicines(\/cart)?$/, page: () => <MedicinesComingSoonPage />, title: () => 'Order Medicines — Coming Soon' },
   { pattern: /^\/bookings$/, page: () => <BookingsPage />, title: () => 'My Bookings' },
   { pattern: /^\/bookings\/([\w-]+)$/, page: (id) => <BookingDetailPage key={id} id={id} />, title: (id) => `Booking ${id}` },
+  { pattern: /^\/bookings\/([\w-]+)\/receipt$/, page: (id) => <ReceiptPage key={id} id={id} />, title: () => 'Payment receipt' },
   { pattern: /^\/login$/, page: () => <LoginPage />, title: () => 'Sign in' },
   { pattern: /^\/profile$/, page: () => <ProfilePage />, title: () => 'My Profile' },
   { pattern: /^\/privacy$/, page: () => <PrivacyPage />, title: () => 'Privacy Policy' },

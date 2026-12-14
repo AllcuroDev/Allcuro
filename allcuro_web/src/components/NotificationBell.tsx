@@ -10,6 +10,7 @@ import {
   type AppNotification,
 } from '../state/notifications'
 import { BellIcon, CloseIcon } from './Icons'
+import { PushPrompt } from './PushPrompt'
 import { Spinner } from './ui'
 
 // Header bell for signed-in customers: unread count, and a panel of booking
@@ -106,6 +107,8 @@ function Bell() {
               <CloseIcon size={18} />
             </button>
           </div>
+
+          <PushPrompt app="customer" />
 
           {status === 'loading' && !items.length ? (
             <p className="notif-empty">

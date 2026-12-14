@@ -16,10 +16,12 @@
 --                             notifications, care-centre rooms / staff / equipment
 --   7. centre_admissions.sql  centres read and answer their admissions
 --   8. account_deletion.sql   "delete my account" (Edge Function `account`)
+--   9. admin_staff.sql        sub-admin (Team) accounts: policies + my_admin_access()
+--                             (table and has_admin_section() live here in schema.sql)
 --   (seed_faqs.sql            optional: starter FAQs when the table is empty)
 -- A project that ran the FIRST schema (user_role enum, nurses / bookings…
 -- tables) runs migrations/2026-12-01_roles_and_cleanup.sql once first, then
--- files 1–8 in order.
+-- files 1–9 in order.
 --
 -- Where each feature's data lives:
 --   accounts (customer / partner / admin) .... profiles
@@ -119,11 +121,62 @@ returns boolean as $$
   select exists (select 1 from public.profiles where id = auth.uid() and role = 'admin');
 $$ language sql stable security definer set search_path = public;
 
+-- Sub-admins ("staff"): accounts the full admin creates in the admin panel
+-- (Team → Edge Function admin-users). Each one opens only the panel sections
+-- ticked here, and every policy / admin function checks the same list through
+-- has_admin_section(). is_admin() above stays FULL admin only. Defined here,
+-- not in admin_staff.sql, because policies in every later file call these.
+-- Policies, my_admin_access() and grants for this table: admin_staff.sql.
+create table if not exists public.admin_staff (
+    user_id uuid primary key references public.profiles(id) on delete cascade,
+    email text not null default '',
+    full_name text not null default '',
+    sections text[] not null default '{}'
+      check (sections <@ array['orders', 'verification', 'live_ops', 'centres_beds', 'payouts', 'compliance',
+                               'analytics', 'services', 'equipment', 'medicines', 'coupons', 'content']::text[]),
+    is_active boolean not null default true,
+    created_by uuid references public.profiles(id) on delete set null,
+    created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+    updated_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- Locked from the moment it exists (no policies = no client access); the
+-- policies that let staff read their own row are added in admin_staff.sql.
+alter table public.admin_staff enable row level security;
+revoke all on public.admin_staff from anon;
+
+-- Any active sub-admin, whatever their sections.
+create or replace function public.is_admin_staff()
+returns boolean as $$
+  select exists (select 1 from public.admin_staff where user_id = auth.uid() and is_active);
+$$ language sql stable security definer set search_path = public;
+
+-- Full admin, or an active sub-admin with at least one of these sections.
+create or replace function public.has_admin_section(variadic p_sections text[])
+returns boolean as $$
+  select public.is_admin() or exists (
+    select 1 from public.admin_staff
+    where user_id = auth.uid() and is_active and sections && p_sections);
+$$ language sql stable security definer set search_path = public;
+
+-- Who gets an admin notification about a section: full admins + its staff.
+create or replace function public.admin_recipients(p_section text)
+returns setof uuid as $$
+  select id from public.profiles where role = 'admin'
+  union
+  select user_id from public.admin_staff where is_active and p_section = any(sections);
+$$ language sql stable security definer set search_path = public;
+revoke execute on function public.admin_recipients(text) from public, anon, authenticated;
+
 alter table public.profiles enable row level security;
 
+-- Staff see profiles (names, phones) for the orders, partners, SOS and coupon
+-- redemptions they handle — not catalog-only staff.
 drop policy if exists "Users can view own profile or admin can view all" on public.profiles;
 create policy "Users can view own profile or admin can view all"
-  on public.profiles for select using (auth.uid() = id or is_admin());
+  on public.profiles for select
+  using (auth.uid() = id or has_admin_section('orders', 'verification', 'live_ops', 'centres_beds', 'payouts',
+                                              'compliance', 'analytics', 'coupons'));
 
 drop policy if exists "Users can update own profile" on public.profiles;
 create policy "Users can update own profile"

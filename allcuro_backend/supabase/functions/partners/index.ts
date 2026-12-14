@@ -2,7 +2,8 @@
 //
 // Deploy:   cd allcuro_backend && supabase functions deploy partners
 //           (JWT verified by the platform; the caller must be an admin —
-//           profiles.role = 'admin', same rule as public.is_admin())
+//           profiles.role = 'admin' — or an active sub-admin with the
+//           'verification' section, same rule as has_admin_section('verification'))
 // CORS:     open to any origin (see cors()); the admin JWT is the guard.
 //
 // Routes (relative to https://<project-ref>.supabase.co/functions/v1):
@@ -54,7 +55,15 @@ async function requireAdmin(req: Request) {
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data.user) throw new HttpError(401, 'Your session has expired. Please sign in again.');
   const { data: profile } = await admin.from('profiles').select('role').eq('id', data.user.id).maybeSingle();
-  if (profile?.role !== 'admin') throw new HttpError(403, 'Only ALLCURO admins can do this.');
+  if (profile?.role === 'admin') return;
+  // Sub-admins with the Partner verification section (public.has_admin_section('verification')).
+  const { data: staff } = await admin
+    .from('admin_staff')
+    .select('sections, is_active')
+    .eq('user_id', data.user.id)
+    .maybeSingle();
+  if (staff?.is_active && (staff.sections ?? []).includes('verification')) return;
+  throw new HttpError(403, 'Only ALLCURO admins can do this.');
 }
 
 /** Every object path under `prefix` in `bucket` (storage list isn't recursive). */

@@ -1,4 +1,5 @@
 import { digitsOnly } from './format'
+import { disablePush } from './push'
 import { supabase } from './supabase'
 
 // Real phone sign-in through Supabase Auth (SMS OTP). Shared by the customer
@@ -60,6 +61,8 @@ export async function confirmOtp(phone: string, code: string) {
 }
 
 export async function signOut() {
+  // Needs the session, so before signing out. Never throws.
+  await disablePush()
   await supabase?.auth.signOut()
 }
 

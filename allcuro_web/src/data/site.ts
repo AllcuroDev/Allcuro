@@ -8,6 +8,8 @@ export const site = {
   phoneHref: 'tel:+918041205500',
   whatsappHref: 'https://wa.me/918041205500',
   email: 'care@allcuro.com',
+  /** Office address for receipts — site_settings contact.address; empty until the admin sets one. */
+  address: '',
   cities: ['Bengaluru', 'Delhi-NCR', 'Mumbai', 'Hyderabad'],
   heroHeadline: 'Healthcare',
   heroHighlight: 'at your doorstep',

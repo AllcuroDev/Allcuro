@@ -102,6 +102,8 @@ export interface PartnerSession {
   siteVisitAt: string | null
   /** partners.is_available — "Taking visits" / "Paused" (null until loaded). */
   isAvailable?: boolean | null
+  /** partners.is_active is false: ALLCURO turned the profile off (hidden, no new bookings). */
+  adminOff?: boolean
 }
 
 const initial: PartnerSession = {
@@ -210,9 +212,10 @@ interface PartnerRow {
   review_count?: number | null
   site_visit_at?: string | null
   is_available?: boolean | null
+  is_active?: boolean | null
 }
 
-const ROW_COLUMNS = 'id, role, kind, status, display_name, admin_note, identity, bank, details, photo_url, rating, review_count, site_visit_at, is_available'
+const ROW_COLUMNS = 'id, role, kind, status, display_name, admin_note, identity, bank, details, photo_url, rating, review_count, site_visit_at, is_available, is_active'
 
 /** The admin-maintained, read-only bits of a row. */
 const rowExtras = (r: PartnerRow) => ({
@@ -221,6 +224,7 @@ const rowExtras = (r: PartnerRow) => ({
   reviewCount: r.review_count ?? 0,
   siteVisitAt: r.site_visit_at ?? null,
   isAvailable: r.is_available ?? null,
+  adminOff: r.status === 'approved' && r.is_active === false,
 })
 
 const kindFor = (s: PartnerSession, role: ProviderRole, identity: VerifiedIdentity | null) =>
@@ -451,7 +455,7 @@ export async function refreshPartner() {
       next.adminNote = active.admin_note ?? ''
       Object.assign(next, rowExtras(active))
     } else {
-      Object.assign(next, { photoUrl: null, rating: null, reviewCount: 0, siteVisitAt: null, isAvailable: null })
+      Object.assign(next, { photoUrl: null, rating: null, reviewCount: 0, siteVisitAt: null, isAvailable: null, adminOff: false })
     }
     return next
   })

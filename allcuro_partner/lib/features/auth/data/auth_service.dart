@@ -94,13 +94,16 @@ class AuthService {
     try {
       rows = await client
           .from('partners')
-          .select('role, kind, status, display_name, admin_note, site_visit_at, identity, details')
+          .select('role, kind, status, is_active, display_name, admin_note, site_visit_at, identity, details')
           .eq('user_id', userId);
     } catch (_) {
       return; // Offline — keep the cached statuses.
     }
     for (final row in rows.cast<Map<String, dynamic>>()) {
-      final status = row['status'] as String? ?? 'incomplete';
+      final dbStatus = row['status'] as String? ?? 'incomplete';
+      // ALLCURO's on/off switch (partners.is_active): an approved profile that
+      // was turned off is hidden and gets no bookings, so show it as suspended.
+      final status = dbStatus == 'approved' && row['is_active'] == false ? 'suspended' : dbStatus;
       for (final role in ProviderRole.values) {
         if (role.name == row['role']) await _setAdminNote(role, row['admin_note'] as String? ?? '');
       }

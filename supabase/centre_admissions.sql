@@ -46,7 +46,8 @@ create index if not exists orders_centre_idx on public.orders ((nullif(item->>'p
 drop policy if exists "Orders: customer, assigned partner, admin read" on public.orders;
 create policy "Orders: customer, assigned partner, admin read"
   on public.orders for select to authenticated
-  using (customer_id = auth.uid() or is_admin() or partner_id in (select my_partner_ids())
+  using (customer_id = auth.uid() or has_admin_section('orders', 'live_ops', 'payouts', 'centres_beds', 'analytics')
+         or partner_id in (select my_partner_ids())
          or (type = 'centre' and nullif(item->>'partnerId', '') in (select id::text from my_partner_ids() as id)));
 
 -- 3. Answer an admission ------------------------------------------------------------
@@ -91,7 +92,7 @@ begin
             case p_response when 'declined' then 'Declined by centre' else 'Waitlisted by centre' end
             || coalesce(': ' || nullif(note, ''), ''));
     -- The care desk follows up with the family (rebook / refund).
-    for adm in select id from profiles where role = 'admin' loop
+    for adm in select id from admin_recipients('orders') as id loop
       perform notify(adm.id, 'admin', 'order',
         case p_response when 'declined' then 'Centre declined · ' else 'Centre waitlisted · ' end || o.code,
         coalesce(nullif(note, ''), o.title), o.id, '');

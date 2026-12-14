@@ -168,7 +168,18 @@ export function PartnerShell({ path, tabbed, title, children }: { path: string; 
           </header>
         )}
 
-        <main className={`p-main ${tabbed ? 'p-main-tabbed' : ''}`}>{children}</main>
+        <main className={`p-main ${tabbed ? 'p-main-tabbed' : ''}`}>
+          {s.adminOff && (
+            <div className="p-note" role="status" style={{ marginBottom: 16 }}>
+              <PIcon name="shield" size={18} />
+              <span>
+                <strong>Your profile is turned off by ALLCURO.</strong> Families can’t find or book you, and you won’t get new
+                visits. {s.adminNote ? <>Note from ALLCURO: {s.adminNote}</> : 'Contact the ALLCURO care desk to turn it back on.'}
+              </span>
+            </div>
+          )}
+          {children}
+        </main>
       </div>
 
       {tabbed && (

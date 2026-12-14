@@ -160,7 +160,7 @@ create or replace function public.orders_track()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
   who text := coalesce(nullif(current_setting('allcuro.actor', true), ''),
-                       case when public.is_admin() then 'admin' else 'system' end);
+                       case when public.has_admin_section('orders') then 'admin' else 'system' end);
   why text := coalesce(current_setting('allcuro.note', true), '');
 begin
   new.updated_at := timezone('utc'::text, now());
@@ -214,16 +214,17 @@ alter table public.partner_locations enable row level security;
 drop policy if exists "Orders: customer, assigned partner, admin read" on public.orders;
 create policy "Orders: customer, assigned partner, admin read"
   on public.orders for select to authenticated
-  using (customer_id = auth.uid() or is_admin() or partner_id in (select my_partner_ids()));
+  using (customer_id = auth.uid() or has_admin_section('orders', 'live_ops', 'payouts', 'centres_beds', 'analytics')
+         or partner_id in (select my_partner_ids()));
 
 drop policy if exists "Orders: admin edits" on public.orders;
 create policy "Orders: admin edits"
   on public.orders for update to authenticated
-  using (is_admin()) with check (is_admin());
+  using (has_admin_section('orders')) with check (has_admin_section('orders'));
 
 -- OTPs: admin only through the table; customers use my_order_otp().
 drop policy if exists "OTPs: admin" on public.order_otps;
-create policy "OTPs: admin" on public.order_otps for select to authenticated using (is_admin());
+create policy "OTPs: admin" on public.order_otps for select to authenticated using (has_admin_section('orders'));
 
 drop policy if exists "Order events: whoever can see the order" on public.order_events;
 create policy "Order events: whoever can see the order"
@@ -233,7 +234,7 @@ create policy "Order events: whoever can see the order"
 drop policy if exists "Locations: customer of the order, partner, admin" on public.partner_locations;
 create policy "Locations: customer of the order, partner, admin"
   on public.partner_locations for select to authenticated
-  using (is_admin() or partner_id in (select my_partner_ids())
+  using (has_admin_section('orders', 'live_ops') or partner_id in (select my_partner_ids())
          or exists (select 1 from orders o where o.id = order_id and o.customer_id = auth.uid()));
 
 revoke all on public.orders, public.order_otps, public.order_events, public.partner_locations from anon;
@@ -443,7 +444,7 @@ declare
   o orders;
   p partners;
 begin
-  if not is_admin() then raise exception 'Admins only.'; end if;
+  if not has_admin_section('orders') then raise exception 'Admins only.'; end if;
   select * into o from orders where id = p_order for update;
   if not found or o.type <> 'visit' then raise exception 'Only home visits are assigned to partners.'; end if;
   if o.status not in ('paid', 'assigned', 'en_route', 'arrived') then
@@ -451,6 +452,7 @@ begin
   end if;
   select * into p from partners where id = p_partner;
   if not found or p.status <> 'approved' then raise exception 'Pick an approved partner.'; end if;
+  if not p.is_active then raise exception 'This partner is turned off. Turn them on in Partners first.'; end if;
   -- Caregiver services are booked as nurse-kind visits, so a caregiver can
   -- take a nurse visit too.
   if p.kind <> o.visit_kind and not (o.visit_kind = 'nurse' and p.kind = 'caregiver') then
@@ -474,7 +476,7 @@ returns public.orders language plpgsql security definer set search_path = public
 declare
   o orders;
 begin
-  if not is_admin() then raise exception 'Admins only.'; end if;
+  if not has_admin_section('orders') then raise exception 'Admins only.'; end if;
   select * into o from orders where id = p_order for update;
   if not found then raise exception 'Order not found.'; end if;
   if o.status = p_status then return o; end if;
@@ -595,4 +597,4 @@ create policy "Customers upload own prescriptions"
 drop policy if exists "Customers read own prescriptions, admins all" on storage.objects;
 create policy "Customers read own prescriptions, admins all"
   on storage.objects for select to authenticated
-  using (bucket_id = 'prescriptions' and ((storage.foldername(name))[1] = auth.uid()::text or is_admin()));
+  using (bucket_id = 'prescriptions' and ((storage.foldername(name))[1] = auth.uid()::text or has_admin_section('orders')));

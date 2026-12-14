@@ -51,6 +51,9 @@ export interface Order {
   payment_status: 'pending' | 'paid' | 'failed' | 'refunded'
   payment_method: string
   paid_at: string | null
+  /** Cashfree order id and payment id — shown on the receipt. */
+  cf_order_id?: string | null
+  cf_payment_id?: string | null
   status: OrderStatus
   partner_id: string | null
   assigned_at: string | null
@@ -107,6 +110,10 @@ export const NO_BACKEND = 'Online booking isn’t available in this build.'
 
 const ACTIVE: OrderStatus[] = ['paid', 'assigned', 'confirmed', 'en_route', 'arrived', 'in_progress']
 export const isActive = (o: Pick<Order, 'status'>) => ACTIVE.includes(o.status)
+/** Payment receipts exist once money was taken: paid, or paid and later refunded. */
+export const hasReceipt = (o: Pick<Order, 'payment_status' | 'paid_at'>) =>
+  (o.payment_status === 'paid' || o.payment_status === 'refunded') && !!o.paid_at
+export const receiptPath = (id: string) => `/bookings/${id}/receipt`
 /** Statuses the start OTP is shown in (my_order_otp returns it only then). */
 export const OTP_STATUSES: OrderStatus[] = ['paid', 'assigned', 'en_route', 'arrived']
 export const TRACKING_STATUSES: OrderStatus[] = ['assigned', 'en_route', 'arrived']

@@ -6,6 +6,13 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Firebase Cloud Messaging (push notifications, see PUSH_SETUP.md). The
+// google-services plugin needs android/app/google-services.json from the
+// Firebase console; without it the app still builds and push stays off.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // Google Maps SDK key for the visit tracker. Never commit a real key: put
 // `MAPS_API_KEY=...` in android/local.properties (git-ignored), in
 // ~/.gradle/gradle.properties, or pass `-PMAPS_API_KEY=...` to the build.

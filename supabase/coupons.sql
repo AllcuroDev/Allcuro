@@ -90,15 +90,15 @@ alter table public.coupon_redemptions enable row level security;
 
 drop policy if exists "Admins manage coupons" on public.coupons;
 create policy "Admins manage coupons"
-  on public.coupons for all to authenticated using (is_admin()) with check (is_admin());
+  on public.coupons for all to authenticated using (has_admin_section('coupons')) with check (has_admin_section('coupons'));
 
 drop policy if exists "Admins read redemptions, users their own" on public.coupon_redemptions;
 create policy "Admins read redemptions, users their own"
-  on public.coupon_redemptions for select to authenticated using (is_admin() or user_id = auth.uid());
+  on public.coupon_redemptions for select to authenticated using (has_admin_section('coupons') or user_id = auth.uid());
 
 drop policy if exists "Admins manage redemptions" on public.coupon_redemptions;
 create policy "Admins manage redemptions"
-  on public.coupon_redemptions for all to authenticated using (is_admin()) with check (is_admin());
+  on public.coupon_redemptions for all to authenticated using (has_admin_section('coupons')) with check (has_admin_section('coupons'));
 
 revoke all on public.coupons from anon;
 revoke all on public.coupon_redemptions from anon;

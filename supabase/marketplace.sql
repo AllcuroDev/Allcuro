@@ -146,6 +146,7 @@ create table if not exists public.partners (
     review_count integer not null default 0,
     allcuro_code text unique,              -- 'AC-N-10428', issued on approval
     admin_note text not null default '',   -- shown to the partner when rejected
+    is_active boolean not null default true, -- admin's on/off switch: off hides an approved partner
     site_visit_at timestamp with time zone,
     reviewed_by uuid references public.profiles(id),
     reviewed_at timestamp with time zone,
@@ -166,6 +167,9 @@ create table if not exists public.partners (
     updated_at timestamp with time zone default timezone('utc'::text, now()) not null,
     unique (user_id, role)
 );
+
+-- Columns added after the first release of this table (no-ops on a fresh run).
+alter table public.partners add column if not exists is_active boolean not null default true;
 
 create index if not exists partners_status_idx on public.partners (status, kind);
 
@@ -188,7 +192,7 @@ begin
     return new;
   end if;
 
-  if public.is_admin() then
+  if public.has_admin_section('verification') then
     if tg_op = 'UPDATE' and new.status is distinct from old.status then
       new.reviewed_by := auth.uid();
       new.reviewed_at := timezone('utc'::text, now());
@@ -210,6 +214,7 @@ begin
       new.review_count := 0;
       new.allcuro_code := null;
       new.admin_note := '';
+      new.is_active := true;
       new.site_visit_at := null;
       new.reviewed_by := null;
       new.reviewed_at := null;
@@ -225,6 +230,7 @@ begin
       new.review_count := old.review_count;
       new.allcuro_code := old.allcuro_code;
       new.admin_note := old.admin_note;
+      new.is_active := old.is_active;
       new.site_visit_at := old.site_visit_at;
       new.reviewed_by := old.reviewed_by;
       new.reviewed_at := old.reviewed_at;
@@ -348,25 +354,27 @@ drop policy if exists "Partners read own rows, admins read all" on public.partne
 create policy "Partners read own rows, admins read all"
   on public.partners for select
   to authenticated
-  using (user_id = auth.uid() or is_admin());
+  -- Staff sections that work with partners (assigning, SOS, beds, payouts…).
+  using (user_id = auth.uid() or has_admin_section('verification', 'orders', 'live_ops', 'centres_beds',
+                                                   'payouts', 'compliance', 'analytics'));
 
 drop policy if exists "Partners create own row" on public.partners;
 create policy "Partners create own row"
   on public.partners for insert
   to authenticated
-  with check (user_id = auth.uid() or is_admin());
+  with check (user_id = auth.uid() or has_admin_section('verification'));
 
 drop policy if exists "Partners update own row, admins any" on public.partners;
 create policy "Partners update own row, admins any"
   on public.partners for update
   to authenticated
-  using (user_id = auth.uid() or is_admin());
+  using (user_id = auth.uid() or has_admin_section('verification'));
 
 drop policy if exists "Admins delete partners" on public.partners;
 create policy "Admins delete partners"
   on public.partners for delete
   to authenticated
-  using (is_admin());
+  using (has_admin_section('verification'));
 
 grant select, insert, update on public.partners to authenticated;
 grant delete on public.partners to authenticated;
@@ -397,7 +405,7 @@ returns trigger as $$
 begin
   new.updated_at := timezone('utc'::text, now());
   -- Admins, database jobs and the SQL editor / service role (no user JWT) price.
-  if not public.is_admin() and auth.uid() is not null
+  if not public.has_admin_section('verification') and auth.uid() is not null
      and coalesce(current_setting('allcuro.system', true), '') <> 'on' then
     if tg_op = 'INSERT' then
       new.price := null;
@@ -422,14 +430,14 @@ drop policy if exists "Partner reads own offerings, admin all" on public.partner
 create policy "Partner reads own offerings, admin all"
   on public.partner_offerings for select
   to authenticated
-  using (is_admin() or partner_id in (select id from public.partners where user_id = auth.uid()));
+  using (has_admin_section('verification', 'orders') or partner_id in (select id from public.partners where user_id = auth.uid()));
 
 drop policy if exists "Partner manages own offerings, admin all" on public.partner_offerings;
 create policy "Partner manages own offerings, admin all"
   on public.partner_offerings for all
   to authenticated
-  using (is_admin() or partner_id in (select id from public.partners where user_id = auth.uid()))
-  with check (is_admin() or partner_id in (select id from public.partners where user_id = auth.uid()));
+  using (has_admin_section('verification') or partner_id in (select id from public.partners where user_id = auth.uid()))
+  with check (has_admin_section('verification') or partner_id in (select id from public.partners where user_id = auth.uid()));
 
 grant select, insert, update, delete on public.partner_offerings to authenticated;
 
@@ -462,7 +470,7 @@ create view public.partners_public as
     p.price_per_day, p.price_per_month, p.discount_percent,
     p.rating, p.review_count, p.reviewed_at as approved_at
   from public.partners p
-  where p.status = 'approved';
+  where p.status = 'approved' and p.is_active;
 
 create view public.partner_offerings_public as
   select
@@ -474,7 +482,7 @@ create view public.partner_offerings_public as
     round(coalesce(o.price, s.price_from) * (1 - coalesce(o.discount_percent, s.discount_percent, 0) / 100)) as final_price,
     o.sort_order
   from public.partner_offerings o
-  join public.partners p on p.id = o.partner_id and p.status = 'approved'
+  join public.partners p on p.id = o.partner_id and p.status = 'approved' and p.is_active
   left join public.services s on s.id = o.service_id
   where o.is_active and (s.id is null or s.is_active)
     and coalesce(o.price, s.price_from) is not null;
@@ -503,14 +511,14 @@ drop policy if exists "Anyone can view active equipment" on public.equipment;
 create policy "Anyone can view active equipment"
   on public.equipment for select
   to anon, authenticated
-  using (is_active or is_admin());
+  using (is_active or has_admin_section('equipment'));
 
 drop policy if exists "Admins manage equipment" on public.equipment;
 create policy "Admins manage equipment"
   on public.equipment for all
   to authenticated
-  using (is_admin())
-  with check (is_admin());
+  using (has_admin_section('equipment'))
+  with check (has_admin_section('equipment'));
 
 grant select on public.equipment to anon, authenticated;
 grant insert, update, delete on public.equipment to authenticated;
@@ -558,10 +566,10 @@ create trigger medicines_touch before update on public.medicines
 alter table public.medicines enable row level security;
 drop policy if exists "Anyone can view active medicines" on public.medicines;
 create policy "Anyone can view active medicines"
-  on public.medicines for select to anon, authenticated using (is_active or is_admin());
+  on public.medicines for select to anon, authenticated using (is_active or has_admin_section('medicines'));
 drop policy if exists "Admins manage medicines" on public.medicines;
 create policy "Admins manage medicines"
-  on public.medicines for all to authenticated using (is_admin()) with check (is_admin());
+  on public.medicines for all to authenticated using (has_admin_section('medicines')) with check (has_admin_section('medicines'));
 grant select on public.medicines to anon, authenticated;
 grant insert, update, delete on public.medicines to authenticated;
 
@@ -601,7 +609,7 @@ create table if not exists public.faqs (
 alter table public.faqs enable row level security;
 drop policy if exists "Anyone can view active faqs" on public.faqs;
 create policy "Anyone can view active faqs"
-  on public.faqs for select to anon, authenticated using (is_active or is_admin());
+  on public.faqs for select to anon, authenticated using (is_active or has_admin_section('content'));
 
 -- Starter FAQs (only when the table is empty — see seed_faqs.sql).
 insert into public.faqs (question, answer, sort_order)
@@ -621,7 +629,7 @@ from (values
 where not exists (select 1 from public.faqs);
 drop policy if exists "Admins manage faqs" on public.faqs;
 create policy "Admins manage faqs"
-  on public.faqs for all to authenticated using (is_admin()) with check (is_admin());
+  on public.faqs for all to authenticated using (has_admin_section('content')) with check (has_admin_section('content'));
 grant select on public.faqs to anon, authenticated;
 grant insert, update, delete on public.faqs to authenticated;
 
@@ -642,7 +650,10 @@ create policy "Anyone can view site settings"
   on public.site_settings for select to anon, authenticated using (true);
 drop policy if exists "Admins manage site settings" on public.site_settings;
 create policy "Admins manage site settings"
-  on public.site_settings for all to authenticated using (is_admin()) with check (is_admin());
+  on public.site_settings for all to authenticated
+  -- The payouts team sets the default commission (key 'payouts'); the rest is site content.
+  using (has_admin_section('content') or (key = 'payouts' and has_admin_section('payouts')))
+  with check (has_admin_section('content') or (key = 'payouts' and has_admin_section('payouts')));
 grant select on public.site_settings to anon, authenticated;
 grant insert, update, delete on public.site_settings to authenticated;
 
@@ -680,11 +691,20 @@ create policy "Users delete own avatars"
 drop policy if exists "Users manage own KYC files" on storage.objects;
 create policy "Users manage own KYC files"
   on storage.objects for all to authenticated
-  using (bucket_id = 'kyc-documents' and ((storage.foldername(name))[1] = auth.uid()::text or public.is_admin()))
-  with check (bucket_id = 'kyc-documents' and ((storage.foldername(name))[1] = auth.uid()::text or public.is_admin()));
+  using (bucket_id = 'kyc-documents' and ((storage.foldername(name))[1] = auth.uid()::text
+                                         or public.has_admin_section('verification')))
+  with check (bucket_id = 'kyc-documents' and ((storage.foldername(name))[1] = auth.uid()::text
+                                             or public.has_admin_section('verification')));
+
+drop policy if exists "Compliance staff read KYC files" on storage.objects;
+create policy "Compliance staff read KYC files"
+  on storage.objects for select to authenticated
+  using (bucket_id = 'kyc-documents' and public.has_admin_section('compliance'));
 
 drop policy if exists "Admins manage catalog images" on storage.objects;
 create policy "Admins manage catalog images"
   on storage.objects for all to authenticated
-  using (bucket_id in ('equipment-images', 'avatars', 'centre-photos') and public.is_admin())
-  with check (bucket_id in ('equipment-images', 'avatars', 'centre-photos') and public.is_admin());
+  using ((bucket_id = 'equipment-images' and public.has_admin_section('equipment'))
+         or (bucket_id in ('avatars', 'centre-photos') and public.has_admin_section('verification')))
+  with check ((bucket_id = 'equipment-images' and public.has_admin_section('equipment'))
+              or (bucket_id in ('avatars', 'centre-photos') and public.has_admin_section('verification')));

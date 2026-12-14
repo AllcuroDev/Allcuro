@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/network/push_notifications.dart';
 import '../core/theme/app_theme.dart';
 import '../features/notifications/data/models/app_notification.dart';
 import '../features/notifications/presentation/notifications_providers.dart';
@@ -14,6 +15,9 @@ class AllcuroApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // A tapped push notification (app in background or closed) → its screen.
+    PushNotifications.onOpen = (data) => _openFromPush(ref, data);
+
     // A notification arriving live (Realtime INSERT) → in-app snackbar.
     ref.listen<AppNotification?>(
       notificationsProvider.select((s) => s.latestArrival),
@@ -60,4 +64,24 @@ class AllcuroApp extends ConsumerWidget {
           MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: child!),
     );
   }
+}
+
+/// Opens the screen for a tapped push: the booking it is about, else the
+/// inbox. Waits (up to ~15 s) for the splash / sign-in flow to finish first.
+void _openFromPush(WidgetRef ref, Map<String, dynamic> data) {
+  final n = AppNotification.fromRow({...data, 'id': data['notification_id'] ?? ''});
+  final route = n.route ?? '/notifications';
+  const notYet = {'/splash', '/welcome', '/auth/phone', '/onboarding'};
+  var tries = 0;
+  void attempt() {
+    final here = appRouter.routeInformationProvider.value.uri.path;
+    if (notYet.contains(here)) {
+      if (++tries < 50) Future<void>.delayed(const Duration(milliseconds: 300), attempt);
+      return;
+    }
+    if (n.id.isNotEmpty) ref.read(notificationsProvider.notifier).markRead(n.id);
+    appRouter.push(route);
+  }
+
+  attempt();
 }

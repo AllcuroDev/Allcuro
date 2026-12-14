@@ -100,6 +100,7 @@ class _OrderView extends ConsumerWidget {
             if (o.status == OrderStatus.completed) _RatingCard(order: o, partnerName: partnerName),
             _PatientCard(order: o),
             BillCard(order: o),
+            if (o.hasReceipt) _ReceiptButton(order: o),
           ]
         : <Widget>[
             _StatusBanner(order: o),
@@ -112,6 +113,7 @@ class _OrderView extends ConsumerWidget {
               _ItemsCard(order: o),
             _PatientCard(order: o),
             BillCard(order: o),
+            if (o.hasReceipt) _ReceiptButton(order: o),
           ];
 
     return ListView(
@@ -142,6 +144,27 @@ class _OrderView extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Opens the payment receipt (view + download PDF) for a paid booking.
+class _ReceiptButton extends StatelessWidget {
+  final Order order;
+
+  const _ReceiptButton({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: () => context.push('/bookings/${order.id}/receipt'),
+      icon: const Icon(Icons.receipt_long_rounded, size: 18, color: AppColors.primary),
+      label: const Text('View / download receipt', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary)),
+      style: OutlinedButton.styleFrom(
+        side: const BorderSide(color: AppColors.primary),
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
+      ),
     );
   }
 }

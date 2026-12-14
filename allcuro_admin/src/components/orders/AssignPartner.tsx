@@ -76,6 +76,7 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
           .from('partners')
           .select('id, kind, display_name, city, locality, experience_years, employment_type, rating, review_count, is_available, phone, details')
           .eq('status', 'approved')
+          .eq('is_active', true)
           .in('kind', order.visit_kind === 'nurse' ? ['nurse', 'caregiver'] : [order.visit_kind]),
         supabase.from('orders').select('partner_id').not('partner_id', 'is', null).in('status', ACTIVE_VISIT_STATUSES),
       ]);

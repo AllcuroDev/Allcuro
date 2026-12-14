@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
+import 'push_notifications.dart';
 import 'supabase_config.dart';
 
 /// Real phone sign-in through Supabase Auth (SMS OTP via the Twilio provider
@@ -74,6 +75,8 @@ class PhoneAuth {
   }
 
   static Future<void> signOut() async {
+    // Needs the session, so it runs before signing out. Never throws.
+    await PushNotifications.unregister();
     try {
       await supabaseOrNull?.auth.signOut();
     } catch (_) {

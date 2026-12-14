@@ -27,6 +27,8 @@ import { navigate, useQuery } from '../router'
 import { useAuth } from '../state/auth'
 import { raiseSos, sosAvailable, sosStatusText, useSosAlert, type SosAlert } from '../state/sos'
 import {
+  hasReceipt,
+  receiptPath,
   bookingsAvailable,
   isActive,
   NO_BACKEND,
@@ -944,6 +946,13 @@ function PaymentCard({ order: o }: { order: Order }) {
             .filter(Boolean)
             .join(' · ')}
         </p>
+      )}
+      {hasReceipt(o) && (
+        <div className="row-actions">
+          <Link to={receiptPath(o.id)} className="btn btn-outline btn-sm">
+            View / download receipt
+          </Link>
+        </div>
       )}
     </section>
   )

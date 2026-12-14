@@ -55,6 +55,9 @@ begin
   if exists (select 1 from profiles where id = p_user and role = 'admin') then
     return array['Admin accounts can’t be deleted from the app. Ask another admin to remove it.'];
   end if;
+  if exists (select 1 from admin_staff where user_id = p_user) then
+    return array['Team (sub-admin) accounts are removed by the ALLCURO admin from the admin panel.'];
+  end if;
 
   select count(*) into n from orders
   where customer_id = p_user and payment_status = 'paid'

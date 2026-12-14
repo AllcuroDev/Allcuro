@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase';
 import type { AdminStatus } from '../lib/adminAuth';
 
 interface AdminLoginProps {
-  status: Exclude<AdminStatus, 'admin'>;
+  status: Exclude<AdminStatus, 'admin' | 'staff'>;
   email?: string;
   onSignOut: () => void;
 }
@@ -46,10 +46,11 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ status, email, onSignOut
           <p className="admin-login-note">Checking your session…</p>
         ) : status === 'not_admin' ? (
           <>
-            <h1 className="admin-login-title">Not an admin account</h1>
+            <h1 className="admin-login-title">No admin panel access</h1>
             <p className="admin-login-note">
-              <strong>{email}</strong> is signed in but doesn&rsquo;t have the admin role. Ask an
-              existing admin to set <code>profiles.role = 'admin'</code> for this account.
+              <strong>{email}</strong> is signed in but isn&rsquo;t an admin or an active team
+              member. Ask the ALLCURO admin to add you under <strong>Team &amp; Access</strong>, or to
+              re-enable your account.
             </p>
             <button className="admin-login-submit is-outline" onClick={onSignOut}>
               <LogOut size={15} /> Sign out
@@ -58,7 +59,7 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ status, email, onSignOut
         ) : (
           <form onSubmit={submit}>
             <h1 className="admin-login-title">Admin sign in</h1>
-            <p className="admin-login-note">Use the email and password of your admin account.</p>
+            <p className="admin-login-note">Use the email and password of your admin or team account.</p>
             <label className="catalog-field">
               <span>Email</span>
               <input

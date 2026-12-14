@@ -117,6 +117,15 @@ export const PartnersView: React.FC<{ onCountChange?: (n: number) => void }> = (
     if (window.confirm(msg)) void patch(r, { is_available: next });
   };
 
+  const toggleActive = (r: PartnerRecord) => {
+    const next = !r.is_active;
+    const name = r.display_name || 'this partner';
+    const msg = next
+      ? `Turn ${name} on? They show on the website and app again and can be booked and assigned.`
+      : `Turn ${name} off? They disappear from the website and app, can't be booked or assigned, and can't turn themselves back on. Visits already assigned to them stay as they are.`;
+    if (window.confirm(msg)) void patch(r, { is_active: next });
+  };
+
   const suspend = (r: PartnerRecord) => {
     if (window.confirm(`Suspend ${r.display_name || 'this partner'}? They disappear from the website and app immediately.`))
       void patch(r, { status: 'suspended' });
@@ -256,6 +265,7 @@ export const PartnersView: React.FC<{ onCountChange?: (n: number) => void }> = (
                 <th>Rating</th>
                 <th>Submitted</th>
                 <th>Status</th>
+                <th>Active</th>
                 <th>Taking bookings</th>
                 <th />
               </tr>
@@ -301,6 +311,22 @@ export const PartnersView: React.FC<{ onCountChange?: (n: number) => void }> = (
                   <td className="nowrap">{fmtDate(r.submitted_at)}</td>
                   <td>
                     <span className={`catalog-status ${statusClass(r.status)}`}>{STATUS_LABEL[r.status]}</span>
+                  </td>
+                  <td>
+                    {r.status === 'approved' ? (
+                      <label className="partner-switch" title={r.is_active ? 'Active — click to turn off' : 'Turned off by admin — click to turn on'}>
+                        <input
+                          type="checkbox"
+                          checked={r.is_active}
+                          disabled={busyId === r.id}
+                          onChange={() => toggleActive(r)}
+                        />
+                        <span className="partner-switch-track" />
+                        <span className="partner-switch-text">{r.is_active ? 'On' : 'Off'}</span>
+                      </label>
+                    ) : (
+                      <span className="date-sub">—</span>
+                    )}
                   </td>
                   <td>
                     {r.status === 'approved' ? (

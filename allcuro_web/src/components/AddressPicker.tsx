@@ -1,16 +1,17 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   addAddress,
   addressForm,
   deleteAddress,
-  detectCityArea,
+  detectAddressForm,
   detectGpsLocation,
   editAddress,
   fullAddress,
   isBookable,
   addressFormError,
-  EMPTY_ADDRESS,
+  isBlankAddress,
   selectAddress,
+  useGpsAddressForm,
   useLocation,
   type AddressForm,
   type AddressTag,
@@ -22,7 +23,8 @@ import { toast } from '../lib/toast'
 
 // The app's LocationSheet as a full page: pick a saved address, add / edit /
 // remove one. Signed in, every change is saved to the account (state/location.ts).
-// Visit addresses are always typed in full: GPS only suggests the city and area.
+// New addresses start from the detected location (street, locality, city, PIN);
+// the customer adds the house / flat number and can correct everything.
 
 const TAGS: { tag: AddressTag; label: string }[] = [
   { tag: 'home', label: 'Home' },
@@ -31,7 +33,7 @@ const TAGS: { tag: AddressTag; label: string }[] = [
   { tag: 'other', label: 'Other' },
 ]
 
-/** The address fields; "Fill city from my location" only suggests city + area. */
+/** The address fields. Required: house / flat, city, PIN code; street & landmark and locality are optional. */
 export function AddressFields({ form, onChange }: { form: AddressForm; onChange: (f: AddressForm) => void }) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
@@ -39,9 +41,9 @@ export function AddressFields({ form, onChange }: { form: AddressForm; onChange:
     setBusy(true)
     setNote('')
     try {
-      const { area, city } = await detectCityArea()
-      onChange({ ...form, city, locality: form.locality || area })
-      setNote('City and area filled from your location — please check them.')
+      const gps = await detectAddressForm()
+      onChange({ ...gps, houseNo: form.houseNo, tag: form.tag })
+      setNote('Filled from your current location — check it and add your flat / house number.')
     } catch (e) {
       setNote(e instanceof Error ? e.message : 'We couldn’t get your location.')
     } finally {
@@ -57,13 +59,13 @@ export function AddressFields({ form, onChange }: { form: AddressForm; onChange:
         onChange={(e) => onChange({ ...form, houseNo: e.target.value })}
       />
       <Field
-        label="Street & landmark *"
+        label="Street & landmark (optional)"
         placeholder="e.g. 12th Main Road, near City Hospital"
         value={form.landmark}
         onChange={(e) => onChange({ ...form, landmark: e.target.value })}
       />
       <Field
-        label="Area / Locality *"
+        label="Locality (optional)"
         placeholder="e.g. Indiranagar"
         value={form.locality}
         onChange={(e) => onChange({ ...form, locality: e.target.value })}
@@ -79,7 +81,7 @@ export function AddressFields({ form, onChange }: { form: AddressForm; onChange:
         />
       </div>
       <button type="button" className="link-btn" onClick={() => void fill()} disabled={busy}>
-        {busy ? <Spinner /> : <NavigateIcon size={16} />} Fill city & area from my location
+        {busy ? <Spinner /> : <NavigateIcon size={16} />} Use my current location
       </button>
       {note && <small className="muted">{note}</small>}
       <span className="field-label">Save as</span>
@@ -106,13 +108,18 @@ export function AddressFields({ form, onChange }: { form: AddressForm; onChange:
  */
 export function AddressPicker({ onClose, forBooking = false }: { onClose: () => void; forBooking?: boolean }) {
   const { current, saved } = useLocation()
+  const gpsForm = useGpsAddressForm()
   const list = forBooking ? saved.filter(isBookable) : saved
   // null: list only; 'new': adding; else the id being edited.
   const [editing, setEditing] = useState<string | null>(list.length ? null : 'new')
   const [detecting, setDetecting] = useState(false)
-  const [form, setForm] = useState<AddressForm>(EMPTY_ADDRESS)
+  const [form, setForm] = useState<AddressForm>(gpsForm)
   const [error, setError] = useState('')
   const [gpsError, setGpsError] = useState('')
+  // A location detected after the form opened fills it while it is still blank.
+  useEffect(() => {
+    if (editing === 'new' && !isBlankAddress(gpsForm) && isBlankAddress(form)) setForm(gpsForm) // eslint-disable-line react-hooks/set-state-in-effect
+  }, [editing, gpsForm, form])
 
   const detectHere = async () => {
     setDetecting(true)
@@ -159,7 +166,7 @@ export function AddressPicker({ onClose, forBooking = false }: { onClose: () => 
     return (
       <Screen
         title={editing === 'new' ? 'Add address' : 'Edit address'}
-        subtitle="Type the exact address so the professional reaches the right door."
+        subtitle="We’ve filled in your current location. Add your flat / house number and check the rest."
         onClose={() => (list.length ? setEditing(null) : onClose())}
       >
         <div className="panel">
@@ -202,7 +209,7 @@ export function AddressPicker({ onClose, forBooking = false }: { onClose: () => 
           type="button"
           className="addr-action"
           onClick={() => {
-            setForm(EMPTY_ADDRESS)
+            setForm(gpsForm)
             setError('')
             setEditing('new')
           }}
@@ -272,11 +279,20 @@ export function BookingAddress({
   label?: string
 }) {
   const [picking, setPicking] = useState(false)
+  const gpsForm = useGpsAddressForm()
+  // First booking: start from the detected location as soon as it is known.
+  useEffect(() => {
+    if (!chosen && !isBlankAddress(gpsForm) && isBlankAddress(form)) onForm(gpsForm)
+  }, [chosen, gpsForm, form, onForm])
   if (!chosen)
     return (
       <div className="field">
-        <span className="field-label">{label} — your full address</span>
-        <p className="muted small">We need the exact address for the visit. It’s saved to your account for next time.</p>
+        <span className="field-label">{label}</span>
+        <p className="muted small">
+          {isBlankAddress(gpsForm)
+            ? 'Add the address for the visit. It’s saved to your account for next time.'
+            : 'Filled from your current location — add your flat / house number and check the rest. Saved for next time.'}
+        </p>
         <AddressFields form={form} onChange={onForm} />
       </div>
     )

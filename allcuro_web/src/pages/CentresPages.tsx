@@ -191,7 +191,7 @@ export function CentreBookingPage({ id }: { id: string }) {
   const { profile } = useAuth()
   const [room, setRoom] = useState(0)
   const [stay, setStay] = useState(2)
-  const [patient, setPatient] = useState({ name: profile?.name ?? '', age: '', gender: GENDERS[0], notes: '' })
+  const [patient, setPatient] = useState({ name: profile?.name ?? '', age: '', gender: '', notes: '' })
   const [paying, setPaying] = useState(false)
   const [error, setError] = useState('')
   if (!c) return contentReady() ? <NotFound /> : <PageLoading />
@@ -208,6 +208,7 @@ export function CentreBookingPage({ id }: { id: string }) {
   const submit = () => {
     if (patient.name.trim().length < 2) return setError('Please enter the patient’s name.')
     if (!parseInt(patient.age, 10)) return setError('Please enter the patient’s age.')
+    if (!patient.gender) return setError('Please choose the patient’s gender.')
     setError('')
     requireLogin(() => setPaying(true), {
       title: 'Login to Confirm Admission',
@@ -283,6 +284,7 @@ export function CentreBookingPage({ id }: { id: string }) {
               />
               <Select
                 label="Gender"
+                placeholder="Select"
                 options={GENDERS}
                 value={patient.gender}
                 onChange={(e) => setPatient({ ...patient, gender: e.target.value })}

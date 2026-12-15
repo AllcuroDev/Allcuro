@@ -7,7 +7,7 @@ import { navigate } from '../router'
 import { requireLogin } from '../state/auth'
 import { ArrowIcon, ShieldIcon } from './Icons'
 import { Link } from './Link'
-import { availabilityText, listable, slotOptions, slotsFor } from '../state/nearby'
+import { availabilityText, listable } from '../state/nearby'
 import { Avatar, PartnerPhoto, Rating, Screen } from './ui'
 
 /** An approved partner on a list: photo, qualification, tags and the admin-set "from" price. */
@@ -56,24 +56,17 @@ export function NurseCard({ nurse, serviceId }: { nurse: Nurse; serviceId?: stri
 
 /** Pick one of the partner's rates + an arrival time (the app's _NurseSlotBookingSheet). */
 function SlotSheet({ nurse, serviceId, onClose }: { nurse: Nurse; serviceId?: string; onClose: () => void }) {
-  const initial = Math.max(
-    0,
-    nurse.shifts.findIndex((s) => s.serviceId && s.serviceId === serviceId),
-  )
-  const [rate, setRate] = useState(initial)
-  // A freelancer can only be booked inside the windows they've set.
-  const [times] = useState(() => slotsFor(nurse, slotOptions()).slice(0, 8))
-  const [slot, setSlot] = useState(times[0]?.label ?? '')
-  const picked = nurse.shifts[rate]
-  const at = times.find((t) => t.label === slot)
+  // Only the service the customer came from starts chosen; the time is picked on the booking page.
+  const [rate, setRate] = useState(() => nurse.shifts.findIndex((s) => s.serviceId && s.serviceId === serviceId))
+  const picked = rate >= 0 ? nurse.shifts[rate] : undefined
 
   const proceed = () => {
-    const slotKey = at ? (at.at ? at.at.toISOString() : 'now') : undefined
+    if (!picked) return
     // Replaces this page's entry, so Back from the booking form returns to the list.
     requireLogin(
       () =>
         navigate(
-          bookingPath({ service: picked?.serviceId ?? serviceId, nurse: nurse.id, option: picked?.serviceId ?? `rate-${rate}`, slot: slotKey }),
+          bookingPath({ service: picked.serviceId ?? serviceId, nurse: nurse.id, option: picked.serviceId ?? `rate-${rate}` }),
           { replace: true },
         ),
       { title: 'Login to Book', subtitle: `Verify your mobile number to book ${nurse.name}` },
@@ -111,31 +104,14 @@ function SlotSheet({ nurse, serviceId, onClose }: { nurse: Nurse; serviceId?: st
         ))}
       </div>
 
-      <h3 className="sheet-label">Preferred arrival time</h3>
-      {times.length > 0 ? (
-        <div className="chip-row">
-          {times.map((s) => (
-            <button
-              key={s.label}
-              type="button"
-              className={`chip ${slot === s.label ? 'is-active' : ''}`}
-              aria-pressed={slot === s.label}
-              onClick={() => setSlot(s.label)}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <p className="muted">{nurse.name} has no free time in the next few days.</p>
-      )}
+      {nurse.isFreelance && <p className="avail-line">{availabilityText(nurse)}</p>}
 
       <div className="sheet-total">
         <div>
           <strong>{picked ? inr(picked.price) : '—'}</strong>
-          <span>{picked?.label}</span>
+          <span>{picked?.label ?? 'Choose a service'}</span>
         </div>
-        <button type="button" className="btn btn-primary" onClick={proceed} disabled={!picked || !at}>
+        <button type="button" className="btn btn-primary" onClick={proceed} disabled={!picked}>
           Confirm & Book <ArrowIcon size={16} />
         </button>
       </div>

@@ -7,22 +7,17 @@ import '../../partners/data/nearby.dart';
 import '../data/models/nurse.dart';
 import 'quick_booking/nurse_quick_booking_screen.dart' show bookingPath;
 
-/// Arrival times offered on a partner's card (web `slotSheetTimes`).
-const slotSheetTimes = [
-  '⚡ Within 45 mins (Immediate)',
-  'Today 2:30 PM',
-  'Today 6:00 PM',
-  'Tomorrow 9:00 AM',
-];
-
-/// Pick one of the partner's rates + an arrival time (web NurseCard → SlotSheet).
+/// Pick one of the partner's rates (web NurseCard → SlotSheet). Nothing is
+/// preselected unless the list was opened for a service this partner offers;
+/// the time ("As soon as possible" / "Schedule a time") is chosen on the
+/// booking form, where it is checked against the partner's availability.
 class NurseSlotSheet extends StatefulWidget {
   final Nurse nurse;
 
   /// Service the list was opened for; its rate is picked first when the partner offers it.
   final String? serviceId;
 
-  /// Called with the booking path once a rate and time are picked.
+  /// Called with the booking path once a rate is picked.
   final ValueChanged<String> onBook;
 
   const NurseSlotSheet({super.key, required this.nurse, this.serviceId, required this.onBook});
@@ -41,19 +36,12 @@ class NurseSlotSheet extends StatefulWidget {
 }
 
 class _NurseSlotSheetState extends State<NurseSlotSheet> {
-  late int _rate = () {
+  /// The rate tapped (null until the customer picks one), or the one for the
+  /// service the list was opened for.
+  late int? _rate = () {
     final i = widget.nurse.shifts.indexWhere((s) => s.serviceId != null && s.serviceId == widget.serviceId);
-    return i < 0 ? 0 : i;
+    return i < 0 ? null : i;
   }();
-  late String _slot = slotSheetTimes.firstWhere(_open, orElse: () => slotSheetTimes.first);
-
-  /// Freelancers can only be booked inside their availability windows.
-  bool _open(String slot) => availableAt(
-        dutyOn: widget.nurse.available,
-        isFreelance: widget.nurse.isFreelance,
-        windows: widget.nurse.windows,
-        at: slotTime(slot),
-      );
 
   @override
   Widget build(BuildContext context) {
@@ -135,37 +123,26 @@ class _NurseSlotSheetState extends State<NurseSlotSheet> {
                     ),
                   ),
                 ),
-              const SizedBox(height: 10),
-              const Text('Arrival time', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.ink)),
               if (n.isFreelance) ...[
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 Text(
                   availabilityLabel(n.windows),
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primary),
                 ),
               ],
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final t in slotSheetTimes)
-                    ChoiceChip(
-                      label: Text(t, style: const TextStyle(fontSize: 12)),
-                      selected: t == _slot,
-                      onSelected: _open(t) ? (_) => setState(() => _slot = t) : null,
-                    ),
-                ],
+              const SizedBox(height: 4),
+              const Text(
+                "Choose the time on the next step: as soon as possible, or schedule one.",
+                style: TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
               ),
               const SizedBox(height: 18),
               ElevatedButton(
-                onPressed: !_open(_slot) ? null : () {
-                  final picked = n.shifts[_rate];
+                onPressed: _rate == null ? null : () {
+                  final picked = n.shifts[_rate!];
                   final path = bookingPath(
                     service: picked.serviceId ?? widget.serviceId,
                     nurse: n.id,
                     option: picked.serviceId ?? 'rate-$_rate',
-                    slot: _slot,
                   );
                   Navigator.of(context).pop();
                   widget.onBook(path);
@@ -177,7 +154,10 @@ class _NurseSlotSheetState extends State<NurseSlotSheet> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
                   elevation: 0,
                 ),
-                child: Text('Continue · ${inr(n.shifts[_rate].price)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                child: Text(
+                  _rate == null ? 'Choose a rate' : 'Continue · ${inr(n.shifts[_rate!].price)}',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
               ),
             ],
           ),

@@ -6,8 +6,8 @@ import '../data/models/user_address.dart';
 import 'location_sheet.dart';
 import 'location_view_model.dart';
 
-/// A saved address a visit / delivery can be booked to: typed by the customer
-/// (never the GPS guess) with house, city and pincode.
+/// A saved address a visit / delivery can be booked to: confirmed by the
+/// customer (never the raw GPS fix) with house, city and pincode.
 bool isBookableAddress(UserAddress a) =>
     a.id != 'gps' &&
     a.id != 'unset' &&
@@ -25,8 +25,8 @@ UserAddress? bookingAddressOf(LocationState s) {
   return bookableAddresses(s).firstOrNull;
 }
 
-/// Pick a saved address (the default is preselected) or add a new one. The
-/// first booking must type the full address — GPS only suggests the area.
+/// Pick a saved address (the default is preselected) or add a new one. A new
+/// address starts from the phone's location; the house / flat is typed.
 class VisitAddressPicker extends ConsumerWidget {
   final String label;
 
@@ -51,8 +51,8 @@ class VisitAddressPicker extends ConsumerWidget {
               borderRadius: BorderRadius.circular(AppRadius.md),
             ),
             child: const Text(
-              'Add the full address (house / flat, street, area, city and pincode). '
-              'It is saved for your next bookings.',
+              'Add the address: house / flat, city and pincode (street and locality are optional). '
+              'We fill in what we can from your location — edit anything. It is saved for your next bookings.',
               style: TextStyle(fontSize: 12, height: 1.4, color: AppColors.ink),
             ),
           )

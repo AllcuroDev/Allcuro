@@ -27,9 +27,52 @@ void main() {
     expect(slotTime('Today 8:00 AM', now: now), now);
   });
 
-  test('the visit address needs every part', () {
+  test('as soon as possible and ISO times become slotAt', () {
+    expect(slotTime(asapSlotLabel, now: now), now);
+    expect(slotTime(DateTime(2026, 12, 15, 16, 30).toUtc().toIso8601String(), now: now), DateTime(2026, 12, 15, 16, 30));
+  });
+
+  test('schedule labels and days', () {
+    expect(scheduleLabel(DateTime(2026, 12, 14, 16, 30), now: now), 'Today, 4:30 PM');
+    expect(scheduleLabel(DateTime(2026, 12, 15, 9), now: now), 'Tomorrow, 9:00 AM');
+    expect(scheduleLabel(DateTime(2026, 12, 17, 9), now: now), 'Thu 17 Dec, 9:00 AM');
+    final days = scheduleDays(now: now);
+    expect(days.length, 8);
+    expect(days.first, DateTime(2026, 12, 14));
+    expect(days.last, DateTime(2026, 12, 21));
+    expect(const VisitTime.asap().label(now: now), 'As soon as possible');
+  });
+
+  test('freelancer hours for a day', () {
+    expect(dayAvailabilityLabel([today], DateTime(2026, 12, 14), now: now), 'Available today 12:00 PM – 9:00 PM');
+    expect(dayAvailabilityLabel([today], DateTime(2026, 12, 15), now: now), 'Not available tomorrow');
+  });
+
+  test('nothing is chosen → choose a time; times are checked', () {
+    expect(visitTimeProblem(null, now: now), 'Choose a time');
+    expect(visitTimeProblem(const VisitTime.scheduled(null), now: now), 'Choose a time');
+    expect(visitTimeProblem(const VisitTime.asap(), now: now), isNull);
+    expect(visitTimeProblem(VisitTime.scheduled(DateTime(2026, 12, 14, 9)), now: now), isNotNull); // past
+    expect(visitTimeProblem(VisitTime.scheduled(DateTime(2026, 12, 22, 9)), now: now), isNotNull); // > 7 days
+    expect(visitTimeProblem(VisitTime.scheduled(DateTime(2026, 12, 21, 23)), now: now), isNull);
+
+    String? freelancer(VisitTime t) =>
+        visitTimeProblem(t, partner: true, isFreelance: true, windows: [today], name: 'Asha', now: now);
+    // 10:00 now, window 12:00–21:00: not free right now, but 2:00 PM is fine.
+    expect(freelancer(const VisitTime.asap()), contains("isn't free right now"));
+    expect(freelancer(VisitTime.scheduled(DateTime(2026, 12, 14, 14))), isNull);
+    expect(
+      freelancer(VisitTime.scheduled(DateTime(2026, 12, 14, 22))),
+      "Asha isn't available at 10:00 PM. Available today 12:00 PM – 9:00 PM.",
+    );
+  });
+
+  test('house, city and pincode are required; street and locality optional', () {
     expect(addressFormProblem(houseNo: 'Flat 1', street: 'MG Rd', locality: 'Indiranagar', city: 'Bengaluru', pincode: '560038'), isNull);
+    expect(addressFormProblem(houseNo: 'Flat 1', city: 'Bengaluru', pincode: '560038'), isNull);
+    expect(addressFormProblem(houseNo: '', city: 'Bengaluru', pincode: '560038'), isNotNull);
     expect(addressFormProblem(houseNo: 'Flat 1', street: 'MG Rd', locality: 'Indiranagar', city: '', pincode: '560038'), isNotNull);
     expect(addressFormProblem(houseNo: 'Flat 1', street: 'MG Rd', locality: 'Indiranagar', city: 'Bengaluru', pincode: '5600'), isNotNull);
+    expect(addressFormProblem(houseNo: 'Flat 1', city: 'Bengaluru', pincode: '060038'), isNotNull);
   });
 }

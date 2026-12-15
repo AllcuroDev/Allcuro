@@ -3,7 +3,9 @@ import { BookingAddress } from '../components/AddressPicker'
 import { IconTile } from '../components/CareIcon'
 import { CheckIcon, ClockIcon, SearchIcon, ShieldIcon } from '../components/Icons'
 import { PaymentDialog } from '../components/PaymentDialog'
-import { ActionBar, Bill, Field, OptionCard, PageHead, Select, StepTitle, TextArea, Spinner } from '../components/ui'
+import { ActionBar, Bill, Field, PageHead, Select, StepTitle, TextArea, Spinner } from '../components/ui'
+import { VisitTimePicker } from '../components/VisitTime'
+import { resolveVisitTime, type VisitTimeChoice } from '../state/visitTime'
 import { useCheckoutDiscount } from '../lib/coupons'
 import { CouponBox } from '../components/CouponBox'
 import { billTotal, bookingPath, servicePrice, visitBill, visitKindFrom, type QuickService } from '../data/booking'
@@ -17,7 +19,7 @@ import { inr } from '../lib/format'
 import { navigate, useQuery } from '../router'
 import { requireLogin, useAuth } from '../state/auth'
 import { addAddress, addressCity, addressFormError, EMPTY_ADDRESS, pickBookingAddress, selectAddress, useLocation, type AddressForm } from '../state/location'
-import { slotOptions, slotsFor, useCityKey, windowLabel } from '../state/nearby'
+import { useCityKey } from '../state/nearby'
 import { checkoutPlace, visitCoords } from '../state/orders'
 
 const GENDERS = ['Male', 'Female', 'Other']
@@ -27,7 +29,6 @@ export function NurseBookingPage() {
   const serviceId = useQuery('service')
   const nurseId = useQuery('nurse')
   const optionParam = useQuery('option')
-  const slotParam = useQuery('slot')
   const { profile } = useAuth()
   const { current, saved } = useLocation()
   const services = useServices()
@@ -84,10 +85,6 @@ export function NurseBookingPage() {
     return out
   }, [services, serviceId, nurse])
 
-  // Bookable times; a freelancer only inside the windows they've set.
-  const allSlots = useMemo(() => slotOptions(), [])
-  const slots = useMemo(() => slotsFor(nurse, allSlots), [nurse, allSlots])
-
   // The visit address: a saved full address, or (first booking) one typed here.
   const chosen = pickBookingAddress(current, saved)
   const [addrForm, setAddrForm] = useState<AddressForm>(EMPTY_ADDRESS)
@@ -99,22 +96,24 @@ export function NurseBookingPage() {
   // Hospital Companion services are non-clinical: the desk assigns a companion, not a nurse.
   const pickedService = services.find((x) => x.id === serviceId)
 
-  const [optionId, setOptionId] = useState(optionParam ?? serviceId ?? options[0]?.id ?? '')
-  const [slotLabel, setSlotLabel] = useState(() => allSlots.find((o) => (o.at ? o.at.toISOString() : 'now') === slotParam)?.label ?? '')
-  const slot = slots.find((o) => o.label === slotLabel) ?? slots[0]
-  const [patient, setPatient] = useState({ name: profile?.name ?? '', age: '', gender: GENDERS[0], notes: '' })
+  // Nothing is pre-selected except what the customer chose before arriving
+  // (a service page, or a rate on a professional's profile).
+  const [optionId, setOptionId] = useState(optionParam ?? serviceId ?? '')
+  const [timeChoice, setTimeChoice] = useState<VisitTimeChoice | null>(null)
+  const [patient, setPatient] = useState({ name: profile?.name ?? '', age: '', gender: '', notes: '' })
   const [paying, setPaying] = useState(false)
   const [error, setError] = useState('')
 
-  const option = options.find((o) => o.id === optionId) ?? options[0]
-  // The full list shows until a service is chosen; a service picked on the site starts chosen.
-  const [choosing, setChoosing] = useState(!optionParam && !serviceId)
+  const option = options.find((o) => o.id === optionId)
+  const visitTime = resolveVisitTime(timeChoice, nurse)
+  // The full list shows until a service is chosen.
+  const [choosing, setChoosing] = useState(!option)
   const companion = !!pickedService && !!option && isCompanionService(pickedService) && option.id === pickedService.id
   // Coupons are scoped by visit kind, worked out as the payments function does:
   // the booked partner's kind for their own rate, else the service's professional + category.
   const visitKind = option?.offeringId && nurse ? visitKindFrom(nurse.kind) : visitKindFrom(`${option?.service.professional ?? ''} ${option?.service.category ?? ''}`)
   const discounts = useCheckoutDiscount(option?.price ?? 0, visitKind)
-  if (!option)
+  if (options.length === 0)
     return (
       <div className="container page page-narrow">
         <PageHead back="/" title="Book a Nurse" subtitle="Prices for this booking aren’t set yet" />
@@ -128,19 +127,22 @@ export function NurseBookingPage() {
     )
 
   const discount = discounts.applied?.amount ?? 0
-  const lines = visitBill(option.title, option.price, discount)
+  const lines = option ? visitBill(option.title, option.price, discount) : []
   const total = billTotal(lines)
+  // The Book button waits for the choices only the customer can make.
+  const missing = !option ? 'Choose a service' : !timeChoice ? 'Choose a time' : visitTime.error ? 'Fix the visit time' : ''
 
   const submit = () => {
+    if (!option || !visitTime.value) return setError(visitTime.error || 'Choose a service.')
     if (!patient.name.trim()) return setError('Please enter the patient’s name.')
     const age = parseInt(patient.age, 10)
     if (!age || age < 0 || age > 120) return setError('Please enter the patient’s age.')
+    if (!patient.gender) return setError('Please choose the patient’s gender.')
     if (!chosen) {
       const err = addressFormError(addrForm)
       if (err) return setError(err)
     }
     if (nurseElsewhere) return setError(`${nurse.name} doesn’t take visits in ${cityName}. Book any ALLCURO professional instead.`)
-    if (!slot) return setError(`${nurse?.name ?? 'This professional'} has no free time in the next few days.`)
     setError('')
     requireLogin(() => {
       // First booking: save the typed address (to the account once signed in).
@@ -158,7 +160,8 @@ export function NurseBookingPage() {
   const checkoutRequest = async (): Promise<CheckoutRequest> => {
     const place = pickBookingAddress(current, saved)
     if (!place) throw new PaymentError('Please add the address for the visit.')
-    if (!slot) throw new PaymentError('Please choose a time for the visit.')
+    const slot = resolveVisitTime(timeChoice, nurse).value
+    if (!option || !slot) throw new PaymentError('Please choose a time for the visit.')
     const coords = await visitCoords(place)
     return {
       type: 'visit',
@@ -197,12 +200,12 @@ export function NurseBookingPage() {
 
         <section className="form-section">
           <StepTitle n={1}>{companion ? 'Select service' : 'What do you need?'}</StepTitle>
-          {companion ? (
+          {companion && option ? (
             <ServiceOption option={option} checked onSelect={() => {}} />
-          ) : choosing ? (
+          ) : choosing || !option ? (
             <ServicePicker
               options={options}
-              selectedId={option.id}
+              selectedId={option?.id ?? ''}
               onSelect={(id) => {
                 setOptionId(id)
                 setChoosing(false)
@@ -219,27 +222,12 @@ export function NurseBookingPage() {
         </section>
 
         <section className="form-section">
-          <StepTitle n={2}>Timing & shift slot</StepTitle>
-          {nurse?.isFreelance && nurse.windows.length > 0 && (
-            <p className="avail-line">Free: {nurse.windows.slice(0, 3).map(windowLabel).join(' · ')}</p>
-          )}
-          {slots.length > 0 ? (
-            <div className="stack-sm">
-              {slots.map((s) => (
-                <OptionCard key={s.label} name="slot" compact checked={s.label === slot?.label} onSelect={() => setSlotLabel(s.label)}>
-                  <span className="option-text">
-                    <strong>{s.label}</strong>
-                  </span>
-                </OptionCard>
-              ))}
-            </div>
-          ) : (
-            <div className="empty">
-              <p>{nurse?.name} has no free time in the next few days.</p>
-              <button type="button" className="btn btn-outline" onClick={() => navigate(bookingPath({ service: serviceId ?? undefined }), { replace: true })}>
-                Book any ALLCURO professional
-              </button>
-            </div>
+          <StepTitle n={2}>When should we come?</StepTitle>
+          <VisitTimePicker value={timeChoice} onChange={setTimeChoice} pro={nurse} />
+          {nurse?.isFreelance && nurse.windows.every((w) => w.end <= new Date()) && (
+            <button type="button" className="link-btn" onClick={() => navigate(bookingPath({ service: serviceId ?? undefined }), { replace: true })}>
+              Book any ALLCURO professional instead
+            </button>
           )}
         </section>
 
@@ -262,6 +250,7 @@ export function NurseBookingPage() {
               />
               <Select
                 label="Gender"
+                placeholder="Select"
                 options={GENDERS}
                 value={patient.gender}
                 onChange={(e) => setPatient({ ...patient, gender: e.target.value })}
@@ -288,8 +277,14 @@ export function NurseBookingPage() {
         <section className="form-section">
           <StepTitle n={4}>Bill summary</StepTitle>
           <div className="panel">
-            <CouponBox {...discounts} />
-            <Bill lines={lines} />
+            {option ? (
+              <>
+                <CouponBox {...discounts} />
+                <Bill lines={lines} />
+              </>
+            ) : (
+              <p className="muted">Choose a service to see the price.</p>
+            )}
           </div>
         </section>
         {error && (
@@ -299,13 +294,13 @@ export function NurseBookingPage() {
         )}
       </div>
 
-      <ActionBar label="Total payable" amount={inr(total)}>
-        <button type="button" className="btn btn-primary btn-lg" onClick={submit} disabled={paying}>
+      <ActionBar label={missing || 'Total payable'} amount={option ? inr(total) : '—'}>
+        <button type="button" className="btn btn-primary btn-lg" onClick={submit} disabled={paying || !!missing} title={missing || undefined}>
           {paying ? <Spinner /> : companion ? 'Book Companion' : 'Book Nurse Now'}
         </button>
       </ActionBar>
 
-      {paying && (
+      {paying && option && (
         <PaymentDialog
           title={companion ? `${option.title} · Hospital Companion` : nurse ? `${option.title} · ${nurse.name}` : option.title}
           lines={lines}

@@ -16,6 +16,7 @@ import '../../../core/ui/partner_avatar.dart';
 import '../../../core/utils/phone_call.dart';
 import '../../auth/presentation/auth_view_model.dart';
 import '../../auth/presentation/quick_login_sheet.dart';
+import '../../location/presentation/location_prompt.dart';
 
 import '../../services/data/master_services_catalog.dart';
 import '../../nurses/data/models/nurse.dart';
@@ -32,6 +33,16 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    // First launch: a friendly ask for the location (once), then GPS fills
+    // the header and the booking address.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) askLocationOnce(context, ref);
+    });
+  }
 
   @override
   void dispose() {

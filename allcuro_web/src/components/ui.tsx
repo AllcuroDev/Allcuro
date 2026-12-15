@@ -246,12 +246,18 @@ export function TextArea({
 export function Select({
   label,
   options,
+  placeholder,
   ...select
-}: SelectHTMLAttributes<HTMLSelectElement> & { label: string; options: string[] }) {
+}: SelectHTMLAttributes<HTMLSelectElement> & { label: string; options: string[]; placeholder?: string }) {
   return (
     <label className="field">
       <span className="field-label">{label}</span>
       <select className="input" {...select}>
+        {placeholder != null && (
+          <option value="" disabled>
+            {placeholder}
+          </option>
+        )}
         {options.map((o) => (
           <option key={o}>{o}</option>
         ))}

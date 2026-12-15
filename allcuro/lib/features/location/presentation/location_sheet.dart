@@ -24,18 +24,17 @@ class LocationSheet extends ConsumerStatefulWidget {
   ConsumerState<LocationSheet> createState() => _LocationSheetState();
 }
 
-/// Why a typed visit address can't be saved yet (null = complete). Every
-/// part is required: partners find the home from this text alone.
+/// Why a typed visit address can't be saved yet (null = complete). The
+/// house / flat, city and a 6-digit pincode are required; "Street & landmark"
+/// and "Locality" are optional (same rule as the website).
 String? addressFormProblem({
   required String houseNo,
-  required String street,
-  required String locality,
+  String street = '',
+  String locality = '',
   required String city,
   required String pincode,
 }) {
   if (houseNo.trim().isEmpty) return 'Please enter the flat / house number and building';
-  if (street.trim().isEmpty) return 'Please enter the street or a landmark';
-  if (locality.trim().isEmpty) return 'Please enter the area / locality';
   if (city.trim().isEmpty) return 'Please enter the city';
   if (!RegExp(r'^[1-9]\d{5}$').hasMatch(pincode.trim())) return 'Please enter a valid 6-digit pincode';
   return null;
@@ -69,18 +68,28 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
   void initState() {
     super.initState();
     _isAddingNew = widget.startAdding;
-    _suggestArea();
+    _prefillFromGps();
   }
 
-  /// GPS may only suggest the locality and city (both editable) — the house,
-  /// street and pincode are always typed: reverse geocoding is often wrong.
-  void _suggestArea() {
+  /// Where the GPS prefill came from: saved with the new address.
+  double? _gpsLat;
+  double? _gpsLng;
+
+  /// A new address starts from the phone's location (like other apps): street
+  /// & landmark, locality, city and pincode come from GPS, all editable; the
+  /// house / flat is left for the customer.
+  void _prefillFromGps() {
     final gps = ref.read(locationViewModelProvider).savedAddresses.where((a) => a.id == 'gps').firstOrNull;
     if (gps == null) return;
-    if (_localityController.text.trim().isEmpty && !RegExp(r'^-?\d').hasMatch(gps.locality)) {
-      _localityController.text = gps.locality.split(',').first.trim();
+    void fill(TextEditingController c, String v) {
+      if (c.text.trim().isEmpty && v.trim().isNotEmpty) c.text = v.trim();
     }
-    if (_cityController.text.trim().isEmpty) _cityController.text = gps.city;
+    fill(_landmarkController, gps.landmark);
+    if (!RegExp(r'^-?\d').hasMatch(gps.locality)) fill(_localityController, gps.locality.split(',').first);
+    fill(_cityController, gps.city);
+    fill(_pincodeController, gps.pincode);
+    _gpsLat = gps.lat;
+    _gpsLng = gps.lng;
   }
   AddressTag _selectedTag = AddressTag.home;
 
@@ -166,6 +175,10 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
   @override
   Widget build(BuildContext context) {
     final locationState = ref.watch(locationViewModelProvider);
+    // The location may arrive after the form opened: fill its empty fields.
+    ref.listen(locationViewModelProvider.select((s) => s.savedAddresses.where((a) => a.id == 'gps').firstOrNull), (_, gps) {
+      if (gps != null && _isAddingNew && _editing == null) setState(_prefillFromGps);
+    });
     final locationNotifier = ref.read(locationViewModelProvider.notifier);
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
@@ -320,6 +333,8 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                             }
                             return;
                           }
+                          // Adding an address: stay on the form, now filled from GPS.
+                          if (_isAddingNew && _editing == null) return;
                           if (context.mounted) {
                             Navigator.of(context).pop();
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -416,7 +431,7 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                         _cityController.clear();
                         _pincodeController.clear();
                         _selectedTag = AddressTag.home;
-                        _suggestArea();
+                        _prefillFromGps();
                       }
                     });
                   },
@@ -533,7 +548,7 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                         TextField(
                           controller: _landmarkController,
                           decoration: InputDecoration(
-                            labelText: 'Street / Road / Landmark',
+                            labelText: 'Street & landmark (optional)',
                             hintText: 'e.g. Near Indiranagar Metro Station',
                             filled: true,
                             fillColor: Colors.white,
@@ -553,7 +568,7 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                         TextField(
                           controller: _localityController,
                           decoration: InputDecoration(
-                            labelText: 'Area / Locality',
+                            labelText: 'Locality (optional)',
                             hintText: 'e.g. Indiranagar',
                             filled: true,
                             fillColor: Colors.white,
@@ -657,6 +672,8 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
                                       city: _cityController.text.trim(),
                                       pincode: _pincodeController.text.trim(),
                                       tag: _selectedTag,
+                                      lat: _gpsLat,
+                                      lng: _gpsLng,
                                     )
                                   : locationNotifier.updateAddress(
                                       editing,

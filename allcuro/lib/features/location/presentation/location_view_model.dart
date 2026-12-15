@@ -174,14 +174,36 @@ class LocationViewModel extends StateNotifier<LocationState> {
     }
   }
 
-  /// Detects the phone's location as soon as the app opens, unless the member
-  /// already picked an address. Fails quietly: they can still set it by hand.
+  /// Reads the phone's location as soon as the app opens when permission is
+  /// already granted (never prompts — [askLocationOnce] does that, once). The
+  /// fix becomes the current location unless a saved address was picked, and
+  /// always prefills a new address. Fails quietly.
   Future<void> autoDetect() async {
     await _ready;
-    if (!mounted || state.currentAddress.id != _unsetAddress.id) return;
+    if (!mounted) return;
     try {
-      await useCurrentGpsLocation(requestPermission: true, onlyIfUnset: true);
+      if (!await locationPermissionGranted()) return;
+      await useCurrentGpsLocation(requestPermission: false, onlyIfUnset: true);
     } catch (_) {}
+  }
+
+  /// Whether the app may read the location right now (no prompt).
+  static Future<bool> locationPermissionGranted() async {
+    try {
+      final p = await Geolocator.checkPermission();
+      return p == LocationPermission.always || p == LocationPermission.whileInUse;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Whether the system location prompt can still be shown (never asked yet).
+  static Future<bool> locationPermissionAskable() async {
+    try {
+      return await Geolocator.checkPermission() == LocationPermission.denied;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Reads the real GPS position and turns it into a locality name.
@@ -210,6 +232,8 @@ class LocationViewModel extends StateNotifier<LocationState> {
 
       var addressLine = 'Current location';
       var city = '';
+      var street = '';
+      var pincode = '';
       var locality =
           '${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)}';
       // Reverse geocoding is not available on Flutter web; keep coordinates there.
@@ -226,16 +250,23 @@ class LocationViewModel extends StateNotifier<LocationState> {
               p.subLocality,
               p.locality,
             ].where(filled).join(', ');
-            final street = <String?>[
+            final road = <String?>[
               p.street,
               p.thoroughfare,
               p.name,
             ].firstWhere(filled, orElse: () => null);
             if (area.isNotEmpty) locality = area;
-            // Only a suggestion for the city / locality: the visit address
-            // itself is always typed by the customer.
+            // A prefill for the address form (street & landmark, locality,
+            // city, pincode) — every field stays editable; the house / flat
+            // is always typed by the customer.
             city = <String?>[p.locality, p.subAdministrativeArea].firstWhere(filled, orElse: () => null)?.trim() ?? '';
-            if (street != null) addressLine = street;
+            final pin = (p.postalCode ?? '').replaceAll(RegExp(r'\s'), '');
+            if (RegExp(r'^[1-9]\d{5}$').hasMatch(pin)) pincode = pin;
+            if (road != null) {
+              addressLine = road.trim();
+              // A bare plus-code / house number is not a useful street.
+              if (!RegExp(r'^[A-Z0-9]{4,}\+[A-Z0-9]{2,}|^\d+$').hasMatch(addressLine)) street = addressLine;
+            }
           }
         } catch (_) {}
       }
@@ -248,11 +279,13 @@ class LocationViewModel extends StateNotifier<LocationState> {
         arrivalTime: '',
         tag: AddressTag.other,
         city: city,
+        landmark: street,
+        pincode: pincode,
         lat: pos.latitude,
         lng: pos.longitude,
       );
       // Auto-detection never overrides an address picked (or synced) meanwhile.
-      final keepCurrent = onlyIfUnset && state.currentAddress.id != _unsetAddress.id;
+      final keepCurrent = onlyIfUnset && state.currentAddress.id != _unsetAddress.id && state.currentAddress.id != 'gps';
       state = state.copyWith(
         currentAddress: keepCurrent ? state.currentAddress : gpsAddress,
         savedAddresses: [
@@ -298,6 +331,8 @@ class LocationViewModel extends StateNotifier<LocationState> {
     String pincode = '',
     bool isDefault = false,
     DateTime? createdAt,
+    double? lat,
+    double? lng,
   }) {
     final cleanAddressLine = landmark.trim().isEmpty ? houseNo.trim() : '${houseNo.trim()}, ${landmark.trim()}';
     return UserAddress(
@@ -313,12 +348,15 @@ class LocationViewModel extends StateNotifier<LocationState> {
       city: city.trim(),
       pincode: pincode.trim(),
       createdAt: createdAt,
+      lat: lat,
+      lng: lng,
     );
   }
 
   /// Adds an address and selects it. Signed in, it is saved to the account
   /// (as the default). Returns false when that write failed — the address is
-  /// then kept on this phone and uploaded on the next sync.
+  /// then kept on this phone and uploaded on the next sync. [lat]/[lng] are
+  /// the GPS fix the form was prefilled from, when it was.
   Future<bool> addNewAddress({
     required String houseNo,
     required String landmark,
@@ -326,6 +364,8 @@ class LocationViewModel extends StateNotifier<LocationState> {
     required AddressTag tag,
     String city = '',
     String pincode = '',
+    double? lat,
+    double? lng,
   }) async {
     final newAddr = _compose(
       id: 'addr-${DateTime.now().millisecondsSinceEpoch}',
@@ -335,6 +375,8 @@ class LocationViewModel extends StateNotifier<LocationState> {
       tag: tag,
       city: city,
       pincode: pincode,
+      lat: lat,
+      lng: lng,
     );
 
     state = state.copyWith(

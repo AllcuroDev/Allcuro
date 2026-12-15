@@ -15,6 +15,8 @@ import '../../equipment/presentation/equipment_view_model.dart';
 import '../../location/presentation/location_sheet.dart';
 import '../../location/presentation/location_view_model.dart';
 import '../../location/presentation/visit_address_picker.dart';
+import '../../nurses/presentation/quick_booking/visit_time_picker.dart';
+import '../../partners/data/nearby.dart';
 import '../data/coupons_service.dart';
 import 'checkout_runner.dart';
 import 'coupon_box.dart';
@@ -24,12 +26,6 @@ const _plans = [
   (key: 'week', label: '1 week', days: 7),
   (key: 'month', label: '1 month', days: 30),
   (key: 'quarter', label: '3 months', days: 90),
-];
-
-const _deliverySlots = [
-  'Tomorrow · Morning (08:00 AM – 12:00 PM)',
-  'Tomorrow · Evening (04:00 PM – 08:00 PM)',
-  'Day after tomorrow · Morning (08:00 AM – 12:00 PM)',
 ];
 
 /// Same fee and GST as the payments function (delivery, setup & sanitisation).
@@ -58,8 +54,9 @@ class CheckoutScreen extends ConsumerStatefulWidget {
 }
 
 class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
-  int _planIdx = 1;
-  int _slotIdx = 0;
+  /// Nothing preselected: the customer picks the plan and delivery time.
+  int? _planIdx;
+  VisitTime? _when;
   bool _paying = false;
   AppliedDiscount? _discount;
 
@@ -82,13 +79,16 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       LocationSheet.show(context, startAdding: true);
       return;
     }
+    final planIdx = _planIdx;
+    final when = _when;
+    if (planIdx == null || when == null || visitTimeProblem(when) != null) return;
     final coupon = _discount?.code;
     setState(() => _paying = true);
     final paid = await runCheckout(context, ref, {
       'type': 'equipment',
       'equipmentId': e.id,
-      'plan': _plans[_planIdx].key,
-      'slot': _deliverySlots[_slotIdx],
+      'plan': _plans[planIdx].key,
+      'slot': when.label(),
       'contactName': auth.userProfile['name'] ?? '',
       'address': address.fullAddress,
       'locality': address.locality,
@@ -147,15 +147,21 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       return _empty(context, title: 'This item isn’t available', message: 'It may be out of stock or no longer listed.');
     }
     final equipment = e;
-    final plan = _plans[_planIdx];
-    final rent = equipmentRent(equipment, plan.days);
+    final plan = _planIdx == null ? null : _plans[_planIdx!];
+    final rent = plan == null ? 0 : equipmentRent(equipment, plan.days);
+    final missing = plan == null ? 'Choose a rental plan' : visitTimeProblem(_when);
     final discount = (_discount?.amount ?? 0).round();
     final gst = ((rent - discount + _setupFee) * _gstRate).round();
     final total = rent - discount + _setupFee + gst + equipment.deposit;
 
     return AppShell(
       currentPath: '/checkout',
-      bottomBar: _BottomBar(total: total, isProcessing: _paying, onPay: () => _pay(equipment)),
+      bottomBar: _BottomBar(
+        total: plan == null ? null : total,
+        missing: missing,
+        isProcessing: _paying,
+        onPay: () => _pay(equipment),
+      ),
       child: ListView(
         padding: EdgeInsets.zero,
         children: [
@@ -183,22 +189,20 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   ],
                 ),
                 const SizedBox(height: 18),
-                const _SectionTitle('2. Delivery address & slot'),
+                const _SectionTitle('2. Delivery address & time'),
                 Surface(
                   padding: const EdgeInsets.all(16),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const VisitAddressPicker(label: 'Delivery address'),
                       const SizedBox(height: 12),
-                      DropdownButtonFormField<int>(
-                        initialValue: _slotIdx,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Delivery slot', border: OutlineInputBorder(), isDense: true),
-                        items: [
-                          for (var i = 0; i < _deliverySlots.length; i++)
-                            DropdownMenuItem(value: i, child: Text(_deliverySlots[i], overflow: TextOverflow.ellipsis)),
-                        ],
-                        onChanged: (v) => setState(() => _slotIdx = v ?? _slotIdx),
+                      const Text('Delivery time', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.ink)),
+                      const SizedBox(height: 8),
+                      VisitTimePicker(
+                        value: _when,
+                        onChanged: (t) => setState(() => _when = t),
+                        asapHint: 'Delivered as soon as we can',
                       ),
                     ],
                   ),
@@ -210,9 +214,19 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      CouponBox(base: rent, scope: 'equipment', onChanged: (d) => setState(() => _discount = d)),
-                      const SizedBox(height: 14),
-                      _Row(label: '${equipment.name} · ${plan.label} rent', value: inr(rent)),
+                      if (plan == null)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 10),
+                          child: Text(
+                            'Choose a rental plan above to see the price.',
+                            style: TextStyle(fontSize: 12, color: AppColors.mutedForeground),
+                          ),
+                        )
+                      else ...[
+                        CouponBox(base: rent, scope: 'equipment', onChanged: (d) => setState(() => _discount = d)),
+                        const SizedBox(height: 14),
+                        _Row(label: '${equipment.name} · ${plan.label} rent', value: inr(rent)),
+                      ],
                       const SizedBox(height: 8),
                       if (discount > 0) ...[
                         _Row(label: 'Coupon discount', value: '−${inr(discount)}'),
@@ -220,11 +234,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                       ],
                       _Row(label: 'Delivery, setup & sanitisation', value: inr(_setupFee)),
                       const SizedBox(height: 8),
-                      _Row(label: 'GST (18%)', value: inr(gst)),
+                      _Row(label: 'GST (18%)', value: plan == null ? '—' : inr(gst)),
                       const SizedBox(height: 8),
                       _Row(label: 'Refundable security deposit', value: inr(equipment.deposit)),
                       const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider(height: 1, color: AppColors.border)),
-                      _Row(label: 'Total', value: inr(total), bold: true),
+                      _Row(label: 'Total', value: plan == null ? '—' : inr(total), bold: true),
                       const SizedBox(height: 12),
                       const SecurePaymentNote(),
                     ],
@@ -261,11 +275,15 @@ class _SectionTitle extends StatelessWidget {
 }
 
 class _BottomBar extends StatelessWidget {
-  final int total;
+  /// Null until a plan is chosen.
+  final int? total;
+
+  /// What's still to choose ("Choose a time"); the button stays off until null.
+  final String? missing;
   final bool isProcessing;
   final VoidCallback onPay;
 
-  const _BottomBar({required this.total, required this.isProcessing, required this.onPay});
+  const _BottomBar({required this.total, this.missing, required this.isProcessing, required this.onPay});
 
   @override
   Widget build(BuildContext context) {
@@ -286,14 +304,24 @@ class _BottomBar extends StatelessWidget {
                   'TOTAL PAYABLE',
                   style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 1.2, color: AppColors.mutedForeground),
                 ),
-                Text(inr(total), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.ink)),
+                Text(
+                  total == null ? '—' : inr(total!),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.ink),
+                ),
+                if (missing != null)
+                  Text(
+                    missing!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.warning),
+                  ),
               ],
             ),
           ),
           const SizedBox(width: 12),
           Flexible(
             child: ElevatedButton(
-              onPressed: isProcessing ? null : onPay,
+              onPressed: isProcessing || missing != null ? null : onPay,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: AppColors.primaryForeground,

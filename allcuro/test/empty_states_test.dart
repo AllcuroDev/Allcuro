@@ -80,6 +80,16 @@ void main() {
     expectNoDemoNames();
   });
 
+  testWidgets('quick booking preselects nothing and keeps Pay off', (tester) async {
+    await _pump(tester, '/nurse-quick-booking');
+    expect(find.byKey(const ValueKey('booking-missing')), findsOneWidget);
+    expect(find.text('Choose a service'), findsOneWidget);
+    expect(find.text('As soon as possible'), findsOneWidget);
+    expect(find.text('Schedule a time'), findsOneWidget);
+    final pay = tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Pay & Book Nurse'));
+    expect(pay.onPressed, isNull);
+  });
+
   testWidgets('a paid visit awaiting assignment shows the OTP and no partner yet', (tester) async {
     await _pump(tester, '/bookings/${awaitingVisitOrder.id}', overrides: seededOverrides());
     expect(find.text('Finding your nurse'), findsOneWidget);

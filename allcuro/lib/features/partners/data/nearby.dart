@@ -177,7 +177,14 @@ String formatDay(DateTime d) => '${_weekdays[d.weekday - 1]} ${d.day} ${_months[
 DateTime slotTime(String label, {DateTime? now}) {
   final t = now ?? DateTime.now();
   final l = label.toLowerCase();
-  if (label.startsWith('⚡') || l.contains('instant') || l.contains('immediate')) return t;
+  if (label.startsWith('⚡') || l.contains('instant') || l.contains('immediate') || l == asapSlotLabel.toLowerCase()) {
+    return t;
+  }
+  final iso = DateTime.tryParse(label.trim());
+  if (iso != null) {
+    final local = iso.toLocal();
+    return local.isBefore(t) ? t : local;
+  }
   final m = RegExp(r'(\d{1,2}):(\d{2})\s*(am|pm)').firstMatch(l);
   if (m == null) return t;
   var h = int.parse(m.group(1)!) % 12;
@@ -195,4 +202,116 @@ List<AvailabilityWindow> upcomingWindows(List<AvailabilityWindow> windows, {Date
   final t = now ?? DateTime.now();
   final list = windows.where((w) => w.end.isAfter(t)).toList()..sort((a, b) => a.start.compareTo(b.start));
   return list.take(max).toList();
+}
+
+// ---- Booking time: "As soon as possible" or "Schedule a time" ----
+// Same wording and rules as the website (`allcuro_web`).
+
+/// The instant choice (`slot`), sent with `instant: true`.
+const asapSlotLabel = 'As soon as possible';
+
+/// How far ahead a visit can be scheduled: today … today + 7.
+const scheduleDaysAhead = 7;
+
+/// The days a visit can be scheduled on (midnight of each), today first.
+List<DateTime> scheduleDays({DateTime? now}) {
+  final t = now ?? DateTime.now();
+  return [for (var i = 0; i <= scheduleDaysAhead; i++) DateTime(t.year, t.month, t.day + i)];
+}
+
+bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+
+/// "Today", "Tomorrow" or "Tue 15 Dec".
+String dayName(DateTime d, {DateTime? now}) {
+  final t = now ?? DateTime.now();
+  if (_sameDay(d, t)) return 'Today';
+  if (_sameDay(d, DateTime(t.year, t.month, t.day + 1))) return 'Tomorrow';
+  return formatDay(d);
+}
+
+/// The readable `slot` for a scheduled visit: "Today, 4:30 PM",
+/// "Tomorrow, 9:00 AM", "Tue 15 Dec, 4:30 PM".
+String scheduleLabel(DateTime at, {DateTime? now}) => '${dayName(at, now: now)}, ${formatClock(at)}';
+
+/// A freelancer's hours on [day]: "Available today 12:00 PM – 9:00 PM"
+/// (several windows joined), or "Not available today".
+String dayAvailabilityLabel(List<AvailabilityWindow> windows, DateTime day, {DateTime? now}) {
+  final start = DateTime(day.year, day.month, day.day);
+  final end = DateTime(day.year, day.month, day.day + 1);
+  final t = now ?? DateTime.now();
+  final on = windows.where((w) => w.start.isBefore(end) && w.end.isAfter(start) && w.end.isAfter(t)).toList()
+    ..sort((a, b) => a.start.compareTo(b.start));
+  final name = dayName(day, now: now);
+  final when = name == 'Today' || name == 'Tomorrow' ? name.toLowerCase() : name;
+  if (on.isEmpty) return 'Not available $when';
+  final spans = on.map((w) {
+    final from = w.start.isBefore(start) ? start : w.start;
+    final to = w.end.isAfter(end) ? end : w.end;
+    return '${formatClock(from)} – ${_sameDay(to, start) ? formatClock(to) : '12:00 AM'}';
+  }).join(', ');
+  return 'Available $when $spans';
+}
+
+/// The time chosen for a visit: as soon as possible, or a scheduled moment
+/// (null [at] = "Schedule a time" picked, time not chosen yet).
+@immutable
+class VisitTime {
+  final bool asap;
+  final DateTime? at;
+
+  const VisitTime.asap()
+      : asap = true,
+        at = null;
+
+  const VisitTime.scheduled(this.at) : asap = false;
+
+  bool get complete => asap || at != null;
+
+  /// The readable `slot` sent to the payments function.
+  String label({DateTime? now}) => asap ? asapSlotLabel : scheduleLabel(at!, now: now);
+
+  /// `slotAt`: now for "as soon as possible".
+  DateTime slotAt({DateTime? now}) => asap ? (now ?? DateTime.now()) : at!;
+
+  @override
+  bool operator ==(Object other) => other is VisitTime && other.asap == asap && other.at == at;
+
+  @override
+  int get hashCode => Object.hash(asap, at);
+}
+
+/// Why [time] can't be booked (null = fine). With a chosen partner
+/// ([partner] true) the time must fall inside their availability; a
+/// freelancer's must be inside one of their windows.
+String? visitTimeProblem(
+  VisitTime? time, {
+  bool partner = false,
+  bool dutyOn = true,
+  bool isFreelance = false,
+  List<AvailabilityWindow> windows = const [],
+  String name = 'This professional',
+  DateTime? now,
+}) {
+  final t = now ?? DateTime.now();
+  if (time == null || !time.complete) return 'Choose a time';
+  if (time.asap) {
+    if (partner && !availableAt(dutyOn: dutyOn, isFreelance: isFreelance, windows: windows, at: t)) {
+      return isFreelance
+          ? "$name isn't free right now — schedule a time instead"
+          : "$name isn't taking visits right now";
+    }
+    return null;
+  }
+  final at = time.at!;
+  // Same rule as the website (state/visitTime.ts): scheduled visits need an hour's notice.
+  if (at.isBefore(t.add(const Duration(minutes: 60)))) {
+    return 'Pick a time at least 1 hour from now, or choose “As soon as possible”';
+  }
+  final last = DateTime(t.year, t.month, t.day + scheduleDaysAhead + 1);
+  if (!at.isBefore(last)) return 'Choose a day within the next $scheduleDaysAhead days';
+  if (partner && !availableAt(dutyOn: dutyOn, isFreelance: isFreelance, windows: windows, at: at)) {
+    if (!isFreelance) return "$name isn't taking visits right now";
+    return "$name isn't available at ${formatClock(at)}. ${dayAvailabilityLabel(windows, at, now: t)}.";
+  }
+  return null;
 }

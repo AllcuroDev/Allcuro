@@ -91,34 +91,6 @@ export function availabilityText(n: Nurse, now = new Date()): string {
   return `Available ${windowLabel(w)}`
 }
 
-// ---- Booking times ----
-
-export interface SlotOption {
-  label: string
-  /** null = instant (now). */
-  at: Date | null
-}
-
-export const INSTANT_LABEL = '⚡ Instant (Arrives in 30–45 mins)'
-
-/** Instant + the next start times (08:00, 11:00, 14:00, 17:00, 20:00) over the next 3 days. */
-export function slotOptions(now = new Date()): SlotOption[] {
-  const out: SlotOption[] = [{ label: INSTANT_LABEL, at: null }]
-  const hours = [8, 11, 14, 17, 20]
-  for (let d = 0; d < 3; d++) {
-    for (const h of hours) {
-      const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d, h, 0, 0)
-      if (at.getTime() < now.getTime() + 60 * 60_000) continue
-      out.push({ label: `${dayName(at, now)} · ${time(at)}`, at })
-    }
-  }
-  return out
-}
-
-/** Booking times a partner can take: all for full-time, only inside windows for freelancers. */
-export const slotsFor = (n: Nurse | null | undefined, options: SlotOption[]) =>
-  n ? options.filter((o) => availableAt(n, o.at ?? new Date())) : options
-
 // ---- Reviews ----
 
 export interface PublicReview {

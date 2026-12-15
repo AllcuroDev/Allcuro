@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { site } from '../data/site'
 import { persistedStore } from '../lib/store'
 import { supabase } from '../lib/supabase'
@@ -24,6 +25,8 @@ export interface UserAddress {
   /** City and PIN code as typed (locality above shows them too). */
   city?: string
   pincode?: string
+  /** Detected location only: the neighbourhood, for pre-filling the address form. */
+  area?: string
   /** True once the row lives in public.customer_addresses (id is its uuid). */
   remote?: boolean
 }
@@ -94,6 +97,9 @@ export interface AddressForm {
   city: string
   pincode: string
   tag: AddressTag
+  /** Where the browser was when the form was pre-filled from GPS. */
+  lat?: number
+  lng?: number
 }
 
 const placeText = (locality: string, city: string, pincode: string) => {
@@ -307,9 +313,10 @@ export function selectAddress(id: string) {
     .then(({ error }) => error && failed('save your default address'))
 }
 
-export function addAddress({ houseNo, landmark, locality, city, pincode, tag }: AddressForm) {
+export function addAddress({ houseNo, landmark, locality, city, pincode, tag, lat, lng }: AddressForm) {
   const address: UserAddress = {
     id: `addr-${Date.now()}`,
+    ...(lat != null && lng != null ? { lat, lng } : {}),
     title: TITLES[tag],
     addressLine: composeLine(houseNo, landmark),
     locality: placeText(locality, city, pincode),
@@ -407,10 +414,14 @@ export function deleteAddress(id: string) {
 export interface GeoPlace {
   /** House / building + street, e.g. "42, 12th Main Road" ('' when unknown). */
   street: string
-  /** Neighbourhood or PIN code, e.g. "Indiranagar". */
+  /** Neighbourhood, e.g. "Indiranagar" ('' when unknown). */
   area: string
   city: string
+  /** 6-digit PIN code ('' when unknown). */
+  pincode: string
 }
+
+const pin = (v: string | undefined) => (v ?? '').replace(/\s/g, '').match(/^\d{6}$/)?.[0] ?? ''
 
 /** Street-level place from OpenStreetMap's Nominatim (no key; fine for one lookup per visit). */
 async function nominatim(lat: number, lng: number): Promise<GeoPlace | null> {
@@ -424,8 +435,8 @@ async function nominatim(lat: number, lng: number): Promise<GeoPlace | null> {
   const building = a.house_number || a.building || a.amenity || (d.name && d.name !== a.road ? d.name : '')
   const road = a.road || a.pedestrian || a.residential || ''
   const street = [building, road].filter(Boolean).join(', ')
-  const area = [a.neighbourhood, a.suburb, a.quarter, a.city_district, a.postcode].find((x) => x && x !== city && x !== road) ?? ''
-  return city || area || street ? { street, area, city } : null
+  const area = [a.neighbourhood, a.suburb, a.quarter, a.city_district].find((x) => x && x !== city && x !== road) ?? ''
+  return city || area || street ? { street, area, city, pincode: pin(a.postcode) } : null
 }
 
 /** Locality + city only, from a second key-less geocoder, when Nominatim is unavailable. */
@@ -436,9 +447,8 @@ async function bigDataCloud(lat: number, lng: number): Promise<GeoPlace | null> 
   if (!res.ok) return null
   const d = (await res.json()) as { locality?: string; city?: string; principalSubdivision?: string; postcode?: string }
   const city = d.city || d.principalSubdivision || ''
-  // Neighbourhood when the geocoder knows it, else the PIN code.
-  const area = d.locality && d.locality !== city ? d.locality : d.postcode || ''
-  return city || area ? { street: '', area, city } : null
+  const area = d.locality && d.locality !== city ? d.locality : ''
+  return city || area ? { street: '', area, city, pincode: pin(d.postcode) } : null
 }
 
 export async function reverseGeocode(lat: number, lng: number): Promise<GeoPlace | null> {
@@ -488,12 +498,16 @@ export async function detectGpsLocation({ auto = false }: { auto?: boolean } = {
     title: 'Current Location',
     addressLine: place?.street || 'Current location',
     locality: place
-      ? [place.area, place.city].filter(Boolean).join(', ')
+      ? [[place.area, place.city].filter(Boolean).join(', '), place.pincode].filter(Boolean).join(' ')
       : `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
     arrivalTime: '',
     tag: 'other',
     lat: latitude,
     lng: longitude,
+    landmark: place?.street ?? '',
+    area: place?.area ?? '',
+    city: place?.city ?? '',
+    pincode: place?.pincode ?? '',
   }
   if (!auto) gpsPicked = true
   store.set((s) => {
@@ -513,15 +527,14 @@ export async function detectGpsLocation({ auto = false }: { auto?: boolean } = {
 
 let autoStarted = false
 /**
- * Runs once when the site opens: finds the visitor's location unless they
- * already chose an address themselves. Fails quietly (they can still pick one).
+ * Runs once when the site opens: finds where the visitor is, like other
+ * delivery / home-service apps. It never replaces an address they chose (an
+ * automatic detection keeps their selection) but pre-fills new addresses.
+ * Fails quietly (they can still type one).
  */
 export function autoDetectLocation() {
   if (autoStarted) return
   autoStarted = true
-  const { currentId, saved } = store.get()
-  const chosen = saved.find((a) => a.id === currentId)
-  if (chosen && chosen.id !== 'gps') return
   detectGpsLocation({ auto: true }).catch(() => {})
 }
 
@@ -577,11 +590,46 @@ export async function locationAllowed(): Promise<boolean> {
 
 export const EMPTY_ADDRESS: AddressForm = { houseNo: '', landmark: '', locality: '', city: '', pincode: '', tag: 'home' }
 
-/** What's missing from an address form, or '' when it's complete. */
+/**
+ * A new address form pre-filled from the detected location (street & landmark,
+ * locality, city, PIN code); the house / flat number is left for the customer.
+ * EMPTY_ADDRESS when nothing was detected.
+ */
+export function gpsAddressForm(saved: UserAddress[]): AddressForm {
+  const gps = saved.find((a) => a.id === 'gps')
+  if (!gps || gps.lat == null || !gps.city) return EMPTY_ADDRESS
+  return {
+    houseNo: '',
+    landmark: gps.landmark ?? '',
+    locality: gps.area ?? '',
+    city: gps.city,
+    pincode: gps.pincode ?? '',
+    tag: 'home',
+    lat: gps.lat,
+    lng: gps.lng,
+  }
+}
+
+/** The pre-filled form for a new address (from GPS when known). */
+export function useGpsAddressForm() {
+  const { saved } = store.use()
+  return useMemo(() => gpsAddressForm(saved), [saved])
+}
+
+/** Fills in a new-address form from the browser's location now (asks for permission if needed). */
+export async function detectAddressForm(): Promise<AddressForm> {
+  await detectGpsLocation()
+  const form = gpsAddressForm(store.get().saved)
+  if (!form.city) throw new Error('We couldn’t read an address from your location. Please type it.')
+  return form
+}
+
+/** True while the form is still blank (so a late GPS result may fill it). */
+export const isBlankAddress = (f: AddressForm) => !f.houseNo && !f.landmark && !f.locality && !f.city && !f.pincode
+
+/** What's missing from an address form, or '' when it's complete. Street & landmark and locality are optional. */
 export function addressFormError(f: AddressForm) {
   if (!f.houseNo.trim()) return 'Please enter the flat / house number and building.'
-  if (!f.landmark.trim()) return 'Please enter the street and a landmark.'
-  if (!f.locality.trim()) return 'Please enter the area / locality.'
   if (!f.city.trim()) return 'Please enter the city.'
   if (!/^\d{6}$/.test(f.pincode.trim())) return 'Please enter the 6-digit PIN code.'
   return ''

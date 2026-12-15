@@ -94,7 +94,11 @@ class VisitLocationTracker extends ChangeNotifier {
         (p) => _onPosition(p),
         onError: (Object e) {
           debugPrint('[location] stream error: $e');
-          if (e is LocationServiceDisabledException) _setAccess(LocationAccess.serviceDisabled);
+          if (e is LocationServiceDisabledException) {
+            // Stop so the next start() (Fix / resume) builds a fresh stream.
+            stop();
+            _setAccess(LocationAccess.serviceDisabled);
+          }
         },
       );
       _timer = Timer.periodic(heartbeat, (_) => _heartbeat());
@@ -129,6 +133,7 @@ class VisitLocationTracker extends ChangeNotifier {
   void _onPosition(Position p) {
     if (_disposed) return;
     _position = p;
+    if (_access != LocationAccess.granted) _access = LocationAccess.granted;
     notifyListeners();
     unawaited(_send(p));
   }

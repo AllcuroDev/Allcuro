@@ -34,7 +34,8 @@ class NurseVisitExecutionScreen extends ConsumerStatefulWidget {
   ConsumerState<NurseVisitExecutionScreen> createState() => _NurseVisitExecutionScreenState();
 }
 
-class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionScreen> {
+class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionScreen>
+    with WidgetsBindingObserver {
   Timer? _clock;
   VisitLocationTracker? _tracker;
   bool _busy = false;
@@ -42,6 +43,7 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Re-render every second so the countdown ticks.
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted &&
@@ -69,6 +71,17 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
     }
   }
 
+  /// Back from Settings / Maps: if sharing had stopped, try again.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final access = _tracker?.access;
+    // access is null while the first start (and its permission prompt) runs.
+    if (state != AppLifecycleState.resumed || _tracker == null || access == null) return;
+    if (_tracker!.isRunning && access == LocationAccess.granted) return;
+    _stopTracking();
+    _syncTracking(ref.read(nurseVisitViewModelProvider(widget.visitId)).valueOrNull);
+  }
+
   void _onTracker() {
     if (mounted) setState(() {});
   }
@@ -81,6 +94,7 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _clock?.cancel();
     _stopTracking();
     super.dispose();
@@ -474,8 +488,11 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
         ),
         if (fix != null)
           TextButton(
-            onPressed: () {
-              if (fix == LocationAccess.denied) {
+            onPressed: () async {
+              final retry = fix == LocationAccess.denied ||
+                  (fix == LocationAccess.serviceDisabled && await Geolocator.isLocationServiceEnabled());
+              if (!mounted) return;
+              if (retry) {
                 _stopTracking();
                 _syncTracking(ref.read(nurseVisitViewModelProvider(widget.visitId)).valueOrNull);
               } else {

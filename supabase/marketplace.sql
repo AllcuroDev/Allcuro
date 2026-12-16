@@ -51,7 +51,7 @@ begin
     new.id,
     case when requested in ('nurse', 'doctor', 'physiotherapist', 'centre') then requested else 'customer' end,
     coalesce(nullif(new.raw_user_meta_data->>'full_name', ''), 'Member'),
-    nullif(new.phone, ''),
+    nullif('+' || regexp_replace(coalesce(new.phone, ''), '\D', '', 'g'), '+'),
     new.email,
     new.raw_user_meta_data->>'avatar_url'
   )
@@ -323,6 +323,79 @@ $$ language plpgsql security definer set search_path = public;
 drop trigger if exists partners_sync_profile on public.partners;
 create trigger partners_sync_profile after insert or update of kind, status on public.partners
   for each row execute procedure public.partners_sync_profile();
+
+-- ONE phone number per account: the number the person signed in with
+-- (auth.users.phone). profiles.phone and partners.phone are copies the
+-- database fills in "+91…" form — apps never write them (a value they send is
+-- replaced), so they can't drift apart or be blanked by a stale app session.
+-- An account without a login phone (email sign-in) keeps what it saved.
+create or replace function public.e164(p text)
+returns text as $$
+  select case when coalesce(regexp_replace(p, '\D', '', 'g'), '') = '' then null
+              else '+' || regexp_replace(p, '\D', '', 'g') end;
+$$ language sql immutable;
+
+create or replace function public.login_phone(p_user uuid)
+returns text as $$
+  select public.e164(u.phone) from auth.users u where u.id = p_user;
+$$ language sql stable security definer set search_path = public;
+revoke execute on function public.login_phone(uuid) from public, anon, authenticated;
+
+create or replace function public.partners_phone_sync()
+returns trigger as $$
+begin
+  new.phone := coalesce(public.login_phone(new.user_id), public.e164(new.phone), '');
+  return new;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+-- Named to fire after partners_guard (which fixes user_id on insert).
+drop trigger if exists partners_phone_sync on public.partners;
+create trigger partners_phone_sync before insert or update on public.partners
+  for each row execute procedure public.partners_phone_sync();
+
+create or replace function public.profiles_phone_sync()
+returns trigger as $$
+begin
+  new.phone := coalesce(public.login_phone(new.id), public.e164(new.phone));
+  return new;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+drop trigger if exists profiles_phone_sync on public.profiles;
+create trigger profiles_phone_sync before insert or update on public.profiles
+  for each row execute procedure public.profiles_phone_sync();
+
+-- The person changes their login number → both copies follow.
+create or replace function public.handle_user_phone_change()
+returns trigger as $$
+declare
+  was text := coalesce(current_setting('allcuro.system', true), '');
+begin
+  perform set_config('allcuro.system', 'on', true);
+  update public.profiles set phone = public.e164(new.phone) where id = new.id;
+  update public.partners set phone = coalesce(public.e164(new.phone), '') where user_id = new.id;
+  perform set_config('allcuro.system', was, true);
+  return new;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+drop trigger if exists on_auth_user_phone_changed on auth.users;
+create trigger on_auth_user_phone_changed
+  after update of phone on auth.users
+  for each row when (old.phone is distinct from new.phone)
+  execute procedure public.handle_user_phone_change();
+
+-- Bring existing rows in line. Re-runnable.
+do $$
+begin
+  perform set_config('allcuro.system', 'on', true);
+  update public.profiles p set phone = public.login_phone(p.id)
+   where public.login_phone(p.id) is not null and p.phone is distinct from public.login_phone(p.id);
+  update public.partners p set phone = public.login_phone(p.user_id)
+   where public.login_phone(p.user_id) is not null and p.phone is distinct from public.login_phone(p.user_id);
+  perform set_config('allcuro.system', '', true);
+end $$;
 
 -- Bring existing accounts in line (latest partner row per account). Re-runnable.
 do $$

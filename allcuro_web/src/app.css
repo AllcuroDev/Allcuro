@@ -11,6 +11,11 @@
   max-width: 820px;
 }
 
+/* Booking a professional: uses the desktop width (no wide empty side margins). */
+.page-booking {
+  max-width: 1240px;
+}
+
 .page-head {
   display: flex;
   align-items: center;

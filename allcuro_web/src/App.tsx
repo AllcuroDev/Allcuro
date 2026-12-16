@@ -18,7 +18,8 @@ import { ReceiptPage } from './pages/ReceiptPage'
 import { CategoryPage, NotFound } from './pages/CategoryPage'
 import { CentreBookingPage, CentrePage, CentresPage } from './pages/CentresPages'
 import { EquipmentCheckoutPage, EquipmentPage } from './pages/EquipmentPages'
-import { MedicinesComingSoonPage } from './pages/ComingSoonPage'
+import { CentresComingSoonPage, MedicinesComingSoonPage } from './pages/ComingSoonPage'
+import { features } from './data/features'
 import { DeleteAccountPage, PrivacyPage, TermsPage } from './pages/LegalPages'
 import { NurseBookingPage } from './pages/NurseBookingPage'
 import { NursePage, NursesPage } from './pages/NursesPages'
@@ -61,9 +62,13 @@ const routes: { pattern: RegExp; page: (id: string) => ReactNode; title: (id: st
     page: (id) => <ServicePage key={id} id={id} />,
     title: (id) => getServices().find((s) => s.id === id)?.name,
   },
-  { pattern: /^\/book-nurse$/, page: () => <NurseBookingPage />, title: () => 'Book a Nurse' },
+  { pattern: /^\/book-nurse$/, page: () => <NurseBookingPage />, title: () => 'Book a Home Visit' },
   { pattern: /^\/nurses$/, page: () => <NursesPage />, title: () => 'Verified Nurses' },
   { pattern: /^\/nurses\/([\w-]+)$/, page: (id) => <NursePage id={id} />, title: (id) => nurseById(id)?.name },
+  // Care centre booking isn't live yet (features.centres): every centre page shows "Coming soon".
+  ...(features.centres
+    ? []
+    : [{ pattern: /^\/centres(\/.*)?$/, page: () => <CentresComingSoonPage />, title: () => 'Care Centres — Coming Soon' }]),
   { pattern: /^\/centres$/, page: () => <CentresPage />, title: () => 'Care Centres' },
   { pattern: /^\/centres\/([\w-]+)$/, page: (id) => <CentrePage id={id} />, title: (id) => centreById(id)?.name },
   {

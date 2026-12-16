@@ -1,5 +1,5 @@
 import { digitsOnly } from '../lib/format'
-import { confirmOtp, requestOtp, signOut, toE164 } from '../lib/phoneAuth'
+import { confirmOtp, requestOtp, signOut } from '../lib/phoneAuth'
 import { persistedStore } from '../lib/store'
 import { supabase } from '../lib/supabase'
 import type { RegistryRecord } from './auth/data'
@@ -278,7 +278,7 @@ function rowFor(s: PartnerSession, role: ProviderRole) {
     kind: kindFor(s, role, identity),
     status: toDbStatus(status),
     display_name: s.name,
-    phone: s.phone ? toE164(s.phone) : '',
+    // partners.phone is filled by the database from the login number.
     city: str(g.city),
     address: str(g.address) || identity?.address || '',
     // partners.bank is written only by saveBank (below): the cached copy may

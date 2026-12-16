@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import centrePhoto from '../assets/images/centre-1.jpg'
 import { nurses } from '../data/providers'
 import { site } from '../data/site'
+import { features } from '../data/features'
 import { motionOn } from '../motion'
 import { ArrowIcon, BoltIcon, HeadsetIcon, PhoneIcon, PillIcon, ShieldIcon, WhatsAppIcon } from './Icons'
 import { Link } from './Link'
@@ -76,10 +77,12 @@ export function CentresAndAdvice() {
           <span className="centre-banner-tag">
             <ShieldIcon size={14} /> Field audited
           </span>
-          <strong>Explore Health Care Centres</strong>
+          <strong>
+            Explore Health Care Centres{!features.centres && <> <span className="med-soon">COMING SOON</span></>}
+          </strong>
           <span>ICU step-down, rehab &amp; senior living</span>
           <span className="centre-banner-cta">
-            View centres <ArrowIcon size={14} />
+            {features.centres ? 'View centres' : 'Learn more'} <ArrowIcon size={14} />
           </span>
         </span>
       </Link>

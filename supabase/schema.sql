@@ -96,7 +96,7 @@ begin
     new.id,
     case when requested in ('nurse', 'doctor', 'physiotherapist', 'centre') then requested else 'customer' end,
     coalesce(nullif(new.raw_user_meta_data->>'full_name', ''), 'Member'),
-    nullif(new.phone, ''),
+    nullif('+' || regexp_replace(coalesce(new.phone, ''), '\D', '', 'g'), '+'),
     new.email,
     new.raw_user_meta_data->>'avatar_url'
   )
@@ -113,7 +113,7 @@ create trigger on_auth_user_created
 -- Backfill profiles for users who signed up before this trigger existed.
 insert into public.profiles (id, role, full_name, phone, email, avatar_url)
 select u.id, 'customer', coalesce(nullif(u.raw_user_meta_data->>'full_name', ''), 'Member'),
-       nullif(u.phone, ''), u.email, u.raw_user_meta_data->>'avatar_url'
+       nullif('+' || regexp_replace(coalesce(u.phone, ''), '\D', '', 'g'), '+'), u.email, u.raw_user_meta_data->>'avatar_url'
 from auth.users u
 on conflict (id) do nothing;
 

@@ -1531,6 +1531,20 @@ class _CentresBanner extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 18),
+                  if (!AppFeatures.centres) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEA580C),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                      child: const Text(
+                        'COMING SOON',
+                        style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: Colors.white),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
                   const Text(
                     'Explore Health Care\nCentres',
                     style: TextStyle(
@@ -1553,15 +1567,15 @@ class _CentresBanner extends StatelessWidget {
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(AppRadius.pill),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'View centres',
-                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.primary),
+                          AppFeatures.centres ? 'View centres' : 'Learn more',
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.primary),
                         ),
-                        SizedBox(width: 4),
-                        Icon(Icons.arrow_forward_rounded, size: 13, color: AppColors.primary),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.arrow_forward_rounded, size: 13, color: AppColors.primary),
                       ],
                     ),
                   ),

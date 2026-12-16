@@ -20,6 +20,7 @@ import '../features/home/presentation/home_screen.dart';
 import '../features/medicines/presentation/medicine_cart_screen.dart';
 import '../features/medicines/presentation/medicines_screen.dart';
 import '../features/medicines/presentation/medicines_coming_soon_screen.dart';
+import '../features/centres/presentation/centres_coming_soon_screen.dart';
 import '../core/config/app_features.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/nurses/presentation/nurse_detail/nurse_detail_screen.dart';
@@ -115,19 +116,20 @@ final GoRouter appRouter = GoRouter(
     ),
     GoRoute(
       path: '/centres',
-      builder: (context, state) => const CentresListScreen(),
+      builder: (context, state) =>
+          AppFeatures.centres ? const CentresListScreen() : const CentresComingSoonScreen(),
     ),
     GoRoute(
       path: '/centre-booking/:centreId',
-      builder: (context, state) => CentreBookingScreen(
-        centreId: state.pathParameters['centreId']!,
-      ),
+      builder: (context, state) => AppFeatures.centres
+          ? CentreBookingScreen(centreId: state.pathParameters['centreId']!)
+          : const CentresComingSoonScreen(),
     ),
     GoRoute(
       path: '/centres/:centreId',
-      builder: (context, state) => CentreDetailScreen(
-        centreId: state.pathParameters['centreId']!,
-      ),
+      builder: (context, state) => AppFeatures.centres
+          ? CentreDetailScreen(centreId: state.pathParameters['centreId']!)
+          : const CentresComingSoonScreen(),
     ),
     GoRoute(
       path: '/equipment',

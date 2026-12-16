@@ -129,12 +129,11 @@ class PartnerRemote {
           ...Map<String, dynamic>.from(details['documents'] as Map),
         };
       }
-      final phone = client.auth.currentUser?.phone ?? '';
       await client.from('partners').upsert({
         'user_id': uid,
         'role': dbRole(role),
         'kind': ?kindFor(role),
-        if (phone.isNotEmpty) 'phone': phone.startsWith('+') ? phone : '+$phone',
+        // 'phone' is filled by the database from the login number.
         ...fields,
         'details': merged,
       }, onConflict: 'user_id,role');

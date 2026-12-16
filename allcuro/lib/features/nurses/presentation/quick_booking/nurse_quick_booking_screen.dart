@@ -67,11 +67,50 @@ class _BookOption {
   });
 }
 
-/// Every nursing service with a price (plus the one picked in the app, e.g. a
-/// doctor visit or a companion service). A chosen partner's own rate wins
-/// over the catalog price. Mirrors `allcuro_web/src/pages/NurseBookingPage.tsx`.
+/// Each kind of professional's home category: its services make up the list.
+const _kindCategory = {
+  'nurse': 'Nursing Care',
+  'doctor': 'Doctor Care',
+  'physiotherapist': 'Physiotherapy',
+  'caregiver': 'Caregivers',
+};
+
+const _kindLabel = {
+  'nurse': 'Nurse',
+  'doctor': 'Doctor',
+  'physiotherapist': 'Physiotherapist',
+  'caregiver': 'Caregiver',
+};
+
+/// Wording that follows who is being booked: (subtitle, trust line).
+const _kindCopy = {
+  'nurse': ('Verified home nursing delivered in 30-45 mins', '100% Govt ID & HPR Registered Nurses · Police Checked · Clinical Grade Safety'),
+  'doctor': ('Verified doctors visiting you at home', '100% Govt ID & Medical-Council Registered Doctors · Police Checked'),
+  'physiotherapist': ('Verified physiotherapy at your doorstep', '100% Govt ID & Registered Physiotherapists · Police Checked'),
+  'caregiver': ('Trained caregivers at your doorstep', 'Govt ID & Police-Verified Caregivers'),
+};
+
+/// Who is being booked: the chosen professional's kind, else the service's.
+String _proKind({String? serviceId, Nurse? nurse}) {
+  if (nurse != null && _kindCategory.containsKey(nurse.kind)) return nurse.kind;
+  for (final x in MasterServicesCatalog.allServices) {
+    if (x.id != serviceId) continue;
+    final cats = [x.mainCategory, ...x.alsoIn];
+    for (final k in const ['doctor', 'physiotherapist', 'caregiver']) {
+      if (cats.contains(_kindCategory[k])) return k;
+    }
+    final v = visitKindFrom('${x.professional} ${x.mainCategory}');
+    return _kindCategory.containsKey(v) ? v : 'nurse';
+  }
+  return 'nurse';
+}
+
+/// Every service of the booked kind with a price (plus the one picked in the
+/// app, e.g. a companion service). A chosen partner's own rate wins over the
+/// catalog price. Mirrors `allcuro_web/src/pages/NurseBookingPage.tsx`.
 List<_BookOption> _bookOptions({String? serviceId, Nurse? nurse}) {
   final services = MasterServicesCatalog.allServices;
+  final home = _kindCategory[_proKind(serviceId: serviceId, nurse: nurse)]!;
   final out = <_BookOption>[];
   for (final x in services) {
     ShiftOption? shift;
@@ -81,7 +120,8 @@ List<_BookOption> _bookOptions({String? serviceId, Nurse? nurse}) {
         break;
       }
     }
-    if (!x.isNursing && x.id != serviceId && shift == null) continue;
+    final inHome = x.mainCategory == home || x.alsoIn.contains(home);
+    if (!inHome && x.id != serviceId && shift == null) continue;
     final price = shift?.price ?? x.finalPrice;
     if (price == null) continue;
     final offeringId = shift == null || shift.offeringId.isEmpty ? null : shift.offeringId;
@@ -338,6 +378,9 @@ class _NurseQuickBookingScreenState
     final nurseAsync = nurseId.isEmpty ? null : ref.watch(nurseDetailViewModelProvider(nurseId));
     final nurse = nurseAsync?.valueOrNull;
     final loading = nurseAsync?.isLoading == true;
+    final proKind = _proKind(serviceId: widget.serviceId, nurse: nurse);
+    final proLabel = _kindLabel[proKind]!;
+    final (proSubtitle, proTrust) = _kindCopy[proKind]!;
     final all = _bookOptions(serviceId: widget.serviceId, nurse: nurse);
     MasterServiceItem? picked;
     for (final x in MasterServicesCatalog.allServices) {
@@ -351,7 +394,7 @@ class _NurseQuickBookingScreenState
           padding: EdgeInsets.zero,
           children: [
             ScreenHeader(
-              title: 'Book a Visit',
+              title: 'Book a $proLabel',
               subtitle: 'Prices for this booking aren’t set yet',
               onBack: () => context.canPop() ? context.pop() : context.go('/'),
             ),
@@ -371,7 +414,7 @@ class _NurseQuickBookingScreenState
           padding: EdgeInsets.zero,
           children: [
             ScreenHeader(
-              title: 'Quick Nurse Booking',
+              title: 'Book a $proLabel',
               subtitle: 'Loading services…',
               onBack: () => context.canPop() ? context.pop() : context.go('/'),
             ),
@@ -453,7 +496,7 @@ class _NurseQuickBookingScreenState
                       child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                     )
                   : Text(
-                      companion ? 'Pay & Book Companion' : nurse != null ? 'Pay & Book ${nurse.name.split(' ').first}' : 'Pay & Book Nurse',
+                      companion ? 'Pay & Book Companion' : nurse != null ? 'Pay & Book ${nurse.name.split(' ').first}' : 'Pay & Book $proLabel',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
                     ),
             ),
@@ -466,12 +509,12 @@ class _NurseQuickBookingScreenState
           ScreenHeader(
             title: companion
                 ? 'Book a Hospital Companion'
-                : nurse != null
-                    ? 'Book ${nurse.name}'
-                    : 'Quick Nurse Booking',
+                : 'Book a $proLabel',
             subtitle: companion
                 ? 'Non-clinical support during a hospital visit'
-                : 'Verified home nursing delivered in 30-45 mins',
+                : nurse != null
+                    ? 'With ${nurse.name}'
+                    : proSubtitle,
             onBack: () {
               if (context.canPop()) {
                 context.pop();
@@ -500,7 +543,7 @@ class _NurseQuickBookingScreenState
                         child: Text(
                           companion
                               ? 'Govt ID & police-verified companions · Non-clinical support only'
-                              : '100% Govt ID & HPR Registered Nurses · Police Checked · Clinical Grade Safety',
+                              : proTrust,
                           style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.primary),
                         ),
                       ),

@@ -9,7 +9,7 @@ import { resolveVisitTime, type VisitTimeChoice } from '../state/visitTime'
 import { useCheckoutDiscount } from '../lib/coupons'
 import { CouponBox } from '../components/CouponBox'
 import { billTotal, bookingPath, servicePrice, visitBill, visitKindFrom, type QuickService } from '../data/booking'
-import { kindLabel, nurseById } from '../data/providers'
+import { kindLabel, nurseById, type PartnerKind } from '../data/providers'
 import { site } from '../data/site'
 import { categories, categoryById, isCompanionService } from '../data/categories'
 import type { Service } from '../data/types'
@@ -24,7 +24,47 @@ import { checkoutPlace, visitCoords } from '../state/orders'
 
 const GENDERS = ['Male', 'Female', 'Other']
 
-/** Home nurse booking (the app's NurseQuickBookingScreen), reached from a service or a nurse. */
+/** Each kind of professional's home category: its services make up the list. */
+const KIND_CATEGORY: Record<PartnerKind, string> = {
+  nurse: 'Nursing Care',
+  doctor: 'Doctor Care',
+  physiotherapist: 'Physiotherapy',
+  caregiver: 'Caregivers',
+}
+
+/** Wording that follows who is being booked. */
+const KIND_COPY: Record<PartnerKind, { subtitle: string; trust: string; noun: string }> = {
+  nurse: {
+    subtitle: 'Verified home nursing at your doorstep',
+    trust: '100% Govt ID & HPR registered nurses · Police checked · Clinical-grade safety',
+    noun: 'nursing',
+  },
+  doctor: {
+    subtitle: 'Verified doctors visiting you at home',
+    trust: '100% Govt ID & medical-council registered doctors · Police checked',
+    noun: 'doctor',
+  },
+  physiotherapist: {
+    subtitle: 'Verified physiotherapy at your doorstep',
+    trust: '100% Govt ID & registered physiotherapists · Police checked',
+    noun: 'physiotherapy',
+  },
+  caregiver: {
+    subtitle: 'Trained caregivers at your doorstep',
+    trust: 'Govt ID & police-verified caregivers',
+    noun: 'caregiver',
+  },
+}
+
+/** Who a catalog service is booked with, from its category (then its professional). */
+function kindForService(s: Service | undefined): PartnerKind {
+  if (!s) return 'nurse'
+  const cats = [s.category, ...(s.alsoIn ?? [])]
+  const hit = (Object.keys(KIND_CATEGORY) as PartnerKind[]).find((k) => k !== 'nurse' && cats.includes(KIND_CATEGORY[k]))
+  return hit ?? visitKindFrom(`${s.professional} ${s.category}`)
+}
+
+/** Home visit booking for any professional (the app's NurseQuickBookingScreen), reached from a service or a profile. */
 export function NurseBookingPage() {
   const serviceId = useQuery('service')
   const nurseId = useQuery('nurse')
@@ -34,13 +74,18 @@ export function NurseBookingPage() {
   const services = useServices()
 
   const nurse = nurseById(nurseId) ?? null
+  // Who is being booked: the chosen professional, else the service's kind.
+  const proKind: PartnerKind = nurse?.kind ?? kindForService(services.find((x) => x.id === serviceId))
+  const proLabel = kindLabel[proKind]
+  const copy = KIND_COPY[proKind]
 
-  // Every nursing service with a price (plus the one picked on the site, e.g. a
-  // companion service). A chosen nurse's own rate wins over the catalog price,
+  // Every service of that kind with a price (plus the one picked on the site,
+  // e.g. a companion service). A chosen nurse's own rate wins over the catalog price,
   // and is booked as that partner's offering.
   const options = useMemo<BookOption[]>(() => {
+    const home = KIND_CATEGORY[proKind]
     const isNursing = (x: (typeof services)[number]) =>
-      x.category === 'Nursing Care' || (x.alsoIn ?? []).includes('Nursing Care') || x.id === serviceId
+      x.category === home || (x.alsoIn ?? []).includes(home) || x.id === serviceId
     const out: BookOption[] = []
     for (const x of services) {
       const shift = nurse?.shifts.find((sh) => sh.serviceId === x.id)
@@ -68,7 +113,7 @@ export function NurseBookingPage() {
       const service: Service = {
         id,
         name: sh.label,
-        category: 'Nursing Care',
+        category: KIND_CATEGORY[nurse.kind],
         subcategory: '',
         description: `${nurse.name} · ${sh.unit}`,
         includes: '',
@@ -78,12 +123,12 @@ export function NurseBookingPage() {
         price: '',
         notes: '',
         badge: '',
-        icon: 'nursing',
+        icon: categoryById[KIND_CATEGORY[nurse.kind]]?.icon ?? 'nursing',
       }
-      out.unshift({ id, title: sh.label, duration: sh.unit, price: sh.price, icon: 'nursing', description: service.description, service, offeringId: sh.offeringId })
+      out.unshift({ id, title: sh.label, duration: sh.unit, price: sh.price, icon: service.icon, description: service.description, service, offeringId: sh.offeringId })
     })
     return out
-  }, [services, serviceId, nurse])
+  }, [services, serviceId, nurse, proKind])
 
   // The visit address: a saved full address, or (first booking) one typed here.
   const chosen = pickBookingAddress(current, saved)
@@ -115,8 +160,8 @@ export function NurseBookingPage() {
   const discounts = useCheckoutDiscount(option?.price ?? 0, visitKind)
   if (options.length === 0)
     return (
-      <div className="container page page-narrow">
-        <PageHead back="/" title="Book a Nurse" subtitle="Prices for this booking aren’t set yet" />
+      <div className="container page page-booking">
+        <PageHead back="/" title={`Book a ${proLabel}`} subtitle="Prices for this booking aren’t set yet" />
         <div className="empty">
           <p>Our care desk will confirm the price and assign a verified professional.</p>
           <a className="btn btn-primary" href={site.phoneHref}>
@@ -180,7 +225,7 @@ export function NurseBookingPage() {
 
   return (
     <>
-      <div className="container page page-narrow">
+      <div className="container page page-booking">
         {companion ? (
           <PageHead
             back={`/service/${serviceId}`}
@@ -188,14 +233,14 @@ export function NurseBookingPage() {
             subtitle="Non-clinical support during a hospital visit"
           />
         ) : (
-          <PageHead back="/" title="Book a Nurse" subtitle="Verified home nursing at your doorstep" />
+          <PageHead back="/" title={`Book a ${proLabel}`} subtitle={copy.subtitle} />
         )}
 
         <p className="trust-note">
           <ShieldIcon size={20} />{' '}
           {companion
             ? 'Govt ID & police-verified companions · Non-clinical support only'
-            : '100% Govt ID & HPR registered nurses · Police checked · Clinical-grade safety'}
+            : copy.trust}
         </p>
 
         <section className="form-section">
@@ -205,6 +250,7 @@ export function NurseBookingPage() {
           ) : choosing || !option ? (
             <ServicePicker
               options={options}
+              noun={copy.noun}
               selectedId={option?.id ?? ''}
               onSelect={(id) => {
                 setOptionId(id)
@@ -296,7 +342,7 @@ export function NurseBookingPage() {
 
       <ActionBar label={missing || 'Total payable'} amount={option ? inr(total) : '—'}>
         <button type="button" className="btn btn-primary btn-lg" onClick={submit} disabled={paying || !!missing} title={missing || undefined}>
-          {paying ? <Spinner /> : companion ? 'Book Companion' : 'Book Nurse Now'}
+          {paying ? <Spinner /> : companion ? 'Book Companion' : `Book ${proLabel} Now`}
         </button>
       </ActionBar>
 
@@ -315,13 +361,15 @@ export function NurseBookingPage() {
 
 type BookOption = QuickService & { service: Service; offeringId?: string }
 
-/** Every nursing service with its icon, like /services/nursing: sub-type pills, search, then cards. */
+/** Every service of the kind with its icon, like /services/nursing: sub-type pills, search, then cards. */
 function ServicePicker({
   options,
+  noun,
   selectedId,
   onSelect,
 }: {
   options: BookOption[]
+  noun: string
   selectedId: string
   onSelect: (id: string) => void
 }) {
@@ -349,9 +397,9 @@ function ServicePicker({
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search nursing services"
+          placeholder={`Search ${noun} services`}
           className="explorer-search-input"
-          aria-label="Search nursing services"
+          aria-label={`Search ${noun} services`}
         />
         {query && (
           <button type="button" className="search-clear-btn" onClick={() => setQuery('')} aria-label="Clear search">
@@ -375,7 +423,7 @@ function ServicePicker({
         </div>
       )}
       {shown.length > 0 ? (
-        <div className="services-grid" role="radiogroup" aria-label="Nursing service">
+        <div className="services-grid" role="radiogroup" aria-label="Service">
           {shown.map((o, i) => (
             <ServiceOption key={o.id} option={o} index={i} checked={o.id === selectedId} onSelect={() => onSelect(o.id)} />
           ))}

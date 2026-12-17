@@ -81,6 +81,32 @@ drop trigger if exists profiles_guard on public.profiles;
 create trigger profiles_guard before update on public.profiles
   for each row execute procedure public.profiles_guard();
 
+-- Tester / blocked / admin note (schema.sql) are set only by staff with the
+-- Customers section (admin_update_customer), the database itself, or the
+-- service role. A user can't give their own profile any of them.
+create or replace function public.profiles_flags_guard()
+returns trigger as $$
+begin
+  if auth.uid() is not null and not public.has_admin_section('customers')
+     and coalesce(current_setting('allcuro.system', true), '') <> 'on' then
+    if tg_op = 'INSERT' then
+      new.is_tester := false;
+      new.is_blocked := false;
+      new.admin_note := '';
+    else
+      new.is_tester := old.is_tester;
+      new.is_blocked := old.is_blocked;
+      new.admin_note := old.admin_note;
+    end if;
+  end if;
+  return new;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+drop trigger if exists profiles_flags_guard on public.profiles;
+create trigger profiles_flags_guard before insert or update on public.profiles
+  for each row execute procedure public.profiles_flags_guard();
+
 drop policy if exists "Admins can update any profile" on public.profiles;
 create policy "Admins can update any profile"
   on public.profiles for update
@@ -170,6 +196,9 @@ create table if not exists public.partners (
 
 -- Columns added after the first release of this table (no-ops on a fresh run).
 alter table public.partners add column if not exists is_active boolean not null default true;
+-- Test partner (admin-only, supabase/customers.sql): shown only to tester
+-- customers, gets only test bookings, and those never pay out.
+alter table public.partners add column if not exists is_tester boolean not null default false;
 
 create index if not exists partners_status_idx on public.partners (status, kind);
 
@@ -215,6 +244,7 @@ begin
       new.allcuro_code := null;
       new.admin_note := '';
       new.is_active := true;
+      new.is_tester := false;
       new.site_visit_at := null;
       new.reviewed_by := null;
       new.reviewed_at := null;
@@ -231,6 +261,7 @@ begin
       new.allcuro_code := old.allcuro_code;
       new.admin_note := old.admin_note;
       new.is_active := old.is_active;
+      new.is_tester := old.is_tester;
       new.site_visit_at := old.site_visit_at;
       new.reviewed_by := old.reviewed_by;
       new.reviewed_at := old.reviewed_at;
@@ -630,6 +661,21 @@ where d.key ~ '^\d{4}-\d{2}-\d{2}$'
 drop view if exists public.partner_offerings_public;
 drop view if exists public.partners_public;
 
+-- Testing: a test partner (partners.is_tester) is listed only to tester
+-- customers (profiles.is_tester), and a tester customer sees only test
+-- partners, so real families never see test accounts and a test booking never
+-- reaches a real partner. Signed-out visitors see real partners. Admin staff
+-- and the service role (payments function) see everyone.
+create or replace function public.can_see_partner(p_is_tester boolean)
+returns boolean language sql stable security definer set search_path = public as $$
+  select case
+    when coalesce(auth.role(), '') = 'service_role' then true
+    when public.is_admin() or public.is_admin_staff() then true
+    else coalesce(p_is_tester, false) = coalesce((select is_tester from profiles where id = auth.uid()), false)
+  end;
+$$;
+grant execute on function public.can_see_partner(boolean) to anon, authenticated;
+
 create view public.partners_public as
   select
     p.id, p.slug, p.kind, p.role, p.allcuro_code,
@@ -646,7 +692,7 @@ create view public.partners_public as
     public.city_key(p.city) as city_key,
     public.partner_is_freelance(p) as is_freelance
   from public.partners p
-  where p.status = 'approved' and p.is_active;
+  where p.status = 'approved' and p.is_active and public.can_see_partner(p.is_tester);
 
 create view public.partner_offerings_public as
   select
@@ -659,6 +705,7 @@ create view public.partner_offerings_public as
     o.sort_order
   from public.partner_offerings o
   join public.partners p on p.id = o.partner_id and p.status = 'approved' and p.is_active
+       and public.can_see_partner(p.is_tester)
   left join public.services s on s.id = o.service_id
   where o.is_active and (s.id is null or s.is_active)
     and coalesce(o.price, s.price_from) is not null;
@@ -672,6 +719,7 @@ create view public.partner_availability_public as
   select a.partner_id, a.starts_at, a.ends_at
   from public.partner_availability a
   join public.partners p on p.id = a.partner_id and p.status = 'approved' and p.is_active
+       and public.can_see_partner(p.is_tester)
   where a.ends_at > now();
 grant select on public.partner_availability_public to anon, authenticated;
 

@@ -19,6 +19,7 @@ export const AnalyticsView: React.FC = () => {
     void supabase
       .from('partners')
       .select('kind, status, city')
+      .eq('is_tester', false)
       .then(({ data, error: err }) => {
         setError(err?.message ?? null);
         setRows((data as Row[]) ?? []);

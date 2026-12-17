@@ -21,6 +21,7 @@ import {
   ReceiptText,
   Megaphone,
   CreditCard,
+  Contact,
 } from 'lucide-react';
 import type { NavSection } from '../types/admin';
 
@@ -96,6 +97,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {isCollapsed ? '' : needsAssignment}
                 </span>
               )}
+            </button>
+          )}
+
+          {canOpen('customers') && (
+            <button
+              className={`nav-menu-item ${currentSection === 'customers' ? 'active' : ''}`}
+              onClick={() => onSelectSection('customers')}
+              title={isCollapsed ? 'Customers' : undefined}
+            >
+              <Contact size={18} className="item-icon" />
+              {!isCollapsed && <span className="item-label">Customers</span>}
             </button>
           )}
 

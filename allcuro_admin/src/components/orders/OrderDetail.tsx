@@ -255,6 +255,13 @@ export const OrderDetail: React.FC<Props> = ({ orderId, onClose, onChanged }) =>
             </h2>
             <div className="date-sub order-head-meta">
               {kindTitle(order)} · Booked {fmtDateTime(order.created_at)} · <OrderBadge order={order} />{' '}
+              {order.is_test && (
+                <>
+                  <span className="order-badge tone-amber" title="Tester booking: ₹1, test partners only, no partner payout">
+                    Test booking
+                  </span>{' '}
+                </>
+              )}
               <span className={`order-badge tone-${paymentTone(order.payment_status)}`}>{PAYMENT_LABEL[order.payment_status]}</span>{' '}
               <strong>{inr(order.amount)}</strong>
             </div>

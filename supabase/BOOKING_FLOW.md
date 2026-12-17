@@ -5,7 +5,7 @@ Google map) → partner enters the customer's OTP → visit report → visit run
 the booked time → complete.
 
 Schema: `supabase/orders.sql`. Run order for the whole backend (every file is re-runnable):
-`schema.sql → services.sql → marketplace.sql → coupons.sql → orders.sql → features.sql → centre_admissions.sql → account_deletion.sql`
+`schema.sql → services.sql → marketplace.sql → coupons.sql → orders.sql → features.sql → centre_admissions.sql → account_deletion.sql → admin_staff.sql → push.sql → admin_notifications.sql → customers.sql`
 (+ optional `seed_faqs.sql`). A project on the very first schema runs `migrations/2026-12-01_roles_and_cleanup.sql` once first.
 Payments: `allcuro_backend/supabase/functions/payments/index.ts` (Edge Function).
 
@@ -19,6 +19,16 @@ Payments: `allcuro_backend/supabase/functions/payments/index.ts` (Edge Function)
 | Web (`allcuro_web/.env`, Vercel env) | `GOOGLE_MAPS_API_KEY` | Maps JavaScript API browser key |
 | Admin (`allcuro_admin/.env`) | `VITE_GOOGLE_MAPS_API_KEY` (or the admin's existing env convention) | same browser key |
 | Flutter apps | Google Maps SDK key in `android/app/src/main/AndroidManifest.xml` (`com.google.android.geo.API_KEY`) and `ios/Runner/AppDelegate.swift` (`GMSServices.provideAPIKey`) | read from a build-time define / gradle property, never commit a real key |
+
+## Test accounts (`customers.sql`)
+
+Admin panel → Customers → Account → Tester, and Partners → a partner → Tester account.
+- A tester customer's checkout is priced as usual, then a `Test account price` line brings it to **₹1** (real Cashfree payment; no coupon is used up). The order gets `orders.is_test = true`.
+- `partners_public`, `partner_offerings_public`, `partner_availability_public` and `partner_reviews_public` show test partners only to testers, and testers only test partners (`can_see_partner`). Signed-out visitors see real partners. The payments function refuses a partner on the other side.
+- `admin_assign_partner` pairs test bookings with test partners only.
+- Test orders run the full flow but create no `partner_earnings` row, so nothing is paid out. The admin's Overview, Cities & Demand and Payouts ledger leave test data out.
+- `profiles.is_blocked`: the payments function refuses new bookings (403).
+- The apps' own review screen still shows the normal price before payment; the Cashfree page, the booking and the receipt show ₹1.
 
 ## Tables (all RLS-protected)
 

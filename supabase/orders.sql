@@ -114,6 +114,11 @@ create index if not exists orders_customer_idx on public.orders (customer_id, cr
 create index if not exists orders_partner_idx on public.orders (partner_id, status);
 create index if not exists orders_status_idx on public.orders (status, created_at desc);
 
+-- A tester's booking (profiles.is_tester at checkout, set by the payments
+-- function): charged ₹1, runs like any other order, goes only to a test
+-- partner, never pays out, and is left out of the admin's revenue numbers.
+alter table public.orders add column if not exists is_test boolean not null default false;
+
 create table if not exists public.order_otps (
     order_id uuid primary key references public.orders(id) on delete cascade,
     otp text not null check (otp ~ '^\d{4}$'),
@@ -487,6 +492,13 @@ begin
   select * into p from partners where id = p_partner;
   if not found or p.status <> 'approved' then raise exception 'Pick an approved partner.'; end if;
   if not p.is_active then raise exception 'This partner is turned off. Turn them on in Partners first.'; end if;
+  -- Test bookings go only to test partners, real bookings only to real ones.
+  if o.is_test and not p.is_tester then
+    raise exception 'This is a test booking: assign a test partner (Partners → Tester account).';
+  end if;
+  if p.is_tester and not o.is_test then
+    raise exception '% is a test partner and can''t take real bookings.', p.display_name;
+  end if;
   -- Caregiver services are booked as nurse-kind visits, so a caregiver can
   -- take a nurse visit too.
   if p.kind <> o.visit_kind and not (o.visit_kind = 'nurse' and p.kind = 'caregiver') then
@@ -644,12 +656,13 @@ create view public.partner_reviews_public as
   select o.partner_id, o.rating, o.review, date_trunc('month', o.completed_at) as reviewed_month
   from public.orders o
   join public.partners p on p.id = o.partner_id and p.status = 'approved' and p.is_active
+       and public.can_see_partner(p.is_tester)
   where o.type = 'visit' and o.status = 'completed' and o.rating is not null
   union all
   select p.id, o.rating, o.review, date_trunc('month', o.completed_at)
   from public.orders o
   join public.partners p on p.kind = 'centre' and p.status = 'approved' and p.is_active
-       and p.id::text = o.item->>'partnerId'
+       and p.id::text = o.item->>'partnerId' and public.can_see_partner(p.is_tester)
   where o.type = 'centre' and o.status = 'completed' and o.rating is not null;
 grant select on public.partner_reviews_public to anon, authenticated;
 

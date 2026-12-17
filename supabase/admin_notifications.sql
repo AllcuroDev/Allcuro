@@ -79,7 +79,10 @@ declare
   aud text;
   n integer := 0;
 begin
-  if not has_admin_section('notifications') then raise exception 'Admins only.'; end if;
+  -- Staff with the Customers section may message one customer from their page.
+  if not (has_admin_section('notifications') or (p_target = 'user' and has_admin_section('customers'))) then
+    raise exception 'Admins only.';
+  end if;
   if length(t) < 2 or length(t) > 80 then raise exception 'The title must be 2–80 characters.'; end if;
   if length(b) > 500 then raise exception 'The message can be at most 500 characters.'; end if;
   if l <> '' and l !~ '^(/|https://)' then raise exception 'The link must start with / or https://'; end if;

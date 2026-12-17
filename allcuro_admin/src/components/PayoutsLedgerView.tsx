@@ -53,6 +53,8 @@ export const PayoutsLedgerView: React.FC<{ onOpenOrders: () => void }> = ({ onOp
       .from('orders')
       .select(COLS)
       .in('payment_status', ['paid', 'refunded'])
+      // Tester bookings (₹1) are not revenue.
+      .eq('is_test', false)
       .order('paid_at', { ascending: false, nullsFirst: false })
       .limit(5000);
     setError(err?.message ?? null);

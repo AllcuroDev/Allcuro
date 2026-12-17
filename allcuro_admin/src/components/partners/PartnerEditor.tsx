@@ -9,6 +9,7 @@ import {
 import { afterDiscount, inr } from '../../lib/catalog';
 import { DELETE_PARTNER_CONFIRM, KIND_LABEL, STATUS_LABEL, canDeletePartner, deletePartner, fmtDate, statusClass } from '../../lib/partners';
 import { asBank, loadCommissionPercent } from '../../lib/features';
+import { setPartnerTester } from '../../lib/customers';
 import { CentreInventory } from './CentreInventory';
 import { ImageField } from '../catalog/ImageField';
 
@@ -122,6 +123,24 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
   const set = <K extends keyof PartnerRecord>(k: K, v: PartnerRecord[K]) => setP((prev) => ({ ...prev, [k]: v }));
   const setOff = (id: string, patch: Partial<DraftOffering>) =>
     setOfferings((prev) => prev.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+
+  /** Test partner on/off (its own RPC: partners_guard keeps is_tester out of normal saves). */
+  const toggleTester = async () => {
+    const on = !p.is_tester;
+    setBusy(true);
+    setError(null);
+    setSaved(null);
+    try {
+      await setPartnerTester(p.id, on);
+      const next = { ...p, is_tester: on };
+      setP(next);
+      onSaved(next);
+      setSaved(on ? 'Now a test partner' : 'Now a real partner');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
 
   /** Saves profile + pricing; `extra` carries a status change. */
   const save = async (extra: Partial<PartnerRecord> = {}, message = 'Saved') => {
@@ -416,6 +435,18 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
                     <dd>Not added yet</dd>
                   )}
                 </dl>
+              </section>
+              <section>
+                <h3>Tester account</h3>
+                <label className="partner-switch">
+                  <input type="checkbox" checked={!!p.is_tester} disabled={busy} onChange={() => void toggleTester()} />
+                  <span className="partner-switch-track" />
+                  <span className="partner-switch-text">{p.is_tester ? 'Test partner' : 'Real partner'}</span>
+                </label>
+                <p className="date-sub" style={{ marginTop: 8 }}>
+                  A test partner is shown only to tester customers and gets only their ₹1 test bookings, which never pay out.
+                  Real customers never see them.
+                </p>
               </section>
               <PartnerDocuments details={p.details} />
             </div>

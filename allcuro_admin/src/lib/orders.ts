@@ -89,6 +89,8 @@ export interface OrderRecord {
   review: string;
   admin_note: string;
   cancel_reason: string;
+  /** A tester's booking (supabase/customers.sql): ₹1, test partners only, no payout. */
+  is_test?: boolean;
   /** Centre admissions: the centre's answer (supabase/centre_admissions.sql). */
   centre_response?: CentreResponse | null;
   centre_response_note?: string;

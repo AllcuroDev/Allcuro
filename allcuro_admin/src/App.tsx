@@ -20,6 +20,7 @@ import { ServicesCatalogView } from './components/ServicesCatalogView';
 import { TeamView } from './components/TeamView';
 import { NotificationsView } from './components/NotificationsView';
 import { PaymentTestView } from './components/PaymentTestView';
+import { CustomersView } from './components/customers/CustomersView';
 import { AdminLogin } from './components/AdminLogin';
 import { EmptyState } from './components/EmptyState';
 import { ChevronRight, LifeBuoy, Siren } from 'lucide-react';
@@ -140,6 +141,8 @@ export function App() {
         return <TeamView />;
       case 'notifications':
         return <NotificationsView />;
+      case 'customers':
+        return <CustomersView />;
       case 'payment_test':
         return <PaymentTestView />;
       case 'support':

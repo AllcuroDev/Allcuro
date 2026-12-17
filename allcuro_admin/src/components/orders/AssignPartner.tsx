@@ -22,6 +22,7 @@ type Candidate = {
   is_available: boolean;
   phone: string;
   details: { engagement?: string } | null;
+  is_tester: boolean;
 };
 
 type Window = { partner_id: string; starts_at: string; ends_at: string };
@@ -93,9 +94,11 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
       const [p, active] = await Promise.all([
         supabase
           .from('partners')
-          .select('id, kind, display_name, city, locality, experience_years, employment_type, rating, review_count, is_available, phone, details')
+          .select('id, kind, display_name, city, locality, experience_years, employment_type, rating, review_count, is_available, phone, details, is_tester')
           .eq('status', 'approved')
           .eq('is_active', true)
+          // Test bookings go only to test partners, real ones only to real partners (admin_assign_partner checks too).
+          .eq('is_tester', order.is_test === true)
           .in('kind', order.visit_kind === 'nurse' ? ['nurse', 'caregiver'] : [order.visit_kind]),
         supabase.from('orders').select('partner_id').not('partner_id', 'is', null).in('status', ACTIVE_VISIT_STATUSES),
       ]);
@@ -125,7 +128,7 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
     return () => {
       live = false;
     };
-  }, [order.visit_kind, order.city]);
+  }, [order.visit_kind, order.city, order.is_test]);
 
   const keyOf = (city: string | null | undefined) => cityKeys[(city ?? '').trim()] ?? norm(city ?? '');
   const sameCity = (c: Candidate) => Boolean(keyOf(c.city)) && keyOf(c.city) === keyOf(order.city);

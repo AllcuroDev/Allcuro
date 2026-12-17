@@ -13,6 +13,7 @@ export type NavSection =
   | 'coupons'
   | 'content'
   | 'notifications'
+  | 'customers'
   | 'payment_test'
   | 'support'
   | 'team';
@@ -38,4 +39,5 @@ export const STAFF_SECTIONS: { id: StaffSection; label: string; hint: string }[]
   { id: 'coupons', label: 'Coupons & Discounts', hint: 'Coupon codes and automatic discounts' },
   { id: 'content', label: 'Site Content & FAQs', hint: 'Contact details, home page and FAQs' },
   { id: 'notifications', label: 'Send Notifications', hint: 'Send messages and offers to customers and partners' },
+  { id: 'customers', label: 'Customers', hint: 'Customer accounts, their orders, messages, testers and blocking' },
 ];

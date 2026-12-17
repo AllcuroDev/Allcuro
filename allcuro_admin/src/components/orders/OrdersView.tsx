@@ -221,7 +221,7 @@ export const OrdersView: React.FC<Props> = ({ initialQuick = 'all', onNeedsAssig
                   <tr key={o.id} className="orders-row" onClick={() => setOpenId(o.id)}>
                     <td>
                       <div className="partner-name-bold">
-                        <code>{o.code}</code>
+                        <code>{o.code}</code> {o.is_test && <span className="order-badge tone-amber">Test</span>}
                       </div>
                       <div className="date-sub">
                         {o.type === 'visit' && o.visit_kind ? `${VISIT_KIND_LABEL[o.visit_kind]} visit` : TYPE_LABEL[o.type]} · {o.title}

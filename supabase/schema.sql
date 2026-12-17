@@ -83,6 +83,16 @@ create table if not exists public.profiles (
     updated_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
+-- Admin-only account flags (admin panel → Customers; supabase/customers.sql):
+--   is_tester  test account: every booking costs ₹1, it sees and is seen only by
+--              other testers, and its orders never pay a partner (orders.is_test).
+--   is_blocked can sign in but can't make new bookings (payments function).
+--   admin_note internal note, never shown to the customer.
+-- Users can't change these (profiles_flags_guard, marketplace.sql).
+alter table public.profiles add column if not exists is_tester boolean not null default false;
+alter table public.profiles add column if not exists is_blocked boolean not null default false;
+alter table public.profiles add column if not exists admin_note text not null default '';
+
 -- New auth user → customer profile. The role in sign-up metadata is never
 -- trusted for 'admin' (anyone can set metadata); partner roles are filled in
 -- when the partner profile is saved. marketplace.sql re-declares this.
@@ -136,7 +146,7 @@ create table if not exists public.admin_staff (
     sections text[] not null default '{}'
       check (sections <@ array['orders', 'verification', 'live_ops', 'centres_beds', 'payouts', 'compliance',
                                'analytics', 'services', 'equipment', 'medicines', 'coupons', 'content',
-                               'notifications']::text[]),
+                               'notifications', 'customers']::text[]),
     is_active boolean not null default true,
     created_by uuid references public.profiles(id) on delete set null,
     created_at timestamp with time zone default timezone('utc'::text, now()) not null,
@@ -153,7 +163,7 @@ alter table public.admin_staff drop constraint if exists admin_staff_sections_ch
 alter table public.admin_staff add constraint admin_staff_sections_check
   check (sections <@ array['orders', 'verification', 'live_ops', 'centres_beds', 'payouts', 'compliance',
                            'analytics', 'services', 'equipment', 'medicines', 'coupons', 'content',
-                           'notifications']::text[]);
+                           'notifications', 'customers']::text[]);
 
 -- Any active sub-admin, whatever their sections.
 create or replace function public.is_admin_staff()
@@ -186,7 +196,7 @@ drop policy if exists "Users can view own profile or admin can view all" on publ
 create policy "Users can view own profile or admin can view all"
   on public.profiles for select
   using (auth.uid() = id or has_admin_section('orders', 'verification', 'live_ops', 'centres_beds', 'payouts',
-                                              'compliance', 'analytics', 'coupons'));
+                                              'compliance', 'analytics', 'coupons', 'customers'));
 
 drop policy if exists "Users can update own profile" on public.profiles;
 create policy "Users can update own profile"

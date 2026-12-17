@@ -61,11 +61,12 @@ export const OverviewView: React.FC<{ onNavigate: (s: NavSection) => void; onOpe
 
   const load = useCallback(async () => {
     const [p, services, equipment, medicines, o, openSos, owed] = await Promise.all([
-      supabase.from('partners').select('kind, status, is_available, total_beds, beds_available'),
+      // Test accounts (supabase/customers.sql) are left out of every figure here.
+      supabase.from('partners').select('kind, status, is_available, total_beds, beds_available').eq('is_tester', false),
       countCatalog('services'),
       countCatalog('equipment'),
       countCatalog('medicines'),
-      supabase.from('orders').select(ORDER_COLS).order('created_at', { ascending: false }).limit(ORDER_LIMIT),
+      supabase.from('orders').select(ORDER_COLS).eq('is_test', false).order('created_at', { ascending: false }).limit(ORDER_LIMIT),
       countOpenSos(),
       supabase.from('partner_earnings').select('amount').eq('status', 'pending').limit(10000),
     ]);

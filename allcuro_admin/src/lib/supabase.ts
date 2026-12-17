@@ -118,6 +118,8 @@ export interface PartnerRecord {
   admin_note: string;
   /** Admin's on/off switch: false hides an approved partner and blocks new bookings. */
   is_active: boolean;
+  /** Test partner (supabase/customers.sql): shown to and booked by testers only; never paid out. */
+  is_tester?: boolean;
   site_visit_at: string | null;
   reviewed_at: string | null;
   phone: string;

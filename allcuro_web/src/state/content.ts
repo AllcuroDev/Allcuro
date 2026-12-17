@@ -371,3 +371,17 @@ function applySettings(contact?: Record<string, string>, home?: Record<string, s
 }
 
 void load()
+
+// Which partners are listed depends on who is signed in (test accounts see only
+// test partners: supabase/customers.sql), so reload when the signed-in user changes.
+if (supabase) {
+  let uid: string | null | undefined
+  supabase.auth.onAuthStateChange((_event, session) => {
+    const next = session?.user.id ?? null
+    if (uid !== undefined && next !== uid) {
+      // Defer: auth callbacks must not await other Supabase calls.
+      setTimeout(() => void load(), 0)
+    }
+    uid = next
+  })
+}

@@ -146,6 +146,8 @@ begin
   if new.status <> 'completed' or old.status = 'completed' or new.payment_status <> 'paid' then
     return new;
   end if;
+  -- Test bookings (orders.is_test) never earn: nothing to pay out.
+  if new.is_test then return new; end if;
   pid := case
     when new.type = 'visit' then new.partner_id
     when new.type = 'centre' then nullif(new.item->>'partnerId', '')::uuid

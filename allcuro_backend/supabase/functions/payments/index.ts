@@ -161,6 +161,30 @@ async function discountFor(asUser: SupabaseClient, b: Json, base: number, scope:
   return row ? { couponId: row.coupon_id as string, title: row.title as string, amount: Number(row.discount) } : null;
 }
 
+// ---------------------------------------------------------------- test accounts
+// profiles.is_tester (admin panel → Customers): every booking costs ₹1, the order
+// is marked is_test, and only test partners (partners.is_tester) can take it.
+// profiles.is_blocked: can't book. See supabase/customers.sql.
+
+const TEST_PRICE = 1;
+
+async function accountFlags(userId: string) {
+  const { data } = await admin.from('profiles').select('is_tester, is_blocked').eq('id', userId).maybeSingle();
+  return { tester: data?.is_tester === true, blocked: data?.is_blocked === true };
+}
+
+/** A partner the customer picked must be on the same side: test with test, real with real. */
+async function checkPartnerSide(partnerId: string, name: string, tester: boolean) {
+  const { data } = await admin.from('partners').select('is_tester').eq('id', partnerId).maybeSingle();
+  if ((data?.is_tester === true) !== tester) throw new HttpError(400, `${name} isn’t available any more.`);
+}
+
+/** The real bill, then one line that brings it down to ₹1. Lines still add up to the amount. */
+function testLines(lines: Line[]): Line[] {
+  const full = total(lines);
+  return full > TEST_PRICE ? [...lines, { label: 'Test account price', amount: TEST_PRICE - full }] : lines;
+}
+
 // ---------------------------------------------------------------- pricing per type
 
 interface Priced {
@@ -180,7 +204,7 @@ interface Priced {
   couponId: string | null;
 }
 
-async function priceVisit(b: Json, asUser: SupabaseClient): Promise<Priced> {
+async function priceVisit(b: Json, asUser: SupabaseClient, tester: boolean): Promise<Priced> {
   const offeringId = str(b.offeringId, 64);
   const serviceId = str(b.serviceId, 120);
   let label = '';
@@ -195,6 +219,7 @@ async function priceVisit(b: Json, asUser: SupabaseClient): Promise<Priced> {
     if (!o) throw new HttpError(400, 'That service isn’t available any more.');
     const { data: p } = await admin.from('partners_public').select('id, display_name, kind, city_key').eq('id', o.partner_id).maybeSingle();
     if (!p || p.kind === 'centre') throw new HttpError(400, 'That professional isn’t available any more.');
+    await checkPartnerSide(p.id, p.display_name, tester);
     // Same city as the visit address (public.city_key), and free at the booked time.
     const { data: placeKey } = await admin.rpc('city_key', { p_city: str(b.city, 80) });
     if (!p.city_key || !placeKey || p.city_key !== placeKey) {
@@ -260,7 +285,7 @@ async function priceVisit(b: Json, asUser: SupabaseClient): Promise<Priced> {
   };
 }
 
-async function priceCentre(b: Json): Promise<Priced> {
+async function priceCentre(b: Json, tester: boolean): Promise<Priced> {
   const partnerId = str(b.partnerId, 64);
   const days = Math.round(num(b.days));
   if (!STAY_DAYS.includes(days)) throw new HttpError(400, 'Choose a stay of 7, 15 or 30 days.');
@@ -270,6 +295,7 @@ async function priceCentre(b: Json): Promise<Priced> {
     .eq('id', partnerId)
     .maybeSingle();
   if (!c || c.kind !== 'centre' || c.price_per_day == null) throw new HttpError(400, 'This centre can’t be booked online yet.');
+  await checkPartnerSide(c.id, c.display_name, tester);
   // The centre's "Accepting new placements" switch (partners.is_available), as the apps show it.
   if (c.is_available === false) throw new HttpError(400, 'This centre isn’t taking new admissions right now.');
   const rooms: string[] = c.room_types?.length ? c.room_types : ['Standard bed'];
@@ -455,13 +481,20 @@ async function verifySignature(req: Request, raw: string) {
 async function create(req: Request) {
   const { user, asUser } = await caller(req);
   const b = (await req.json().catch(() => ({}))) as Json;
+  const { tester, blocked } = await accountFlags(user.id);
+  if (blocked) throw new HttpError(403, 'Your account can’t make bookings right now. Please contact ALLCURO care.');
   const priced =
-    b.type === 'visit' ? await priceVisit(b, asUser)
-    : b.type === 'centre' ? await priceCentre(b)
+    b.type === 'visit' ? await priceVisit(b, asUser, tester)
+    : b.type === 'centre' ? await priceCentre(b, tester)
     : b.type === 'equipment' ? await priceEquipment(b, asUser)
     : b.type === 'medicine' ? await priceMedicine(b, user.id)
     : null;
   if (!priced) throw new HttpError(400, 'Unknown booking type.');
+  if (tester) {
+    priced.lines = testLines(priced.lines);
+    // A test booking doesn't use up a real coupon.
+    priced.couponId = null;
+  }
   const amount = total(priced.lines);
   if (amount < 1) throw new HttpError(400, 'Nothing to pay.');
 
@@ -486,6 +519,7 @@ async function create(req: Request) {
     discount: priced.discount,
     amount,
     coupon_id: priced.couponId,
+    is_test: tester,
   };
   // orders.code is unique and only 5 random digits per prefix: retry on a clash.
   // deno-lint-ignore no-explicit-any

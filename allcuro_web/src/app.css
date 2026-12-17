@@ -3295,24 +3295,6 @@ a.place-card:hover {
 .screen-actions .btn {
   min-width: 140px;
 }
-.otp-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 16px;
-  border-radius: 14px;
-  background: #f0fdf4;
-  border: 1px solid #bbf7d0;
-}
-.otp-card.is-end {
-  background: #eff6ff;
-  border-color: #bfdbfe;
-}
-.otp-card .otp-digits {
-  font-size: 2rem;
-  font-weight: 800;
-  letter-spacing: 0.35em;
-}
 .review-list {
   list-style: none;
   padding: 0;

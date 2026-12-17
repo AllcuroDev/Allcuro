@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/supabase_config.dart';
+
 import '../../auth/presentation/auth_view_model.dart';
 import '../data/models/app_notification.dart';
 import '../data/notifications_source.dart';
@@ -108,7 +110,16 @@ final isSignedInProvider = Provider<bool>(
   (ref) => ref.watch(authViewModelProvider.select((s) => _signedIn(s.status))),
 );
 
+/// The signed-in Supabase user's id, live. The inbox is rebuilt whenever it
+/// changes, so signing in to another account never shows the last one's messages.
+final _inboxUserIdProvider = StreamProvider<String?>((ref) {
+  final client = supabaseOrNull;
+  if (client == null) return Stream.value(null);
+  return client.auth.onAuthStateChange.map((s) => s.session?.user.id).distinct();
+});
+
 final notificationsProvider = StateNotifierProvider<NotificationsController, NotificationsState>((ref) {
+  ref.watch(_inboxUserIdProvider.select((v) => v.valueOrNull));
   return NotificationsController(ref.watch(notificationsSourceProvider), enabled: ref.watch(isSignedInProvider));
 });
 

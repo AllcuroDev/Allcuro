@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/network/phone_auth.dart';
+import '../../../core/network/supabase_config.dart';
 import '../../auth/presentation/auth_view_model.dart';
 import '../data/notifications_remote.dart';
 import '../data/partner_notification.dart';
@@ -24,6 +25,14 @@ final incomingNotificationProvider = StateProvider<PartnerNotification?>((ref) =
 /// the partner never sees two.
 final notificationsLiveProvider = StateProvider<bool>((ref) => false);
 
+/// The signed-in Supabase user's id, live: the inbox is rebuilt when it changes,
+/// so signing in to another account never shows the last one's messages.
+final _inboxUserIdProvider = StreamProvider<String?>((ref) {
+  final client = supabaseOrNull;
+  if (client == null) return Stream.value(null);
+  return client.auth.onAuthStateChange.map((s) => s.session?.user.id).distinct();
+});
+
 /// The signed-in user's partner inbox, newest first, kept live with realtime.
 /// Empty in demo builds.
 class PartnerNotificationsNotifier extends AsyncNotifier<List<PartnerNotification>> {
@@ -32,6 +41,7 @@ class PartnerNotificationsNotifier extends AsyncNotifier<List<PartnerNotificatio
   @override
   Future<List<PartnerNotification>> build() async {
     final loggedIn = ref.watch(authViewModelProvider.select((s) => s.valueOrNull?.isLoggedIn ?? false));
+    ref.watch(_inboxUserIdProvider.select((v) => v.valueOrNull));
     _userId = null;
     final uid = PhoneAuth.currentUserId;
     if (!loggedIn || uid == null || !NotificationsRemote.isAvailable) return const [];

@@ -224,7 +224,11 @@ export const AssignPartner: React.FC<Props> = ({ order, onAssigned }) => {
         <div className="catalog-empty">Loading partners…</div>
       ) : list.length === 0 ? (
         <div className="catalog-empty">
-          {rows.length ? 'Nobody matches.' : `No approved ${VISIT_KIND_LABEL[order.visit_kind].toLowerCase()}s yet.`}
+          {rows.length
+            ? 'Nobody matches.'
+            : order.is_test
+              ? `Test booking: no test ${VISIT_KIND_LABEL[order.visit_kind].toLowerCase()}s are approved and turned on. In Partners & Approvals, open a test partner, turn on Tester account and make sure their On switch is on.`
+              : `No approved ${VISIT_KIND_LABEL[order.visit_kind].toLowerCase()}s that are turned on. Test partners are hidden from real bookings.`}
         </div>
       ) : (
         <div className="table-scroll assign-table">

@@ -1934,3 +1934,111 @@ a.pn-req {
   font-size: 0.8rem;
   opacity: 0.85;
 }
+
+/* ---- report stepper: one section at a time */
+.pn-steps {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--card);
+}
+.pn-step {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--muted-fg);
+  text-align: left;
+  cursor: pointer;
+}
+.pn-step:hover {
+  background: var(--secondary);
+}
+.pn-step-dot {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--card);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.pn-step-label {
+  min-width: 0;
+  line-height: 1.25;
+}
+.pn-step.is-done .pn-step-dot {
+  border-color: var(--ok);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.pn-step.is-active {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.pn-step.is-active .pn-step-dot {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-fg);
+}
+.pn-step-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pn-step-nav > .p-btn {
+  flex: none;
+}
+.pn-step-count {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--muted-fg);
+}
+@media (max-width: 720px) {
+  .pn-steps {
+    gap: 2px;
+    padding: 4px;
+  }
+  .pn-step {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 6px 2px;
+    text-align: center;
+    font-size: 0.68rem;
+  }
+  .pn-step-label {
+    display: none;
+  }
+  .pn-step.is-active .pn-step-label {
+    display: block;
+  }
+  .pn-step-nav {
+    flex-wrap: wrap;
+  }
+  .pn-step-count {
+    order: -1;
+    flex-basis: 100%;
+  }
+  .pn-step-nav > .p-btn-primary {
+    flex: 1;
+  }
+}

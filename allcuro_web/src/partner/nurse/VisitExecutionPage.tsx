@@ -171,6 +171,7 @@ function VisitScreen({ order }: { order: PartnerOrder }) {
             report={draft.report}
             readOnly={order.status !== 'in_progress'}
             edit={draft.edit}
+            save={draft.save}
             footer={<CompletionFooter order={order} report={draft.report} save={draft.save} onComplete={draft.complete} />}
           />
         ) : order.status !== 'cancelled' ? (
@@ -330,6 +331,12 @@ function TripCard({ order, geo }: { order: PartnerOrder; geo: Geo }) {
   const address = fullAddress(order)
   const distance = destination && geo.pos ? distanceMeters(geo.pos, destination) : null
   const tracked = order.status === 'en_route' || order.status === 'arrived' || order.status === 'in_progress'
+  // Once the visit has started the map isn't needed: it folds away (location
+  // keeps being shared — useLiveLocation runs in VisitScreen, not here).
+  const collapsible = order.status === 'in_progress'
+  const [open, setOpen] = useState(false)
+  const collapsed = collapsible && !open
+  const geoBad = geo.status === 'denied' || geo.status === 'unavailable' || geo.status === 'unsupported'
 
   const move = async (status: 'en_route' | 'arrived') => {
     setBusy(status)
@@ -354,13 +361,20 @@ function TripCard({ order, geo }: { order: PartnerOrder; geo: Geo }) {
         ) : order.status === 'en_route' ? (
           <span className="p-pill is-warn">On the way</span>
         ) : null}
+        {collapsible && (
+          <button type="button" className="p-btn p-btn-outline p-btn-sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            {open ? 'Hide' : 'Show map'}
+          </button>
+        )}
       </div>
 
-      {order.status !== 'completed' && (
+      {collapsed && !geoBad && <p className="p-muted pn-small pn-m0">Your live location is still being shared with the family in the background.</p>}
+
+      {!collapsed && order.status !== 'completed' && (
         <TrackingMap destination={destination} address={address} partner={geo.pos} partnerLabel="You" className="pn-visit-map" />
       )}
 
-      {order.status !== 'completed' && order.status !== 'cancelled' && (destination || address) && (
+      {!collapsed && order.status !== 'completed' && order.status !== 'cancelled' && (destination || address) && (
         <a className="p-btn p-btn-outline p-btn-block pn-btn-primary-text" href={directionsUrl(destination ?? address)} target="_blank" rel="noreferrer">
           <PIcon name="navigate" size={16} /> Navigate in Google Maps
         </a>
@@ -370,7 +384,7 @@ function TripCard({ order, geo }: { order: PartnerOrder; geo: Geo }) {
         <p className="p-muted pn-small pn-m0">About {distance < 1000 ? `${Math.round(distance)} m` : `${(distance / 1000).toFixed(1)} km`} away (straight line).</p>
       )}
 
-      {tracked && <LocationNote geo={geo} />}
+      {tracked && (!collapsed || geoBad) && <LocationNote geo={geo} />}
 
       {order.status === 'assigned' && (
         <button type="button" className="p-btn p-btn-primary p-btn-block" disabled={busy != null} onClick={() => void move('en_route')}>
@@ -691,30 +705,150 @@ const toggle = (list: string[], item: string, on: boolean) => (on ? [...list.fil
 const sanitize = (mode: 'numeric' | 'decimal' | 'text', v: string) =>
   mode === 'text' ? v.replace(/[^\d/]/g, '').slice(0, 7) : mode === 'decimal' ? v.replace(/[^\d.]/g, '').slice(0, 5) : v.replace(/\D/g, '').slice(0, 3)
 
-function VisitReportForm({ report, readOnly, edit, footer }: { report: VisitReport; readOnly: boolean; edit: EditReport; footer: ReactNode }) {
-  return (
-    <div className="pn-report">
-      <VitalsLogCard report={report} readOnly={readOnly} edit={edit} />
-      <div className="pn-two-col">
-        <CheckGroupCard
-          title="Medical & clinical services rendered"
-          icon="clipboard"
-          items={SERVICES_RENDERED.map((label) => ({ label, alert: false }))}
-          checked={report.services}
-          readOnly={readOnly}
-          onToggle={(label, on) => edit((r) => ({ ...r, services: toggle(r.services, label, on) }))}
-        />
-        <CheckGroupCard
-          title="Patient condition & assessment"
-          icon="user"
-          items={CONDITIONS}
-          checked={report.conditions}
-          readOnly={readOnly}
-          onToggle={(label, on) => edit((r) => ({ ...r, conditions: toggle(r.conditions, label, on) }))}
-        />
+type ReportStep = 'vitals' | 'services' | 'condition' | 'notes' | 'finish'
+
+const REPORT_STEPS: { key: ReportStep; label: string }[] = [
+  { key: 'vitals', label: 'Vital signs' },
+  { key: 'services', label: 'Services rendered' },
+  { key: 'condition', label: 'Patient condition' },
+  { key: 'notes', label: 'Notes & signatures' },
+  { key: 'finish', label: 'Complete visit' },
+]
+
+/** Whether a step has what completing the visit needs (mirrors reportMissing). */
+function stepDone(step: ReportStep, r: VisitReport): boolean {
+  switch (step) {
+    case 'vitals':
+      return readingCoreComplete(r.vitals.arrival) && readingValid(r.vitals.mid) && readingCoreComplete(r.vitals.departure)
+    case 'services':
+      return r.services.length > 0
+    case 'condition':
+      return r.conditions.length > 0
+    case 'notes':
+      return r.partnerSignature.trim().length >= 2 && r.patientSignature.trim().length >= 2
+    case 'finish':
+      return false
+  }
+}
+
+function VisitReportForm({
+  report,
+  readOnly,
+  edit,
+  save,
+  footer,
+}: {
+  report: VisitReport
+  readOnly: boolean
+  edit: EditReport
+  save: SaveState
+  footer: ReactNode
+}) {
+  const panels: Record<ReportStep, ReactNode> = {
+    vitals: <VitalsLogCard report={report} readOnly={readOnly} edit={edit} />,
+    services: (
+      <CheckGroupCard
+        title="Medical & clinical services rendered"
+        icon="clipboard"
+        items={SERVICES_RENDERED.map((label) => ({ label, alert: false }))}
+        checked={report.services}
+        readOnly={readOnly}
+        onToggle={(label, on) => edit((r) => ({ ...r, services: toggle(r.services, label, on) }))}
+      />
+    ),
+    condition: (
+      <CheckGroupCard
+        title="Patient condition & assessment"
+        icon="user"
+        items={CONDITIONS}
+        checked={report.conditions}
+        readOnly={readOnly}
+        onToggle={(label, on) => edit((r) => ({ ...r, conditions: toggle(r.conditions, label, on) }))}
+      />
+    ),
+    notes: <NotesAndSignaturesCard report={report} readOnly={readOnly} edit={edit} />,
+    finish: footer,
+  }
+
+  // A submitted report is read top to bottom.
+  if (readOnly) {
+    return (
+      <div className="pn-report">
+        {panels.vitals}
+        <div className="pn-two-col">
+          {panels.services}
+          {panels.condition}
+        </div>
+        {panels.notes}
+        {footer}
       </div>
-      <NotesAndSignaturesCard report={report} readOnly={readOnly} edit={edit} />
-      {footer}
+    )
+  }
+  return <ReportStepper report={report} save={save} panels={panels} />
+}
+
+/** One section of the report at a time, so nothing needs a long scroll. */
+function ReportStepper({ report, save, panels }: { report: VisitReport; save: SaveState; panels: Record<ReportStep, ReactNode> }) {
+  // Open on the first section that still needs something.
+  const [step, setStep] = useState(() => {
+    const i = REPORT_STEPS.findIndex((s) => s.key !== 'finish' && !stepDone(s.key, report))
+    return i < 0 ? REPORT_STEPS.length - 1 : i
+  })
+  const topRef = useRef<HTMLDivElement>(null)
+  const go = (i: number) => {
+    setStep(i)
+    const top = topRef.current
+    if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+  const current = REPORT_STEPS[step]
+  const last = step === REPORT_STEPS.length - 1
+
+  return (
+    <div className="pn-report" ref={topRef}>
+      <ol className="pn-steps" aria-label="Visit report">
+        {REPORT_STEPS.map((s, i) => {
+          const done = stepDone(s.key, report)
+          return (
+            <li key={s.key}>
+              <button
+                type="button"
+                className={`pn-step ${i === step ? 'is-active' : ''} ${done ? 'is-done' : ''}`}
+                aria-current={i === step ? 'step' : undefined}
+                onClick={() => go(i)}
+              >
+                <span className="pn-step-dot">{done && i !== step ? <PIcon name="check" size={14} /> : i + 1}</span>
+                <span className="pn-step-label">{s.label}</span>
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+
+      {current.key === 'finish' ? (
+        <PCard as="section" className="pn-stack">
+          <div className="pn-card-head">
+            <PIcon name="check" size={18} />
+            <h2>Complete the visit</h2>
+          </div>
+          {panels.finish}
+        </PCard>
+      ) : (
+        panels[current.key]
+      )}
+
+      <div className="pn-step-nav">
+        <button type="button" className="p-btn p-btn-outline" disabled={step === 0} onClick={() => go(step - 1)}>
+          <PIcon name="back" size={16} /> Back
+        </button>
+        <span className="pn-step-count">
+          {last ? `Step ${step + 1} of ${REPORT_STEPS.length}` : <SaveIndicator save={save} />}
+        </span>
+        {!last && (
+          <button type="button" className="p-btn p-btn-primary" onClick={() => go(step + 1)}>
+            Next: {REPORT_STEPS[step + 1].label} <PIcon name="chevron" size={16} />
+          </button>
+        )}
+      </div>
     </div>
   )
 }

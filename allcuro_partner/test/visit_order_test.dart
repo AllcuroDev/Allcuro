@@ -181,6 +181,18 @@ void main() {
     expect(find.textContaining('9812345678'), findsNothing);
     expect(find.text('Time left in the booked visit'), findsOneWidget);
     expect(find.textContaining('Vital Signs & Visit Report'), findsOneWidget);
+    // Trip & live location is folded away once the visit has started.
+    expect(find.byKey(const ValueKey('trip-toggle')), findsOneWidget);
+    expect(find.text('Show map'), findsOneWidget);
+
+    // The report is a stepper: it opens on the vitals, and the last step completes.
+    expect(find.text('Vital Signs Monitoring Log'), findsOneWidget);
+    expect(find.text('Patient condition & assessment'), findsNothing);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('report-step-finish')));
+    await tester.pumpAndSettle();
+    expect(find.text('Vital Signs Monitoring Log'), findsNothing);
 
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('complete-visit')),

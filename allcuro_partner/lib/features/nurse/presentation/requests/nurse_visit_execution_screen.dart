@@ -40,6 +40,10 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
   VisitLocationTracker? _tracker;
   bool _busy = false;
 
+  /// Once the visit has started the map and trip card fold away (location
+  /// keeps being shared by [_tracker]); the partner can open them again.
+  bool _showTrip = false;
+
   @override
   void initState() {
     super.initState();
@@ -278,7 +282,12 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
                             ],
                             _PatientCard(visit: visit),
                             const SizedBox(height: 14),
-                            if (!visit.status.isFinished) ...[
+                            if (visit.status == VisitStatus.inProgress) ...[
+                              _tripToggle(),
+                              const SizedBox(height: 14),
+                            ],
+                            if (!visit.status.isFinished &&
+                                (visit.status != VisitStatus.inProgress || _showTrip)) ...[
                               VisitMapCard(visit: visit, partnerPosition: _partnerLatLng),
                               const SizedBox(height: 14),
                               _tripCard(visit),
@@ -450,6 +459,37 @@ class _NurseVisitExecutionScreenState extends ConsumerState<NurseVisitExecutionS
               label: const Text("Can't make it? Contact ALLCURO"),
               style: TextButton.styleFrom(foregroundColor: AppColors.mutedForeground),
             ),
+        ],
+      ),
+    );
+  }
+
+  /// Collapsed "Trip & live location" row shown during the visit.
+  Widget _tripToggle() {
+    return Surface(
+      padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.map_outlined, color: AppColors.primary, size: 20),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'Trip & live location',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: AppColors.ink),
+                ),
+              ),
+              TextButton.icon(
+                key: const ValueKey('trip-toggle'),
+                onPressed: () => setState(() => _showTrip = !_showTrip),
+                icon: Icon(_showTrip ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18),
+                label: Text(_showTrip ? 'Hide' : 'Show map'),
+              ),
+            ],
+          ),
+          if (!_showTrip) _locationStatus(),
         ],
       ),
     );

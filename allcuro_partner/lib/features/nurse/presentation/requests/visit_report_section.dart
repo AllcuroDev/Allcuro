@@ -25,39 +25,235 @@ class VisitReportSection extends ConsumerWidget {
     final readOnly = visit.status == VisitStatus.completed;
     final report = visit.report;
     final vm = ref.read(nurseVisitViewModelProvider(visit.id).notifier);
+    final panels = <_ReportStep, Widget>{
+      _ReportStep.vitals: _VitalsLogCard(visitId: visit.id, report: report, readOnly: readOnly),
+      _ReportStep.services: _CheckGroupCard(
+        icon: Icons.checklist_rounded,
+        title: 'Medical & clinical services rendered',
+        items: [for (final s in servicesRendered) (label: s, alert: false)],
+        checked: report.services,
+        readOnly: readOnly,
+        onToggle: (label, on) => vm.updateReport(
+          (r) => r.copyWith(services: on ? {...r.services, label} : ({...r.services}..remove(label))),
+        ),
+      ),
+      _ReportStep.condition: _CheckGroupCard(
+        icon: Icons.person_search_outlined,
+        title: 'Patient condition & assessment',
+        items: patientConditions,
+        checked: report.conditions,
+        readOnly: readOnly,
+        onToggle: (label, on) => vm.updateReport(
+          (r) => r.copyWith(conditions: on ? {...r.conditions, label} : ({...r.conditions}..remove(label))),
+        ),
+      ),
+      _ReportStep.notes: _NotesAndSignaturesCard(visitId: visit.id, report: report, readOnly: readOnly),
+      _ReportStep.finish: _CompletionFooter(visit: visit),
+    };
+
+    // A submitted report is read top to bottom.
+    if (readOnly) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _ReportHeaderCard(visit: visit),
+          for (final step in _ReportStep.values) ...[
+            SizedBox(height: step == _ReportStep.finish ? 20 : 14),
+            panels[step]!,
+          ],
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _ReportHeaderCard(visit: visit),
         const SizedBox(height: 14),
-        _VitalsLogCard(visitId: visit.id, report: report, readOnly: readOnly),
-        const SizedBox(height: 14),
-        _CheckGroupCard(
-          icon: Icons.checklist_rounded,
-          title: 'Medical & clinical services rendered',
-          items: [for (final s in servicesRendered) (label: s, alert: false)],
-          checked: report.services,
-          readOnly: readOnly,
-          onToggle: (label, on) => vm.updateReport(
-            (r) => r.copyWith(services: on ? {...r.services, label} : ({...r.services}..remove(label))),
-          ),
-        ),
-        const SizedBox(height: 14),
-        _CheckGroupCard(
-          icon: Icons.person_search_outlined,
-          title: 'Patient condition & assessment',
-          items: patientConditions,
-          checked: report.conditions,
-          readOnly: readOnly,
-          onToggle: (label, on) => vm.updateReport(
-            (r) => r.copyWith(conditions: on ? {...r.conditions, label} : ({...r.conditions}..remove(label))),
-          ),
-        ),
-        const SizedBox(height: 14),
-        _NotesAndSignaturesCard(visitId: visit.id, report: report, readOnly: readOnly),
-        const SizedBox(height: 20),
-        _CompletionFooter(visit: visit),
+        _ReportStepper(report: report, panels: panels),
       ],
+    );
+  }
+}
+
+/// The report's sections, filled one at a time.
+enum _ReportStep {
+  vitals('Vital signs'),
+  services('Services'),
+  condition('Condition'),
+  notes('Notes & signatures'),
+  finish('Complete');
+
+  final String label;
+
+  const _ReportStep(this.label);
+
+  /// Whether this section has what completing the visit needs (mirrors
+  /// [VisitReport.missing]).
+  bool isDone(VisitReport r) => switch (this) {
+    _ReportStep.vitals =>
+      r.reading(VitalInterval.arrival).isCoreComplete &&
+          r.reading(VitalInterval.mid).isValid &&
+          r.reading(VitalInterval.departure).isCoreComplete,
+    _ReportStep.services => r.services.isNotEmpty,
+    _ReportStep.condition => r.conditions.isNotEmpty,
+    _ReportStep.notes => r.partnerSignature.trim().length >= 2 && r.patientSignature.trim().length >= 2,
+    _ReportStep.finish => false,
+  };
+}
+
+/// One section of the report on screen at a time, with a step bar on top and
+/// Back / Next below, so the partner never has to scroll through the lot.
+class _ReportStepper extends StatefulWidget {
+  final VisitReport report;
+  final Map<_ReportStep, Widget> panels;
+
+  const _ReportStepper({required this.report, required this.panels});
+
+  @override
+  State<_ReportStepper> createState() => _ReportStepperState();
+}
+
+class _ReportStepperState extends State<_ReportStepper> {
+  final _topKey = GlobalKey();
+  late _ReportStep _step = _ReportStep.values.firstWhere(
+    (s) => s != _ReportStep.finish && !s.isDone(widget.report),
+    orElse: () => _ReportStep.finish,
+  );
+
+  void _go(_ReportStep step) {
+    setState(() => _step = step);
+    final ctx = _topKey.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const steps = _ReportStep.values;
+    final index = _step.index;
+    final last = _step == _ReportStep.finish;
+    return Column(
+      key: _topKey,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Surface(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          child: Row(
+            children: [
+              for (final s in steps) Expanded(child: _stepChip(s)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        KeyedSubtree(key: ValueKey(_step), child: widget.panels[_step]!),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            OutlinedButton.icon(
+              onPressed: index == 0 ? null : () => _go(steps[index - 1]),
+              icon: const Icon(Icons.chevron_left_rounded, size: 18),
+              label: const Text('Back'),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: last
+                  ? Text(
+                      'Step ${index + 1} of ${steps.length}',
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
+                    )
+                  : ElevatedButton(
+                      onPressed: () => _go(steps[index + 1]),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              'Next: ${steps[index + 1].label}',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right_rounded, size: 18),
+                        ],
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _stepChip(_ReportStep s) {
+    final active = s == _step;
+    final done = s.isDone(widget.report);
+    final (dotBg, dotFg, border) = active
+        ? (AppColors.primary, Colors.white, AppColors.primary)
+        : done
+        ? (AppColors.successSoft, AppColors.success, AppColors.success)
+        : (AppColors.card, AppColors.mutedForeground, AppColors.border);
+    return Semantics(
+      button: true,
+      selected: active,
+      label: 'Step ${s.index + 1}: ${s.label}${done ? ', done' : ''}',
+      excludeSemantics: true,
+      child: InkWell(
+        key: ValueKey('report-step-${s.name}'),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        onTap: () => _go(s),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+          child: Column(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: dotBg,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: border, width: 1.5),
+                ),
+                child: done && !active
+                    ? Icon(Icons.check_rounded, size: 16, color: dotFg)
+                    : Text(
+                        '${s.index + 1}',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: dotFg),
+                      ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                s.label,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 10,
+                  height: 1.2,
+                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                  color: active ? AppColors.primary : AppColors.mutedForeground,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

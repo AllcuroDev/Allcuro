@@ -95,21 +95,21 @@ begin
     if p_user is null or not exists (select 1 from profiles where id = p_user) then
       raise exception 'Pick who to send it to.';
     end if;
-    insert into notifications (user_id, audience, kind, title, body, link)
-    values (p_user, aud, 'general', t, b, l);
+    insert into notifications (user_id, audience, kind, title, body, link, event)
+    values (p_user, aud, 'general', t, b, l, 'admin_message');
     n := 1;
   elsif p_target = 'all_customers' then
     aud := 'customer';
-    insert into notifications (user_id, audience, kind, title, body, link)
-    select p.id, aud, 'general', t, b, l
+    insert into notifications (user_id, audience, kind, title, body, link, event)
+    select p.id, aud, 'general', t, b, l, 'admin_broadcast'
     from profiles p
     where p.role = 'customer'
       and not exists (select 1 from admin_staff s where s.user_id = p.id);
     get diagnostics n = row_count;
   elsif p_target = 'all_partners' then
     aud := 'partner';
-    insert into notifications (user_id, audience, kind, title, body, link)
-    select distinct pa.user_id, aud, 'general', t, b, l
+    insert into notifications (user_id, audience, kind, title, body, link, event)
+    select distinct pa.user_id, aud, 'general', t, b, l, 'admin_broadcast'
     from partners pa
     where pa.status <> 'suspended'
       and (p_partner_kind is null or pa.kind = p_partner_kind);

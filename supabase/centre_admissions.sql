@@ -16,7 +16,7 @@
 
 do $$ begin
   if to_regclass('public.orders') is null then raise exception 'Run supabase/orders.sql first.'; end if;
-  if to_regprocedure('public.notify(uuid, text, text, text, text, uuid, text)') is null then
+  if to_regprocedure('public.notify(uuid, text, text, text, text, uuid, text, text)') is null then
     raise exception 'Run supabase/features.sql first.';
   end if;
 end $$;
@@ -95,7 +95,7 @@ begin
     for adm in select id from admin_recipients('orders') as id loop
       perform notify(adm.id, 'admin', 'order',
         case p_response when 'declined' then 'Centre declined · ' else 'Centre waitlisted · ' end || o.code,
-        coalesce(nullif(note, ''), o.title), o.id, '');
+        coalesce(nullif(note, ''), o.title), o.id, '', p_event => 'centre_response');
     end loop;
   end if;
   return o;
@@ -113,10 +113,10 @@ begin
   select user_id into centre_user from partners where id = order_centre_id(new);
   if new.status = 'paid' then
     perform notify(centre_user, 'partner', 'order', 'New admission · ' || new.code,
-      new.title || coalesce(' · ' || nullif(new.slot, ''), ''), new.id, '/centre/requests');
+      new.title || coalesce(' · ' || nullif(new.slot, ''), ''), new.id, '/centre/requests', p_event => 'admission_new');
   elsif new.status = 'cancelled' and old.status in ('paid', 'confirmed', 'in_progress') then
     perform notify(centre_user, 'partner', 'order', 'Admission cancelled · ' || new.code,
-      coalesce(nullif(new.cancel_reason, ''), new.title), new.id, '/centre/requests');
+      coalesce(nullif(new.cancel_reason, ''), new.title), new.id, '/centre/requests', p_event => 'admission_cancelled');
   end if;
   return new;
 end $$;

@@ -38,6 +38,6 @@ export const STAFF_SECTIONS: { id: StaffSection; label: string; hint: string }[]
   { id: 'medicines', label: 'Medicines', hint: 'Medicines catalog' },
   { id: 'coupons', label: 'Coupons & Discounts', hint: 'Coupon codes and automatic discounts' },
   { id: 'content', label: 'Site Content & FAQs', hint: 'Contact details, home page and FAQs' },
-  { id: 'notifications', label: 'Send Notifications', hint: 'Send messages and offers to customers and partners' },
+  { id: 'notifications', label: 'Send Notifications', hint: 'Send messages and offers; choose which events are emailed' },
   { id: 'customers', label: 'Customers', hint: 'Customer accounts, their orders, messages, testers and blocking' },
 ];

@@ -260,23 +260,28 @@ create table if not exists public.notifications (
     body text not null default '',
     order_id uuid references public.orders(id) on delete cascade,
     link text not null default '',               -- in-app path, e.g. '/bookings/<id>'
+    event text not null default '',              -- what happened, e.g. 'booking_paid' (email settings: supabase/email.sql)
     read_at timestamp with time zone,
     created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
+alter table public.notifications add column if not exists event text not null default '';
 
 create index if not exists notifications_user_idx on public.notifications (user_id, created_at desc);
 create index if not exists notifications_unread_idx on public.notifications (user_id) where read_at is null;
 
+-- p_event names what happened ('booking_paid', 'payout_paid', …); the admin
+-- picks which events also go out by email (supabase/email.sql).
+drop function if exists public.notify(uuid, text, text, text, text, uuid, text);
 create or replace function public.notify(
   p_user uuid, p_audience text, p_kind text, p_title text, p_body text default '',
-  p_order uuid default null, p_link text default '')
+  p_order uuid default null, p_link text default '', p_event text default '')
 returns void language plpgsql security definer set search_path = public as $$
 begin
   if p_user is null then return; end if;
-  insert into notifications (user_id, audience, kind, title, body, order_id, link)
-  values (p_user, p_audience, p_kind, p_title, coalesce(p_body, ''), p_order, coalesce(p_link, ''));
+  insert into notifications (user_id, audience, kind, title, body, order_id, link, event)
+  values (p_user, p_audience, p_kind, p_title, coalesce(p_body, ''), p_order, coalesce(p_link, ''), coalesce(p_event, ''));
 end $$;
-revoke all on function public.notify(uuid, text, text, text, text, uuid, text) from public, anon, authenticated;
+revoke all on function public.notify(uuid, text, text, text, text, uuid, text, text) from public, anon, authenticated;
 
 -- Marks the signed-in user's notifications read (all, or just these ids).
 create or replace function public.mark_notifications_read(p_ids uuid[] default null)
@@ -318,28 +323,28 @@ begin
     when 'paid' then
       perform notify(new.customer_id, 'customer', 'payment', 'Booking confirmed · ' || new.code,
         case when new.type = 'visit' then 'Payment received. We are assigning your ' || who || '.'
-             else 'Payment received. ' || new.title end, new.id, link);
+             else 'Payment received. ' || new.title end, new.id, link, p_event => 'booking_paid');
     when 'assigned' then
       perform notify(new.customer_id, 'customer', 'visit', coalesce(partner_name, 'Your ' || who) || ' is assigned',
-        new.title || ' · keep your OTP ready for when they arrive.', new.id, link);
+        new.title || ' · keep your OTP ready for when they arrive.', new.id, link, p_event => 'partner_assigned');
     when 'en_route' then
       perform notify(new.customer_id, 'customer', 'visit', coalesce(partner_name, 'Your ' || who) || ' is on the way',
-        'Track them live on the map.', new.id, link);
+        'Track them live on the map.', new.id, link, p_event => 'partner_on_the_way');
     when 'arrived' then
       perform notify(new.customer_id, 'customer', 'visit', coalesce(partner_name, 'Your ' || who) || ' has arrived',
-        'Share your 4-digit OTP to start the visit.', new.id, link);
+        'Share your 4-digit OTP to start the visit.', new.id, link, p_event => 'partner_arrived');
     when 'in_progress' then
       perform notify(new.customer_id, 'customer', 'visit',
-        case when new.type = 'visit' then 'Visit started' else 'Order in progress' end, new.title, new.id, link);
+        case when new.type = 'visit' then 'Visit started' else 'Order in progress' end, new.title, new.id, link, p_event => 'visit_started');
     when 'confirmed' then
-      perform notify(new.customer_id, 'customer', 'order', 'Order confirmed · ' || new.code, new.title, new.id, link);
+      perform notify(new.customer_id, 'customer', 'order', 'Order confirmed · ' || new.code, new.title, new.id, link, p_event => 'order_confirmed');
     when 'completed' then
       perform notify(new.customer_id, 'customer', 'order',
         case when new.type = 'visit' then 'Visit completed — view the report' else 'Order completed' end,
-        'Tell us how it went: rate your booking.', new.id, link);
+        'Tell us how it went: rate your booking.', new.id, link, p_event => 'booking_completed');
     when 'cancelled' then
       perform notify(new.customer_id, 'customer', 'order', 'Booking cancelled · ' || new.code,
-        coalesce(nullif(new.cancel_reason, ''), 'Our care desk will contact you about the refund.'), new.id, link);
+        coalesce(nullif(new.cancel_reason, ''), 'Our care desk will contact you about the refund.'), new.id, link, p_event => 'booking_cancelled');
     else null;
   end case;
 
@@ -347,16 +352,16 @@ begin
   if tg_op = 'UPDATE' and new.partner_id is distinct from old.partner_id then
     if new.partner_id is not null then
       perform notify(partner_user, 'partner', 'visit', 'New visit assigned · ' || new.code,
-        new.title || coalesce(' · ' || nullif(new.slot, ''), ''), new.id, '/nurse/visits/' || new.id);
+        new.title || coalesce(' · ' || nullif(new.slot, ''), ''), new.id, '/nurse/visits/' || new.id, p_event => 'visit_assigned');
     end if;
     if old.partner_id is not null then
       select user_id into old_partner_user from partners where id = old.partner_id;
       perform notify(old_partner_user, 'partner', 'visit', 'Visit reassigned · ' || new.code,
-        'ALLCURO moved this visit to another partner.', null, '');
+        'ALLCURO moved this visit to another partner.', null, '', p_event => 'visit_reassigned');
     end if;
   elsif new.status = 'cancelled' and new.partner_id is not null then
     perform notify(partner_user, 'partner', 'visit', 'Visit cancelled · ' || new.code,
-      coalesce(nullif(new.cancel_reason, ''), new.title), new.id, '/nurse/visits/' || new.id);
+      coalesce(nullif(new.cancel_reason, ''), new.title), new.id, '/nurse/visits/' || new.id, p_event => 'visit_cancelled');
   end if;
   return new;
 end $$;
@@ -373,10 +378,10 @@ begin
   if new.is_active is distinct from old.is_active and new.status = 'approved' and new.status is not distinct from old.status then
     if new.is_active then
       perform notify(new.user_id, 'partner', 'account', 'Your profile is active again',
-        'Families can find and book you on ALLCURO again.', null, '');
+        'Families can find and book you on ALLCURO again.', null, '', p_event => 'profile_reactivated');
     else
       perform notify(new.user_id, 'partner', 'account', 'Your profile was turned off by ALLCURO',
-        coalesce(nullif(new.admin_note, ''), 'You won''t get new bookings for now. Contact the ALLCURO care desk.'), null, '');
+        coalesce(nullif(new.admin_note, ''), 'You won''t get new bookings for now. Contact the ALLCURO care desk.'), null, '', p_event => 'profile_turned_off');
     end if;
     return new;
   end if;
@@ -384,16 +389,16 @@ begin
   case new.status
     when 'approved' then
       perform notify(new.user_id, 'partner', 'account', 'You are verified and live on ALLCURO',
-        'Your profile is visible to families. Code ' || coalesce(new.allcuro_code, '') || '.', null, '');
+        'Your profile is visible to families. Code ' || coalesce(new.allcuro_code, '') || '.', null, '', p_event => 'partner_approved');
     when 'rejected' then
       perform notify(new.user_id, 'partner', 'account', 'Changes requested on your profile',
-        coalesce(nullif(new.admin_note, ''), 'Open your profile to see what to fix.'), null, '');
+        coalesce(nullif(new.admin_note, ''), 'Open your profile to see what to fix.'), null, '', p_event => 'partner_changes_requested');
     when 'site_visit_scheduled' then
       perform notify(new.user_id, 'partner', 'account', 'Site visit scheduled',
-        'ALLCURO will visit your centre' || coalesce(' on ' || to_char(new.site_visit_at at time zone 'Asia/Kolkata', 'DD Mon, HH12:MI AM'), '') || '.', null, '');
+        'ALLCURO will visit your centre' || coalesce(' on ' || to_char(new.site_visit_at at time zone 'Asia/Kolkata', 'DD Mon, HH12:MI AM'), '') || '.', null, '', p_event => 'site_visit_scheduled');
     when 'suspended' then
       perform notify(new.user_id, 'partner', 'account', 'Your profile is paused',
-        coalesce(nullif(new.admin_note, ''), 'Contact the ALLCURO care desk.'), null, '');
+        coalesce(nullif(new.admin_note, ''), 'Contact the ALLCURO care desk.'), null, '', p_event => 'partner_suspended');
     else null;
   end case;
   return new;
@@ -411,7 +416,7 @@ begin
     perform notify((select user_id from partners where id = new.partner_id), 'partner', 'payout',
       '₹' || trim(to_char(new.amount, 'FM99,99,99,990.00')) || ' paid to your bank',
       new.earnings_count || ' visit' || case when new.earnings_count = 1 then '' else 's' end
-        || coalesce(' · Ref ' || nullif(new.reference, ''), ''), null, '');
+        || coalesce(' · Ref ' || nullif(new.reference, ''), ''), null, '', p_event => 'payout_paid');
   end if;
   return new;
 end $$;
@@ -483,7 +488,7 @@ begin
   -- Every admin gets it in their inbox too (the panel also listens live).
   for adm in select id from admin_recipients('live_ops') as id loop
     perform notify(adm.id, 'admin', 'sos', 'SOS from a ' || as_who || coalesce(' · ' || o.code, ''),
-      coalesce(nullif(a.note, ''), 'Call them now.'), p_order, '');
+      coalesce(nullif(a.note, ''), 'Call them now.'), p_order, '', p_event => 'sos_raised');
   end loop;
   return a;
 end $$;
@@ -513,7 +518,7 @@ begin
   perform notify(a.raised_by, a.raised_as, 'sos',
     case when p_status = 'resolved' then 'Your SOS is resolved' else 'ALLCURO is on it' end,
     case when p_status = 'resolved' then coalesce(nullif(p_note, ''), 'Reach the care desk any time if you need more help.')
-         else 'Our emergency desk has your alert and is calling you.' end, a.order_id, '');
+         else 'Our emergency desk has your alert and is calling you.' end, a.order_id, '', p_event => 'sos_update');
   return a;
 end $$;
 

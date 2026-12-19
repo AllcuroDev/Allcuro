@@ -13,9 +13,12 @@ Already done on the live project: SQL applied, function deployed, `EMAIL_SECRET`
 
 ## What you need to do (one time)
 
-1. **Verify the sender in Brevo.** Brevo → Senders, Domains & Dedicated IPs → add the domain
-   `allcuro.com` (add the DKIM/DMARC DNS records Brevo shows) or at least the sender address
-   you'll use (default `care@allcuro.com`). Unverified senders are rejected.
+1. **Verify the domain in Brevo.** Brevo → Senders, Domains & Dedicated IPs → Domains → add
+   `allcuro.com` and add the DNS records Brevo shows (Brevo code, DKIM, DMARC) at your domain
+   registrar. Once the domain is verified, **any** address on it works as a sender —
+   `no-reply@`, `care@`, `partners@` … — without creating a mailbox for no-reply.
+   (Without the domain, add each address as a sender and click the link Brevo emails to it —
+   that's impossible for no-reply@, so the domain route is the one to use.)
 2. **Give the function your API key** (Brevo → SMTP & API → API Keys, starts with `xkeysib-`):
 
    ```bash
@@ -24,8 +27,42 @@ Already done on the live project: SQL applied, function deployed, `EMAIL_SECRET`
    ```
 
    If Brevo has "Authorised IPs" turned on for API keys, turn it off (Edge Functions have no fixed IP).
-3. **Admin → Send Notifications → Emails:** check the sender name/address, press **Send test**
-   to your own address, then switch **Email notifications** on and pick the events.
+3. **Admin → Send Notifications → Emails:** press **Send test** to your own address, then
+   switch **Email notifications** on and pick the events.
+
+## Senders (From addresses)
+
+Admin → Emails → *Sender addresses*. Seeded with:
+
+| Sender | Used for | Replies go to |
+| --- | --- | --- |
+| **No-reply** `ALLCURO <no-reply@allcuro.com>` (default) | all automatic emails | care@allcuro.com |
+| **Care desk** `ALLCURO Care <care@allcuro.com>` | messages the team writes in Send Notifications | care@allcuro.com |
+
+Add more (e.g. `partners@` for partner emails) and pick one per event in the *From* column.
+Events left on "Default" use the default sender.
+
+## Designing emails
+
+Every email uses ALLCURO's built-in layout (ALLCURO header, title, message, button, care-desk box,
+footer with Privacy/Terms and the footer line set in the admin) unless the event has a
+**Brevo template id**:
+
+1. Brevo → Campaigns → Templates → *New template* → design it in the drag-and-drop editor.
+2. Use these placeholders (Brevo fills them in for each email):
+
+   | Placeholder | Example |
+   | --- | --- |
+   | `{{ params.title }}` | Booking confirmed · AC-10482 |
+   | `{{ params.body }}` | Payment received. We are assigning your doctor. |
+   | `{{ params.first_name }}` | Priya (may be empty — write `Hi {{ params.first_name \| default: "there" }}`) |
+   | `{{ params.button_url }}` / `{{ params.button_label }}` | link + text for the button |
+   | `{{ params.site_url }}` | https://www.allcuro.com |
+
+   Put `{{ params.title }}` in the template's **subject** too. Sender/reply-to set in the
+   template are ignored — the event's sender in the admin is used.
+3. Save and **activate** the template, note its id (#3 etc.), test it from the admin's
+   *Send a test email* box with that id, then enter the id in the event's *Template* column.
 
 ## Who receives what
 

@@ -7,12 +7,22 @@ import { supabase } from './supabase';
 
 export interface EmailSettings {
   enabled: boolean;
-  sender_name: string;
-  sender_email: string;
-  reply_to: string;
   site_url: string;
+  footer_note: string;
   updated_at: string;
 }
+
+/** A From address. Must be a sender (or on a domain) verified in Brevo. */
+export interface EmailSender {
+  id: string;
+  label: string;
+  name: string;
+  email: string;
+  reply_to: string;
+  is_default: boolean;
+}
+
+export type EmailSenderInput = Omit<EmailSender, 'id'>;
 
 export interface EmailEvent {
   event: string;
@@ -20,6 +30,8 @@ export interface EmailEvent {
   label: string;
   description: string;
   enabled: boolean;
+  sender_id: string | null;
+  brevo_template_id: number | null;
   sort_order: number;
 }
 
@@ -36,7 +48,7 @@ export interface EmailLogRow {
 export async function loadEmailSettings(): Promise<EmailSettings | null> {
   const { data, error } = await supabase
     .from('email_settings')
-    .select('enabled, sender_name, sender_email, reply_to, site_url, updated_at')
+    .select('enabled, site_url, footer_note, updated_at')
     .eq('id', true)
     .maybeSingle();
   if (error) throw new Error(error.message);
@@ -51,14 +63,42 @@ export async function saveEmailSettings(v: Omit<EmailSettings, 'updated_at'>): P
 export async function loadEmailEvents(): Promise<EmailEvent[]> {
   const { data, error } = await supabase
     .from('email_events')
-    .select('event, audience, label, description, enabled, sort_order')
+    .select('event, audience, label, description, enabled, sender_id, brevo_template_id, sort_order')
     .order('sort_order');
   if (error) throw new Error(error.message);
   return (data ?? []) as EmailEvent[];
 }
 
-export async function setEmailEvent(event: string, enabled: boolean): Promise<void> {
-  const { error } = await supabase.from('email_events').update({ enabled }).eq('event', event);
+export async function updateEmailEvent(
+  event: string,
+  patch: Partial<Pick<EmailEvent, 'enabled' | 'sender_id' | 'brevo_template_id'>>,
+): Promise<void> {
+  const { error } = await supabase.from('email_events').update(patch).eq('event', event);
+  if (error) throw new Error(error.message);
+}
+
+export async function loadEmailSenders(): Promise<EmailSender[]> {
+  const { data, error } = await supabase
+    .from('email_senders')
+    .select('id, label, name, email, reply_to, is_default')
+    .order('is_default', { ascending: false })
+    .order('created_at');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as EmailSender[];
+}
+
+const senderError = (message: string) =>
+  /email_senders_email_key|duplicate key/.test(message) ? 'That address is already in the list.' : message;
+
+export async function saveEmailSender(id: string | null, v: EmailSenderInput): Promise<void> {
+  const { error } = id
+    ? await supabase.from('email_senders').update(v).eq('id', id)
+    : await supabase.from('email_senders').insert(v);
+  if (error) throw new Error(senderError(error.message));
+}
+
+export async function deleteEmailSender(id: string): Promise<void> {
+  const { error } = await supabase.from('email_senders').delete().eq('id', id);
   if (error) throw new Error(error.message);
 }
 
@@ -72,8 +112,10 @@ export async function loadEmailLog(): Promise<EmailLogRow[]> {
   return (data ?? []) as EmailLogRow[];
 }
 
-export async function sendTestEmail(to: string): Promise<void> {
-  const { error } = await supabase.functions.invoke('email', { body: { test: true, to } });
+export async function sendTestEmail(to: string, senderId: string | null, templateId: number | null): Promise<void> {
+  const { error } = await supabase.functions.invoke('email', {
+    body: { test: true, to, sender_id: senderId, template_id: templateId },
+  });
   if (!error) return;
   // FunctionsHttpError carries the function's JSON reply in `context`.
   const reply = await (error as { context?: Response }).context?.json?.().catch(() => null);

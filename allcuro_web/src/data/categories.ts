@@ -95,6 +95,15 @@ export const ALL_SLUG = 'all'
 
 export const categoryPath = (slug: string) => `/services/${slug}`
 
+/** Services that open another page instead of their own detail page. */
+const SERVICE_REDIRECTS: Record<string, string> = {
+  // "Physiotherapist" under Doctor Care → the Physiotherapy services list.
+  'physiotherapist-doctor-visit': categoryPath('physiotherapy'),
+}
+
+/** Where a service card links: its detail page, or the page it redirects to. */
+export const serviceHref = (id: string) => SERVICE_REDIRECTS[id] ?? `/service/${id}`
+
 /** Where a category tile links: its own page (Care Centres → /centres) or its services list. */
 export const categoryHref = (c: Pick<Category, 'slug' | 'href'>) => c.href ?? categoryPath(c.slug)
 

@@ -107,13 +107,17 @@ export function NurseBookingPage() {
   const optionParam = useQuery('option')
   const subParam = useQuery('sub')
   const stepParam = useQuery('step') as StepKey | null
+  // `?kind=doctor` (header "Doctors"): book that kind of professional without a service picked yet.
+  const kindParam = useQuery('kind') as PartnerKind | null
   const { profile } = useAuth()
   const { current, saved } = useLocation()
   const services = useServices()
 
   // The professional the customer came from (their profile), if any.
   const fromPro = nurseById(nurseId) ?? null
-  const proKind: PartnerKind = fromPro?.kind ?? kindForService(services.find((x) => x.id === serviceId))
+  const proKind: PartnerKind =
+    fromPro?.kind ??
+    (serviceId ? kindForService(services.find((x) => x.id === serviceId)) : kindParam && kindParam in KIND_CATEGORY ? kindParam : 'nurse')
   const proLabel = kindLabel[proKind]
   const copy = KIND_COPY[proKind]
 

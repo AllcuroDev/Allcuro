@@ -6,7 +6,7 @@ import { CentresAndAdvice, ExpressBanner } from './components/HomeSections'
 import { LoginDialog } from './components/LoginDialog'
 import { Faq, Footer, HowItWorks } from './components/Sections'
 import { Toaster } from './components/ui'
-import { ALL_SLUG, categories } from './data/categories'
+import { ALL_SLUG, categories, serviceHref } from './data/categories'
 import { centreById, equipmentById, nurseById } from './data/providers'
 import { getServices } from './state/catalog'
 import { useContentStatus } from './state/content'
@@ -59,7 +59,12 @@ const routes: { pattern: RegExp; page: (id: string) => ReactNode; title: (id: st
   },
   {
     pattern: /^\/service\/([\w-]+)$/,
-    page: (id) => <ServicePage key={id} id={id} />,
+    // A redirected service (e.g. Physiotherapist → /services/physiotherapy) shows that page instead.
+    page: (id) => {
+      const to = serviceHref(id)
+      const slug = to.startsWith('/services/') ? to.slice('/services/'.length) : null
+      return slug ? <CategoryPage key={slug} slug={slug} /> : <ServicePage key={id} id={id} />
+    },
     title: (id) => getServices().find((s) => s.id === id)?.name,
   },
   { pattern: /^\/book-nurse$/, page: () => <NurseBookingPage />, title: () => 'Book a Home Visit' },

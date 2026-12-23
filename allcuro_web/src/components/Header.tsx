@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ALL_SLUG, categoryPath } from '../data/categories'
 import { site } from '../data/site'
-import { usePath } from '../router'
+import { usePath, useSearch } from '../router'
 import { PR } from '../partner/routes'
 import { useAuth } from '../state/auth'
 import { AccountMenu } from './AccountMenu'
@@ -13,10 +13,10 @@ import { CloseIcon, MenuIcon, PhoneIcon, UserIcon } from './Icons'
 // Main sections, matching the app's bottom tabs (Home, Care Centres, 45 Mins, Equipments, Bookings).
 const NAV = [
   { to: categoryPath(ALL_SLUG), label: 'Services', match: '/service' },
-  { to: '/book-nurse', label: 'Nurses', match: '/book-nurse' },
+  { to: '/book-nurse', label: 'Nurses', match: '/book-nurse', kind: '' },
+  { to: '/book-nurse?kind=doctor', label: 'Doctors', match: '/book-nurse', kind: 'doctor' },
   { to: '/centres', label: 'Care Centres', match: '/centres' },
   { to: '/equipment', label: 'Equipment', match: '/equipment' },
-  { to: '/medicines', label: 'Medicines', match: '/medicines' },
   { to: '/bookings', label: 'My Bookings', match: '/bookings', authOnly: true },
 ]
 
@@ -24,6 +24,7 @@ export function Header() {
   const [open, setOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const path = usePath()
+  const search = useSearch()
   const { isLoggedIn, profile } = useAuth()
 
   // A soft shadow once the page moves, so the header separates from the content.
@@ -57,7 +58,11 @@ export function Header() {
               key={n.to}
               to={n.to}
               onClick={close}
-              aria-current={path.startsWith(n.match) ? 'page' : undefined}
+              aria-current={
+                path.startsWith(n.match) && (n.kind === undefined || n.kind === (new URLSearchParams(search).get('kind') ?? ''))
+                  ? 'page'
+                  : undefined
+              }
             >
               {n.label}
             </Link>

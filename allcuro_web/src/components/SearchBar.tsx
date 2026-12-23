@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { categories, categoryHref } from '../data/categories'
+import { categories, categoryHref, serviceHref } from '../data/categories'
 import { medicines } from '../data/medicines'
 import { useNearbyNurses } from '../state/nearby'
 import { inr } from '../lib/format'
@@ -57,7 +57,7 @@ export function SearchBar({ className = '' }: { className?: string }) {
           group: 'Services',
           title: s.name,
           meta: `${s.category} · ${s.price}`,
-          to: `/service/${s.id}`,
+          to: serviceHref(s.id),
           icon: <Artwork image={s.imageUrl} icon={s.icon} size={26} />,
         }),
       )

@@ -68,7 +68,7 @@ export function visitKindFrom(text: string): VisitKind {
 // Coupons and automatic discounts come from the admin panel: see lib/coupons.ts.
 
 /** Link to the booking form, carrying whatever has been chosen so far. */
-export function bookingPath(params: { service?: string; nurse?: string; option?: string; slot?: string; sub?: string }) {
+export function bookingPath(params: { service?: string; nurse?: string; option?: string; slot?: string; sub?: string; kind?: string }) {
   const q = new URLSearchParams()
   Object.entries(params).forEach(([k, v]) => v && q.set(k, v))
   const s = q.toString()

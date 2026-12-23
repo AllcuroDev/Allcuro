@@ -33,6 +33,11 @@ import '../features/profile/presentation/profile_screen.dart';
 import '../features/services/presentation/category_services_screen.dart';
 import '../features/services/presentation/service_detail_screen.dart';
 
+/// Services that open another page instead of their detail page.
+const serviceRedirects = <String, String>{
+  'physiotherapist-doctor-visit': '/category-services/physiotherapy',
+};
+
 final GoRouter appRouter = GoRouter(
   initialLocation: '/splash',
   routes: [
@@ -89,6 +94,9 @@ final GoRouter appRouter = GoRouter(
     ),
     GoRoute(
       path: '/services/:serviceId',
+      // Some services open another page instead of their own detail page
+      // (same as the website's serviceHref): Physiotherapist → Physiotherapy list.
+      redirect: (context, state) => serviceRedirects[state.pathParameters['serviceId']],
       builder: (context, state) => ServiceDetailScreen(
         serviceId: state.pathParameters['serviceId'] ?? 'quick-care',
       ),

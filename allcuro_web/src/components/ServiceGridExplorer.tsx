@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { ArtTile, IconTile } from './CareIcon'
 import { ArrowIcon, ClockIcon, SearchIcon } from './Icons'
-import { ALL_SLUG, categories, categoryById, inCategory } from '../data/categories'
+import { ALL_SLUG, categories, categoryById, inCategory, serviceHref } from '../data/categories'
 import { navigate } from '../router'
 import { useCategoryImages, useServices } from '../state/catalog'
 import type { Service } from '../data/types'
@@ -166,7 +166,7 @@ export function ServiceGridExplorer({
                 key={service.id}
                 service={service}
                 index={index}
-                onSelect={() => navigate(`/service/${service.id}`)}
+                onSelect={() => navigate(serviceHref(service.id))}
               />
             ))}
           </div>

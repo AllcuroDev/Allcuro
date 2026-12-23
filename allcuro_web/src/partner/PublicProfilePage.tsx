@@ -5,6 +5,8 @@ import { toast } from '../lib/toast'
 import { PR } from './routes'
 import { refreshPartner, setCentreStatus, setPractitionerStatus, usePartnerSession, usesNurseShell } from './session'
 import { ChipGroup, PBadge, PBody, PCard, PField, PPageHead, Toggle } from './ui'
+import { DoctorServicePicker } from './DoctorServicePicker'
+import { picksProblem, picksToTags, saveServicePicks, useDoctorCatalog, type ServicePicks } from './doctorServices'
 
 // What families see on the customer site and app: written here by the partner,
 // stored in public.partners, and shown only after an admin approves it.
@@ -89,6 +91,7 @@ interface Offering {
   unit: string
   price: number | null
   discount_percent: number | null
+  sub_service_ids?: string[] | null
 }
 
 const EDITABLE: (keyof Row)[] = [
@@ -142,7 +145,11 @@ export function PublicProfilePage() {
   const [row, setRow] = useState<Row | null>(null)
   const [catalog, setCatalog] = useState<CatalogService[]>([])
   const [offerings, setOfferings] = useState<Offering[]>([])
-  const [picked, setPicked] = useState<string[]>([])
+  // serviceId → ticked sub-services (areas of specialisation).
+  const [picks, setPicks] = useState<ServicePicks>({})
+  const picked = Object.keys(picks)
+  const setPicked = (ids: string[]) => setPicks(Object.fromEntries(ids.map((id) => [id, picks[id] ?? []])))
+  const doctorCatalog = useDoctorCatalog()
   const [highlights, setHighlights] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -154,7 +161,7 @@ export function PublicProfilePage() {
       const [p, svc, off] = await Promise.all([
         db.from('partners').select('*').eq('id', partnerId).single<Row>(),
         db.from('services').select('id, name, category_id, price_from, discount_percent').eq('is_active', true).order('sort_order'),
-        db.from('partner_offerings').select('id, service_id, label, unit, price, discount_percent').eq('partner_id', partnerId).order('sort_order'),
+        db.from('partner_offerings').select('id, service_id, label, unit, price, discount_percent, sub_service_ids').eq('partner_id', partnerId).order('sort_order'),
       ])
       if (p.error) {
         setError('Could not load your profile. Please refresh.')
@@ -165,7 +172,7 @@ export function PublicProfilePage() {
       setCatalog((svc.data ?? []) as CatalogService[])
       const offs = (off.data ?? []) as Offering[]
       setOfferings(offs)
-      setPicked(offs.flatMap((o) => (o.service_id ? [o.service_id] : [])))
+      setPicks(Object.fromEntries(offs.flatMap((o) => (o.service_id ? [[o.service_id, o.sub_service_ids ?? []]] : []))))
     })()
   }, [partnerId])
 
@@ -213,6 +220,7 @@ export function PublicProfilePage() {
     }
   }
 
+  const isDoctor = row.kind === 'doctor'
   const relevant = isCentre ? [] : (KIND_CATEGORIES[row.kind] ?? [])
   const services = [...catalog].sort(
     (a, b) => Number(!relevant.includes(a.category_id)) - Number(!relevant.includes(b.category_id)),
@@ -223,10 +231,16 @@ export function PublicProfilePage() {
     if (!supabase) return
     if (!row.display_name.trim()) return setError('Add the name families will see.')
     if (!row.city.trim()) return setError('Add your city.')
+    if (isDoctor && doctorCatalog?.length) {
+      const problem = picksProblem(doctorCatalog, picks)
+      if (problem) return setError(problem)
+    }
     setError('')
     setBusy(true)
     const patch = Object.fromEntries(EDITABLE.map((k) => [k, row[k]]))
     patch.highlights = lines(highlights)
+    // Doctors' tags for families = the areas they ticked.
+    if (isDoctor && doctorCatalog?.length) patch.specialisations = picksToTags(doctorCatalog, picks)
     const { error: saveError } = await supabase.from('partners').update(patch).eq('id', row.id)
     if (saveError) {
       setBusy(false)
@@ -235,18 +249,14 @@ export function PublicProfilePage() {
 
     // Services offered: add new picks, remove dropped ones. Prices stay the admin's.
     if (!isCentre) {
-      const had = offerings.flatMap((o) => (o.service_id ? [o.service_id] : []))
-      const add = picked.filter((id) => !had.includes(id))
-      const drop = offerings.filter((o) => o.service_id && !picked.includes(o.service_id)).map((o) => o.id)
-      const added = add.length
-        ? await supabase.from('partner_offerings').insert(add.map((service_id, i) => ({ partner_id: row.id, service_id, sort_order: had.length + i })))
-        : null
-      const dropped = drop.length ? await supabase.from('partner_offerings').delete().in('id', drop) : null
-      const offeringsError = added?.error ?? dropped?.error
-      if (offeringsError) toast(`Your services weren’t all saved: ${offeringsError.message}`, 'danger')
+      try {
+        setPicks(await saveServicePicks(row.id, picks))
+      } catch (e) {
+        toast(`Your services weren’t all saved: ${e instanceof Error ? e.message : 'error'}`, 'danger')
+      }
       const { data } = await supabase
         .from('partner_offerings')
-        .select('id, service_id, label, unit, price, discount_percent')
+        .select('id, service_id, label, unit, price, discount_percent, sub_service_ids')
         .eq('partner_id', row.id)
         .order('sort_order')
       setOfferings((data ?? []) as Offering[])
@@ -417,6 +427,12 @@ export function PublicProfilePage() {
             </p>
           ) : (
             <>
+              {isDoctor && doctorCatalog?.length ? (
+                <>
+                  <p className="p-muted">Tick the services you offer and the areas of specialisation under each. Families see you only for these.</p>
+                  <DoctorServicePicker catalog={doctorCatalog} value={picks} onChange={setPicks} />
+                </>
+              ) : (
               <ul className="pp-services">
                 {services.map((s) => {
                   const on = picked.includes(s.id)
@@ -443,6 +459,7 @@ export function PublicProfilePage() {
                   )
                 })}
               </ul>
+              )}
               {offerings.some((o) => !o.service_id) && (
                 <>
                   <h3 className="pa-h2">Shift rates set by ALLCURO</h3>

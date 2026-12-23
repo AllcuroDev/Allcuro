@@ -151,6 +151,8 @@ export interface OfferingRecord {
   discount_percent: number | null;
   is_active: boolean;
   sort_order: number;
+  /** Areas of specialisation ticked under the service (sub-service ids); empty = all. */
+  sub_service_ids?: string[];
 }
 
 /** A row of public.equipment. */

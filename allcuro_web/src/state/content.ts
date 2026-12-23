@@ -118,6 +118,8 @@ interface OfferingRow {
   price: number
   discount_percent: number
   final_price: number
+  /** Areas the partner ticked under this service; empty = all. */
+  sub_service_ids?: string[] | null
 }
 
 interface EquipmentRow {
@@ -215,6 +217,7 @@ function toNurse(p: PartnerRow, offers: OfferingRow[], windows: WindowRow[]): Nu
       mrp: Number(o.price),
       price: Number(o.final_price),
       available: p.is_available,
+      subServiceIds: o.sub_service_ids ?? [],
     })),
     serviceIds: offers.flatMap((o) => (o.service_id ? [o.service_id] : [])),
     employment: (p.employment_type || 'Full-time') as Nurse['employment'],

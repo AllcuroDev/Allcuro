@@ -192,6 +192,15 @@ bool _canServe(Nurse n, MasterServiceItem s) {
   return priced.isEmpty && [s.mainCategory, ...s.alsoIn].any((c) => (_kindsFor[c] ?? const []).contains(n.kind));
 }
 
+/// Does [n] take the area [subId] of service [serviceId] (ticked it, or ticked none = all)?
+bool _coversSub(Nurse n, String serviceId, String? subId) {
+  if (subId == null) return true;
+  for (final sh in n.shifts) {
+    if (sh.serviceId == serviceId) return sh.subServiceIds.isEmpty || sh.subServiceIds.contains(subId);
+  }
+  return true;
+}
+
 /// What [n] charges for [s]: their own rate (booked as their offering), else the catalog price.
 ({int price, String? offeringId})? _proQuote(Nurse n, MasterServiceItem s) {
   for (final sh in n.shifts) {
@@ -303,8 +312,12 @@ class _NurseQuickBookingScreenState
     final choosesPro = option != null && !companion && !ownRate && item != null;
     final candidates = <Nurse>[];
     if (choosesPro) {
-      candidates.addAll(nearby.where((n) => _canServe(n, item)));
-      if (urlNurse != null && !candidates.any((n) => n.id == urlNurse.id) && urlNurse.shifts.any((sh) => sh.serviceId == item.id)) {
+      // Only professionals who take the chosen area (e.g. Gynaecologist → Obstetrician).
+      candidates.addAll(nearby.where((n) => _canServe(n, item) && _coversSub(n, item.id, sub?.id)));
+      if (urlNurse != null &&
+          !candidates.any((n) => n.id == urlNurse.id) &&
+          urlNurse.shifts.any((sh) => sh.serviceId == item.id) &&
+          _coversSub(urlNurse, item.id, sub?.id)) {
         candidates.insert(0, urlNurse);
       }
       // Top rated first, then most reviewed, then most experienced.

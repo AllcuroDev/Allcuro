@@ -65,6 +65,7 @@ Nurse nurseFromRow(
           mrp: rowInt(o, 'price'),
           price: rowInt(o, 'final_price'),
           available: available,
+          subServiceIds: [for (final x in (o['sub_service_ids'] as List?) ?? const []) '$x'],
         ),
     ],
     employment: switch (rowText(p, 'employment_type').toLowerCase()) {

@@ -1301,3 +1301,51 @@
   font-size: 1.02rem;
   font-weight: 700;
 }
+
+/* Doctor services & areas of specialisation (sign-up + public profile) */
+.ds-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.ds-list > li {
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: #fff;
+}
+.ds-list > li.is-on {
+  border-color: var(--primary);
+  background: rgb(221 244 228 / 0.35);
+}
+.ds-service,
+.ds-sub {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+.ds-service input,
+.ds-sub input {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.ds-service span,
+.ds-sub span {
+  display: grid;
+  gap: 2px;
+}
+.ds-service small,
+.ds-sub small {
+  color: var(--muted-fg);
+  font-size: 0.82rem;
+}
+.ds-subs {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 2px 26px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}

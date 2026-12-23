@@ -6,6 +6,8 @@ import '../../../../core/ui/wizard_scaffold.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 import 'clinician_signup_steps.dart';
 import 'clinician_signup_view_model.dart';
+import '../../../profile/data/offerings_remote.dart';
+import '../../../profile/presentation/doctor_service_picker.dart';
 
 /// 3-step doctor / physiotherapist sign-up wizard — the counterpart of
 /// `NurseSignupScreen`, shown after identity verification. Documents, bank
@@ -14,7 +16,7 @@ import 'clinician_signup_view_model.dart';
 class ClinicianSignupScreen extends ConsumerWidget {
   const ClinicianSignupScreen({super.key});
 
-  bool _canContinue(ClinicianSignupState s) {
+  bool _canContinue(ClinicianSignupState s, List<CatalogService> catalog) {
     final d = s.data;
     switch (s.stepIndex) {
       case 0:
@@ -26,7 +28,11 @@ class ClinicianSignupScreen extends ConsumerWidget {
         // Physiotherapists have no registration number — only the certificate.
         return (d.qualification?.trim().isNotEmpty ?? false) &&
             (d.profession == ClinicianProfession.physiotherapist || d.registrationNumber.trim().isNotEmpty) &&
-            d.experienceYears.trim().isNotEmpty;
+            d.experienceYears.trim().isNotEmpty &&
+            // Doctors pick their services + areas (when the catalog loaded).
+            (d.profession == ClinicianProfession.physiotherapist ||
+                catalog.isEmpty ||
+                picksProblem(catalog, d.servicePicks) == null);
       case 2:
         return d.backgroundConsent;
       default:
@@ -75,7 +81,7 @@ class ClinicianSignupScreen extends ConsumerWidget {
     });
     final notifier = ref.read(clinicianSignupViewModelProvider.notifier);
     final isLastStep = state.stepIndex == ClinicianSignupViewModel.stepCount - 1;
-    final canContinue = _canContinue(state);
+    final canContinue = _canContinue(state, ref.watch(doctorCatalogProvider).valueOrNull ?? const []);
 
     return WizardScaffold(
       onBack: () {

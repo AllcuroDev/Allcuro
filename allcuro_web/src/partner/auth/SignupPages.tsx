@@ -16,8 +16,11 @@ import {
   setPartnerName,
   setPractitionerStatus,
   usePartnerSession,
+  partnerSession,
 } from '../session'
 import { ChipGroup, PField, PIcon } from '../ui'
+import { DoctorServicePicker } from '../DoctorServicePicker'
+import { picksProblem, picksToTags, saveServicePicks, useDoctorCatalog, type ServicePicks } from '../doctorServices'
 import { AuthWizard, ChoiceChips, ConfirmDialog, ConsentBox, LockedField, QualificationPicker, SectionLabel, StepHeader, SummaryList } from './AuthUi'
 import {
   CENTRE_TYPE_OPTIONS,
@@ -264,6 +267,11 @@ export function ClinicianSignupPage() {
 
   const [city, setCity] = useState((s.signup.city as string | undefined) ?? '')
   const [specialisations, setSpecialisations] = useState<string[]>([])
+  // Doctors pick the Doctor Care services they offer + areas under each (saved as their offerings).
+  const isDoctor = profession === 'Doctor'
+  const doctorCatalog = useDoctorCatalog()
+  const [picks, setPicks] = useState<ServicePicks>({})
+  const picksError = isDoctor && doctorCatalog?.length ? picksProblem(doctorCatalog, picks) : ''
   const [experienceYears, setExperienceYears] = useState('')
   const [consent, setConsent] = useState(false)
 
@@ -271,11 +279,11 @@ export function ClinicianSignupPage() {
     w.step === 0
       ? fullName.trim() !== '' && personal.ready && city.trim() !== ''
       : w.step === 1
-        ? qualification.trim() !== '' && (isPhysio || registrationNumber.trim() !== '') && experienceYears.trim() !== ''
+        ? qualification.trim() !== '' && (isPhysio || registrationNumber.trim() !== '') && experienceYears.trim() !== '' && !picksError
         : consent
 
   const submit = () =>
-    w.submit(() => {
+    w.submit(async () => {
       setPartnerName(profession === 'Doctor' ? `Dr. ${fullName}` : fullName)
       personal.save()
       saveSignup({
@@ -288,11 +296,18 @@ export function ClinicianSignupPage() {
         qualification,
         registrationNumber,
         council,
-        specialisations,
+        specialisations: isDoctor && doctorCatalog?.length ? picksToTags(doctorCatalog, picks) : specialisations,
         experienceYears: experienceYears.trim(),
         backgroundConsent: consent,
       })
-      return setPractitionerStatus('onboarding')
+      await setPractitionerStatus('onboarding')
+      // The row exists now: save the services + areas as the doctor's offerings.
+      const partnerId = partnerSession.get().partnerIds.clinician
+      if (isDoctor && partnerId && Object.keys(picks).length) {
+        await saveServicePicks(partnerId, picks).catch((e: unknown) =>
+          toast(`Your services weren’t saved (${e instanceof Error ? e.message : 'error'}). Add them in Public profile.`, 'danger'),
+        )
+      }
     })
 
 
@@ -352,10 +367,19 @@ export function ClinicianSignupPage() {
               />
             )}
             {!isPhysio && <LockedField label={REGISTRATION_LABELS[optionsFor]} value={registrationNumber} />}
-            <div className="pa-tall-chips" role="group" aria-label="Specialisations">
-              <SectionLabel>Specialisations</SectionLabel>
-              <ChipGroup options={SPECIALISATION_OPTIONS[optionsFor]} value={specialisations} onChange={setSpecialisations} />
-            </div>
+            {isDoctor && doctorCatalog?.length ? (
+              <div role="group" aria-label="Services and areas of specialisation">
+                <SectionLabel>Services you offer & areas of specialisation</SectionLabel>
+                <p className="p-muted">Families see you only for the services and areas you tick. You can change them later in your profile.</p>
+                <DoctorServicePicker catalog={doctorCatalog} value={picks} onChange={setPicks} />
+                {picksError && Object.keys(picks).length > 0 && <p className="pa-err-text">{picksError}</p>}
+              </div>
+            ) : (
+              <div className="pa-tall-chips" role="group" aria-label="Specialisations">
+                <SectionLabel>Specialisations</SectionLabel>
+                <ChipGroup options={SPECIALISATION_OPTIONS[optionsFor]} value={specialisations} onChange={setSpecialisations} />
+              </div>
+            )}
             <PField label="Years of experience">
               <input value={experienceYears} onChange={(e) => setExperienceYears(digitsOnly(e.target.value).slice(0, 2))} placeholder="e.g. 4" inputMode="numeric" />
             </PField>

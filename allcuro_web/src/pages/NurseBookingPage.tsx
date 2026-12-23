@@ -9,7 +9,7 @@ import { resolveVisitTime, type VisitTimeChoice } from '../state/visitTime'
 import { useCheckoutDiscount } from '../lib/coupons'
 import { CouponBox } from '../components/CouponBox'
 import { billTotal, servicePrice, visitBill, visitKindFrom, visitMinutes, type QuickService } from '../data/booking'
-import { canServe, kindLabel, nurseById, type Nurse, type PartnerKind } from '../data/providers'
+import { canServe, coversSub, kindLabel, nurseById, type Nurse, type PartnerKind } from '../data/providers'
 import { site } from '../data/site'
 import { categories, categoryById, isCompanionService } from '../data/categories'
 import type { Service } from '../data/types'
@@ -184,8 +184,10 @@ export function NurseBookingPage() {
   const nearby = useNearbyNurses()
   const candidates: Candidate[] = (() => {
     if (!option || !choosesPro) return []
-    const list = nearby.list.filter((n) => canServe(n, option.service))
-    if (fromPro && !list.some((n) => n.id === fromPro.id) && fromPro.shifts.some((s) => s.serviceId === option.service.id)) list.unshift(fromPro)
+    // Only professionals who take the chosen area (e.g. Gynaecologist → Obstetrician).
+    const list = nearby.list.filter((n) => canServe(n, option.service) && coversSub(n, option.service.id, sub?.id))
+    if (fromPro && !list.some((n) => n.id === fromPro.id) && fromPro.shifts.some((s) => s.serviceId === option.service.id) && coversSub(fromPro, option.service.id, sub?.id))
+      list.unshift(fromPro)
     return list.flatMap((n) => {
       const q = proQuote(n, option)
       return q ? [{ nurse: n, ...q }] : []

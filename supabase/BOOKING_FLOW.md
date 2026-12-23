@@ -123,3 +123,15 @@ Web helpers already written: `allcuro_web/src/lib/cashfree.ts` (`payWithCashfree
 - `partner_free_for(p_partner, p_at, p_minutes, p_except?)` (service role): the same check for one partner; the payments function uses it.
 - Customer booking: web `/book-nurse` is one step per page (service → professional → date & time → patient → address → review & pay,
   `?step=`); the app's booking screen has the same sections on one screen.
+
+### Doctors' services & areas of specialisation (`booking_v2.sql` §5)
+
+- `partner_offerings.sub_service_ids text[]` — the areas (sub-service ids) a partner ticked under that service; empty = all
+  (profiles from before this column). Also in `partner_offerings_public`.
+- `partner_set_services(p_partner uuid, p_services jsonb [{serviceId, subIds}]) → setof partner_offerings` — the partner
+  (or a verification admin) saves their whole service list in one go: adds, updates ticks, removes unpicked catalog
+  services; custom shift rates and admin prices are kept; unknown ids are dropped.
+- Doctors pick Doctor Care services + areas at sign-up (web `ClinicianSignupPage`, app `ClinicianQualificationStep`) and in
+  Public profile; `partners.specialisations` is set to the ticked area names (tags families see).
+- Customer booking lists a doctor for a sub-service only if they ticked it; the payments function refuses otherwise.
+- Admin → Partners → a partner → services table: area chips per service.

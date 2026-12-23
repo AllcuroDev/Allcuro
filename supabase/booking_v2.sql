@@ -19,6 +19,12 @@
 --    with "Any available professional" are still assigned by the admin, and the
 --    admin can reassign any visit (admin_assign_partner, unchanged).
 -- 4. Catalogue: Doctor Care sub-services, new Physiotherapy services list.
+-- 5. What each professional does. partner_offerings.sub_service_ids = the
+--    sub-services the partner ticked under that service (doctors tick their
+--    specialisation areas at sign-up and in their profile). Empty = all of the
+--    service's sub-services (rows from before this column). partner_set_services
+--    saves a partner's whole list in one go; the customer booking pages and the
+--    payments function only offer a doctor for the sub-services they ticked.
 -- ==============================================================================
 
 -- ------------------------------------------------------------------------------
@@ -205,5 +211,78 @@ values
    '45–60 min', 'Physiotherapist', '₹899', 899, '', '', 'brain',
    'https://pxjyfgoirspcpguzeqet.supabase.co/storage/v1/object/public/service-images/services/brain.png', 31)
 on conflict (id) do nothing;
+
+-- ------------------------------------------------------------------------------
+-- 5. PARTNER SERVICES + SUB-SERVICES
+-- ------------------------------------------------------------------------------
+alter table public.partner_offerings add column if not exists sub_service_ids text[] not null default '{}';
+
+-- Same columns as marketplace.sql, plus sub_service_ids at the end.
+create or replace view public.partner_offerings_public as
+  select
+    o.id, o.partner_id, o.service_id,
+    coalesce(nullif(o.label, ''), s.name) as label,
+    o.unit,
+    coalesce(o.price, s.price_from) as price,
+    coalesce(o.discount_percent, s.discount_percent, 0) as discount_percent,
+    round(coalesce(o.price, s.price_from) * (1 - coalesce(o.discount_percent, s.discount_percent, 0) / 100)) as final_price,
+    o.sort_order,
+    o.sub_service_ids
+  from public.partner_offerings o
+  join public.partners p on p.id = o.partner_id and p.status = 'approved' and p.is_active
+       and public.can_see_partner(p.is_tester)
+  left join public.services s on s.id = o.service_id
+  where o.is_active and (s.id is null or s.is_active)
+    and coalesce(o.price, s.price_from) is not null;
+grant select on public.partner_offerings_public to anon, authenticated;
+
+-- Saves which catalog services a partner offers and, per service, the
+-- sub-services they ticked: p_services = [{"serviceId": "...", "subIds": ["..."]}].
+-- Adds new services, updates ticks, removes services no longer picked (custom
+-- shift rates without a service are kept). Prices stay the admin's. Unknown
+-- sub-service ids are dropped. Returns the partner's catalog offerings.
+create or replace function public.partner_set_services(p_partner uuid, p_services jsonb)
+returns setof public.partner_offerings language plpgsql security definer set search_path = public as $$
+begin
+  if not (has_admin_section('verification')
+          or exists (select 1 from partners where id = p_partner and user_id = auth.uid())) then
+    raise exception 'You can only change your own services.';
+  end if;
+  if jsonb_typeof(coalesce(p_services, '[]'::jsonb)) <> 'array' then
+    raise exception 'p_services must be a list.';
+  end if;
+
+  create temp table if not exists _picks (service_id text primary key, subs text[], ord int) on commit drop;
+  truncate _picks;
+  insert into _picks (service_id, subs, ord)
+  select distinct on (s.id) s.id,
+         coalesce((select array_agg(distinct x)
+                   from jsonb_array_elements_text(
+                          case when jsonb_typeof(e.value->'subIds') = 'array' then e.value->'subIds' else '[]'::jsonb end) x
+                   where s.sub_services @> jsonb_build_array(jsonb_build_object('id', x))), '{}'),
+         e.ordinality::int
+  from jsonb_array_elements(coalesce(p_services, '[]'::jsonb)) with ordinality e
+  join services s on s.id = e.value->>'serviceId'
+  order by s.id, e.ordinality;
+
+  delete from partner_offerings o
+  where o.partner_id = p_partner and o.service_id is not null
+    and not exists (select 1 from _picks k where k.service_id = o.service_id);
+
+  update partner_offerings o set sub_service_ids = k.subs
+  from _picks k
+  where o.partner_id = p_partner and o.service_id = k.service_id and o.sub_service_ids is distinct from k.subs;
+
+  insert into partner_offerings (partner_id, service_id, sub_service_ids, sort_order)
+  select p_partner, k.service_id, k.subs,
+         coalesce((select max(sort_order) + 1 from partner_offerings where partner_id = p_partner), 0) + k.ord
+  from _picks k
+  where not exists (select 1 from partner_offerings o where o.partner_id = p_partner and o.service_id = k.service_id);
+
+  return query select * from partner_offerings where partner_id = p_partner and service_id is not null order by sort_order;
+end $$;
+
+revoke all on function public.partner_set_services(uuid, jsonb) from public, anon;
+grant execute on function public.partner_set_services(uuid, jsonb) to authenticated;
 
 notify pgrst, 'reload schema';

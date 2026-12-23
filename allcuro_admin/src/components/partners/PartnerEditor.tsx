@@ -185,6 +185,7 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
         discount_percent: o.discount_percent,
         is_active: o.is_active,
         sort_order: i,
+        sub_service_ids: o.sub_service_ids ?? [],
       }));
       const existing = rows.filter((r) => 'id' in r);
       const fresh = rows.filter((r) => !('id' in r));
@@ -670,6 +671,31 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
                             {svc ? (
                               <>
                                 <div className="partner-name-bold">{svc.name}</div>
+                                {!!svc.sub_services?.length && (
+                                  <div className="catalog-chips" aria-label="Areas of specialisation">
+                                    {svc.sub_services.map((x) => {
+                                      const ticked = o.sub_service_ids ?? [];
+                                      const on = ticked.includes(x.id);
+                                      return (
+                                        <button
+                                          key={x.id}
+                                          type="button"
+                                          className={`catalog-chip ${on ? 'active' : ''}`}
+                                          aria-pressed={on}
+                                          title={x.detail}
+                                          onClick={() =>
+                                            setOff(o.id, { sub_service_ids: on ? ticked.filter((t) => t !== x.id) : [...ticked, x.id] })
+                                          }
+                                        >
+                                          {x.name}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                                {!!svc.sub_services?.length && !(o.sub_service_ids ?? []).length && (
+                                  <small className="muted">No area ticked — shown for all areas</small>
+                                )}
                                 <input
                                   className="catalog-inline-input"
                                   placeholder="Custom label (optional)"

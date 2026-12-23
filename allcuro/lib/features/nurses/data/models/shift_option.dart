@@ -19,6 +19,10 @@ abstract class ShiftOption with _$ShiftOption {
 
     /// partner_offerings_public.id — what checkout sends as `offeringId`.
     @Default('') String offeringId,
+
+    /// Areas of specialisation ticked under [serviceId]
+    /// (partner_offerings.sub_service_ids); empty = all of them.
+    @Default(<String>[]) List<String> subServiceIds,
   }) = _ShiftOption;
 
   factory ShiftOption.fromJson(Map<String, dynamic> json) => _$ShiftOptionFromJson(json);

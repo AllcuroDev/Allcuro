@@ -3,13 +3,26 @@ import 'package:flutter/foundation.dart';
 import '../../../core/network/partner_remote.dart';
 import '../../../core/network/supabase_config.dart';
 
+/// An area under a service (`services.sub_services`), e.g. Gynaecologist → Obstetrician.
+class CatalogSubService {
+  final String id;
+  final String name;
+  final String detail;
+
+  const CatalogSubService({required this.id, required this.name, this.detail = ''});
+}
+
 /// A bookable service from the admin-managed catalog (`public.services`).
 class CatalogService {
   final String id;
   final String name;
   final String categoryId;
+  final List<String> extraCategoryIds;
   final double? priceFrom;
   final double discountPercent;
+
+  /// Areas of specialisation a partner can tick under this service.
+  final List<CatalogSubService> subServices;
 
   const CatalogService({
     required this.id,
@@ -17,14 +30,24 @@ class CatalogService {
     required this.categoryId,
     required this.priceFrom,
     required this.discountPercent,
+    this.extraCategoryIds = const [],
+    this.subServices = const [],
   });
+
+  bool inCategory(String category) => categoryId == category || extraCategoryIds.contains(category);
 
   factory CatalogService.fromRow(Map<String, dynamic> r) => CatalogService(
         id: '${r['id']}',
         name: '${r['name'] ?? ''}',
         categoryId: '${r['category_id'] ?? ''}',
+        extraCategoryIds: [for (final x in (r['extra_category_ids'] as List?) ?? const []) '$x'],
         priceFrom: (r['price_from'] as num?)?.toDouble(),
         discountPercent: (r['discount_percent'] as num?)?.toDouble() ?? 0,
+        subServices: [
+          for (final x in (r['sub_services'] as List?) ?? const [])
+            if (x is Map && '${x['id'] ?? ''}'.isNotEmpty && '${x['name'] ?? ''}'.isNotEmpty)
+              CatalogSubService(id: '${x['id']}', name: '${x['name']}', detail: '${x['detail'] ?? ''}'),
+        ],
       );
 }
 
@@ -39,6 +62,9 @@ class PartnerOffering {
   final double? price;
   final double? discountPercent;
 
+  /// Areas ticked under this service; empty = all of them.
+  final List<String> subServiceIds;
+
   const PartnerOffering({
     required this.id,
     required this.serviceId,
@@ -46,6 +72,7 @@ class PartnerOffering {
     required this.unit,
     required this.price,
     required this.discountPercent,
+    this.subServiceIds = const [],
   });
 
   factory PartnerOffering.fromRow(Map<String, dynamic> r) => PartnerOffering(
@@ -55,6 +82,7 @@ class PartnerOffering {
         unit: '${r['unit'] ?? ''}',
         price: (r['price'] as num?)?.toDouble(),
         discountPercent: (r['discount_percent'] as num?)?.toDouble(),
+        subServiceIds: [for (final x in (r['sub_service_ids'] as List?) ?? const []) '$x'],
       );
 }
 
@@ -63,7 +91,7 @@ class PartnerOffering {
 class OfferingsRemote {
   OfferingsRemote._();
 
-  static const _offeringColumns = 'id, service_id, label, unit, price, discount_percent';
+  static const _offeringColumns = 'id, service_id, label, unit, price, discount_percent, sub_service_ids';
 
   static Future<List<CatalogService>> catalog() async {
     final client = supabaseOrNull;
@@ -71,7 +99,7 @@ class OfferingsRemote {
     try {
       final rows = await client
           .from('services')
-          .select('id, name, category_id, price_from, discount_percent')
+          .select('id, name, category_id, extra_category_ids, price_from, discount_percent, sub_services')
           .eq('is_active', true)
           .order('sort_order');
       return [for (final r in rows) CatalogService.fromRow(r)];
@@ -97,31 +125,32 @@ class OfferingsRemote {
     }
   }
 
-  /// Adds newly picked services and removes dropped ones (prices stay the
-  /// admin's), then returns the partner's offerings as saved.
+  /// Saves the picked catalog services (keeping each one's ticked areas) —
+  /// newly picked ones added, dropped ones removed, prices stay the admin's —
+  /// then returns the partner's offerings as saved.
   static Future<List<PartnerOffering>> sync({
     required String partnerId,
     required List<PartnerOffering> current,
     required List<String> picked,
-  }) async {
+  }) {
+    final ticks = {for (final o in current) if (o.serviceId != null) o.serviceId!: o.subServiceIds};
+    return setServices(partnerId, {for (final id in picked) id: ticks[id] ?? const []});
+  }
+
+  /// Saves the partner's catalog services and the areas ticked under each
+  /// (`public.partner_set_services`), then returns their offerings as saved.
+  static Future<List<PartnerOffering>> setServices(String partnerId, Map<String, List<String>> picks) async {
     final client = supabaseOrNull;
-    if (client == null) return current;
-    final had = [for (final o in current) ?o.serviceId];
-    final add = picked.where((id) => !had.contains(id)).toList();
-    final drop = [
-      for (final o in current)
-        if (o.serviceId != null && !picked.contains(o.serviceId)) o.id,
-    ];
+    if (client == null) return const [];
     try {
-      if (add.isNotEmpty) {
-        await client.from('partner_offerings').insert([
-          for (var i = 0; i < add.length; i++)
-            {'partner_id': partnerId, 'service_id': add[i], 'sort_order': had.length + i},
-        ]);
-      }
-      if (drop.isNotEmpty) await client.from('partner_offerings').delete().inFilter('id', drop);
+      await client.rpc<dynamic>('partner_set_services', params: {
+        'p_partner': partnerId,
+        'p_services': [
+          for (final e in picks.entries) {'serviceId': e.key, 'subIds': e.value},
+        ],
+      });
     } catch (e) {
-      debugPrint('[offerings] sync failed: $e');
+      debugPrint('[offerings] save failed: $e');
       throw const PartnerSaveException('Could not update the services you offer. Please try again.');
     }
     return offerings(partnerId);

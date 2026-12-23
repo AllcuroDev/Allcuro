@@ -234,6 +234,21 @@ async function checkChosenPartner(partnerId: string, b: Json, tester: boolean, k
   return p as { id: string; display_name: string; kind: string };
 }
 
+/** A chosen professional must have ticked the sub-service under that service (none ticked = all, older profiles). */
+async function checkCoversSub(partnerId: string, name: string, serviceId: string, sub: { id: string; name: string } | null) {
+  if (!sub || !serviceId) return;
+  const { data } = await admin
+    .from('partner_offerings_public')
+    .select('sub_service_ids')
+    .eq('partner_id', partnerId)
+    .eq('service_id', serviceId)
+    .maybeSingle();
+  const ticked = (data?.sub_service_ids ?? []) as string[];
+  if (data && ticked.length && !ticked.includes(sub.id)) {
+    throw new HttpError(400, `${name} doesn’t take ${sub.name} visits. Pick another professional.`);
+  }
+}
+
 async function priceVisit(b: Json, asUser: SupabaseClient, tester: boolean): Promise<Priced> {
   const offeringId = str(b.offeringId, 64);
   const serviceId = str(b.serviceId, 120);
@@ -261,6 +276,9 @@ async function priceVisit(b: Json, asUser: SupabaseClient, tester: boolean): Pro
     kind = kindFrom(owner?.kind ?? '');
     duration = durationMinutes(o.label, o.unit, serviceDuration);
     const p = await checkChosenPartner(o.partner_id, b, tester, kind, duration);
+    if (sub && Array.isArray(o.sub_service_ids) && o.sub_service_ids.length && !o.sub_service_ids.includes(sub.id)) {
+      throw new HttpError(400, `${p.display_name} doesn’t take ${sub.name} visits. Pick another professional.`);
+    }
     label = `${p.display_name} · ${o.label}${sub ? ` · ${sub.name}` : ''}`;
     base = Number(o.final_price);
     Object.assign(item, { offeringId: o.id, serviceId: o.service_id, requestedPartnerId: p.id, requestedPartnerName: p.display_name, unit: o.unit });
@@ -281,6 +299,7 @@ async function priceVisit(b: Json, asUser: SupabaseClient, tester: boolean): Pro
     if (sub) item.subService = sub;
     if (partnerId) {
       const p = await checkChosenPartner(partnerId, b, tester, kind, duration);
+      await checkCoversSub(p.id, p.display_name, s.id, sub);
       label = `${p.display_name} · ${label}`;
       Object.assign(item, { requestedPartnerId: p.id, requestedPartnerName: p.display_name });
     }

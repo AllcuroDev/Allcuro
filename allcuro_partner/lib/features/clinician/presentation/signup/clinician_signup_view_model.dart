@@ -5,6 +5,8 @@ import '../../../../core/provider_role.dart';
 import '../../../../core/verification_status.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 import '../../../identity/data/verified_identity.dart';
+import '../../../profile/data/offerings_remote.dart';
+import '../../../profile/presentation/doctor_service_picker.dart';
 
 export '../../../../core/provider_role.dart' show ClinicianProfession, ClinicianProfessionX;
 
@@ -28,6 +30,11 @@ class ClinicianSignupData {
   /// otherwise picked / typed here and checked by ALLCURO in review.
   bool qualificationVerified = false;
   final Set<String> specialisations = {};
+
+  /// Doctors: Doctor Care services offered → areas ticked under each (saved as
+  /// `partner_offerings` once the row exists). [doctorCatalog] is what they were picked from.
+  Map<String, List<String>> servicePicks = {};
+  List<CatalogService> doctorCatalog = const [];
   String registrationNumber = '';
   String council = '';
   String experienceYears = '';
@@ -122,6 +129,8 @@ class ClinicianSignupViewModel extends AutoDisposeNotifier<ClinicianSignupState>
     final session = ref.read(authViewModelProvider).valueOrNull;
     final identity = session?.practitionerIdentity;
     final engagement = session?.engagement;
+    final isDoctor = (d.profession ?? ClinicianProfession.doctor) == ClinicianProfession.doctor;
+    final doctorTags = isDoctor && d.servicePicks.isNotEmpty ? picksToTags(d.doctorCatalog, d.servicePicks) : null;
     try {
       await PartnerRemote.save(
         ProviderRole.clinician,
@@ -133,7 +142,7 @@ class ClinicianSignupViewModel extends AutoDisposeNotifier<ClinicianSignupState>
           'city': d.city.trim(),
           if (d.address.trim().isNotEmpty) 'address': d.address.trim(),
           if (d.qualification != null) ...{'qualification': d.qualification, 'headline': d.qualification},
-          'specialisations': d.specialisations.toList(),
+          'specialisations': doctorTags ?? d.specialisations.toList(),
           'experience_years': int.tryParse(d.experienceYears.trim()) ?? 0,
           if (identity != null)
             'identity': {
@@ -146,12 +155,18 @@ class ClinicianSignupViewModel extends AutoDisposeNotifier<ClinicianSignupState>
           'city': d.city.trim(),
           'experienceYears': d.experienceYears.trim(),
           if (engagement != null) 'engagement': engagement.name,
-          'specialisations': d.specialisations.toList(),
+          'specialisations': doctorTags ?? d.specialisations.toList(),
           'dob': d.dob?.toIso8601String().substring(0, 10),
           'gender': d.gender,
           'backgroundConsent': d.backgroundConsent,
         },
       );
+      // The row exists now: save the doctor's services + areas as offerings.
+      if (isDoctor && d.servicePicks.isNotEmpty) {
+        final row = await PartnerRemote.fetch(ProviderRole.clinician);
+        final id = row?['id'];
+        if (id != null) await OfferingsRemote.setServices('$id', d.servicePicks);
+      }
     } on PartnerSaveException catch (e) {
       state = state.copyWith(isSubmitting: false, error: e.message);
       return;

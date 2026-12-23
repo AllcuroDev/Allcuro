@@ -15,6 +15,8 @@ export interface ShiftOption {
   /** Price the customer pays, after the admin's discount. */
   price: number
   available: boolean
+  /** Sub-services (areas of specialisation) ticked under this service; empty = all of them. */
+  subServiceIds?: string[]
 }
 
 export type PartnerKind = 'nurse' | 'doctor' | 'physiotherapist' | 'caregiver'
@@ -156,6 +158,13 @@ const kindsFor: Record<string, PartnerKind[]> = {
 export const canServe = (n: Pick<Nurse, 'serviceIds' | 'kind'>, s: { id: string; category: string; alsoIn?: string[] }) =>
   n.serviceIds.includes(s.id) ||
   (n.serviceIds.length === 0 && [s.category, ...(s.alsoIn ?? [])].some((c) => (kindsFor[c] ?? []).includes(n.kind)))
+
+/** Does the partner take this sub-service of the service (ticked it, or ticked none = all)? */
+export const coversSub = (n: Pick<Nurse, 'shifts'>, serviceId: string, subId: string | undefined) => {
+  if (!subId) return true
+  const ticked = n.shifts.find((s) => s.serviceId === serviceId)?.subServiceIds ?? []
+  return ticked.length === 0 || ticked.includes(subId)
+}
 
 export const nurseById = (id: string | null | undefined) => nurses.find((n) => n.id === id)
 export const centreById = (id: string | null | undefined) => centres.find((c) => c.id === id)

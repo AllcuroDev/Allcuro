@@ -12,6 +12,7 @@ import '../../../core/ui/surface.dart';
 import '../../auth/presentation/auth_view_model.dart';
 import '../../auth/presentation/onboarding_view_model.dart';
 import '../data/offerings_remote.dart';
+import 'doctor_service_picker.dart';
 
 // What families see on the customer site and app — the app's twin of the web
 // portal's PublicProfilePage.tsx. Written to `public.partners`, shown only
@@ -76,6 +77,11 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
   List<PartnerOffering> _offerings = const [];
   List<String> _picked = [];
 
+  /// Doctors: services → areas ticked (their whole list; [_picked] for everyone else).
+  ServicePicks _picks = {};
+  bool get _isDoctor => '${_row?['kind'] ?? ''}' == 'doctor';
+  List<CatalogService> get _doctorCatalog => _catalog.where((s) => s.inCategory(doctorCategory)).toList();
+
   final _name = TextEditingController();
   final _headline = TextEditingController();
   final _bio = TextEditingController();
@@ -135,6 +141,7 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
       _catalog = results[0] as List<CatalogService>;
       _offerings = offerings;
       _picked = [for (final o in offerings) ?o.serviceId];
+      _picks = {for (final o in offerings) if (o.serviceId != null) o.serviceId!: o.subServiceIds};
       _name.text = '${row['display_name'] ?? ''}';
       _headline.text = '${(role == ProviderRole.centre ? row['centre_type'] : row['headline']) ?? ''}';
       _bio.text = '${row['bio'] ?? ''}';
@@ -195,6 +202,11 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
     if (_city.text.trim().isEmpty) {
       return setState(() => _error = 'Add your city — families in that city will see you.');
     }
+    final doctorCatalog = _isDoctor ? _doctorCatalog : const <CatalogService>[];
+    if (doctorCatalog.isNotEmpty) {
+      final problem = picksProblem(doctorCatalog, _picks);
+      if (problem != null) return setState(() => _error = problem);
+    }
     setState(() {
       _error = '';
       _busy = true;
@@ -223,12 +235,22 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
       'food_menu': _foodMenu.text.trim(),
       'licence_no': _licence.text.trim(),
       'public_phone': _publicPhone.text.trim(),
+      // Doctors' tags for families = the areas they ticked.
+      if (doctorCatalog.isNotEmpty) 'specialisations': picksToTags(doctorCatalog, _picks),
     };
     try {
       await PartnerRemote.update(partnerId, patch);
       if (!isCentre) {
-        final saved = await OfferingsRemote.sync(partnerId: partnerId, current: _offerings, picked: _picked);
-        if (mounted) setState(() => _offerings = saved);
+        final saved = doctorCatalog.isNotEmpty
+            ? await OfferingsRemote.setServices(partnerId, _picks)
+            : await OfferingsRemote.sync(partnerId: partnerId, current: _offerings, picked: _picked);
+        if (mounted) {
+          setState(() {
+            _offerings = saved;
+            _picked = [for (final o in saved) ?o.serviceId];
+            _picks = {for (final o in saved) if (o.serviceId != null) o.serviceId!: o.subServiceIds};
+          });
+        }
       }
       final auth = ref.read(authViewModelProvider.notifier);
       if (isCentre) await auth.saveCentreName(_name.text.trim());
@@ -611,9 +633,22 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
               ),
             )
           else ...[
-            if (services.isEmpty)
-              const Text('No services available yet.', style: TextStyle(color: AppColors.mutedForeground)),
-            for (final s in services) _serviceRow(s),
+            if (_isDoctor && _doctorCatalog.isNotEmpty) ...[
+              const Text(
+                'Tick the services you offer and the areas of specialisation under each. Families see you only for these.',
+                style: TextStyle(fontSize: 12, color: AppColors.mutedForeground, height: 1.35),
+              ),
+              const SizedBox(height: 10),
+              DoctorServicePicker(
+                catalog: _doctorCatalog,
+                picks: _picks,
+                onChanged: (next) => setState(() => _picks = next),
+              ),
+            ] else ...[
+              if (services.isEmpty)
+                const Text('No services available yet.', style: TextStyle(color: AppColors.mutedForeground)),
+              for (final s in services) _serviceRow(s),
+            ],
             if (custom.isNotEmpty) ...[
               const SizedBox(height: 12),
               const Text(

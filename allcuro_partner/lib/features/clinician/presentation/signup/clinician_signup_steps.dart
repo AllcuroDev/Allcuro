@@ -7,6 +7,8 @@ import '../../../../core/ui/qualification_picker.dart';
 import '../../../../core/ui/wizard_scaffold.dart';
 import '../../../identity/presentation/personal_details_fields.dart';
 import 'clinician_signup_view_model.dart';
+import '../../../profile/data/offerings_remote.dart';
+import '../../../profile/presentation/doctor_service_picker.dart';
 
 const specialisationOptions = {
   ClinicianProfession.doctor: [
@@ -139,6 +141,8 @@ class _ClinicianQualificationStepState extends ConsumerState<ClinicianQualificat
     final notifier = ref.read(clinicianSignupViewModelProvider.notifier);
     final profession = data.profession ?? ClinicianProfession.doctor;
     final isPhysio = profession == ClinicianProfession.physiotherapist;
+    // Doctors pick from the live Doctor Care services (empty while loading / offline → plain tags).
+    final catalog = isPhysio ? const <CatalogService>[] : (ref.watch(doctorCatalogProvider).valueOrNull ?? const <CatalogService>[]);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -171,6 +175,28 @@ class _ClinicianQualificationStepState extends ConsumerState<ClinicianQualificat
           WizardTextField(controller: _registration, label: label, locked: true),
         ],
         const SizedBox(height: 16),
+        if (catalog.isNotEmpty) ...[
+          const WizardSectionLabel('Services you offer & areas of specialisation'),
+          const Text(
+            'Families see you only for the services and areas you tick. You can change them later in your profile.',
+            style: TextStyle(fontSize: 12, color: AppColors.mutedForeground, height: 1.35),
+          ),
+          const SizedBox(height: 10),
+          DoctorServicePicker(
+            catalog: catalog,
+            picks: data.servicePicks,
+            onChanged: (next) {
+              data.servicePicks = next;
+              data.doctorCatalog = catalog;
+              notifier.touch();
+            },
+          ),
+          if (data.servicePicks.isNotEmpty && picksProblem(catalog, data.servicePicks) != null)
+            Text(
+              picksProblem(catalog, data.servicePicks)!,
+              style: const TextStyle(fontSize: 12, color: AppColors.destructive, fontWeight: FontWeight.w600),
+            ),
+        ] else ...[
         const WizardSectionLabel('Specialisations'),
         Wrap(
           spacing: 8,
@@ -191,6 +217,7 @@ class _ClinicianQualificationStepState extends ConsumerState<ClinicianQualificat
             );
           }).toList(),
         ),
+        ],
         const SizedBox(height: 16),
         WizardTextField(
           controller: _years,

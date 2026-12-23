@@ -106,6 +106,7 @@ final GoRouter appRouter = GoRouter(
         nurseId: state.uri.queryParameters['nurse'],
         optionId: state.uri.queryParameters['option'],
         slot: state.uri.queryParameters['slot'],
+        subId: state.uri.queryParameters['sub'],
       ),
     ),
     GoRoute(

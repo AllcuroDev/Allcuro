@@ -1,12 +1,12 @@
 import { IconTile } from '../components/CareIcon'
-import { CheckIcon, ClockIcon, MinusIcon, UserIcon, BoltIcon, PhoneIcon, ShieldIcon } from '../components/Icons'
+import { ArrowIcon, CheckIcon, ClockIcon, MinusIcon, UserIcon, BoltIcon, PhoneIcon, ShieldIcon } from '../components/Icons'
 import { useNearbyNurses } from '../state/nearby'
 import { NurseCard } from '../components/NurseCard'
 import { bookingPath } from '../data/booking'
 import { ActionBar, PageHead } from '../components/ui'
 import { categories, categoryById, categoryPath, isCompanionService } from '../data/categories'
 import { site } from '../data/site'
-import type { Nurse } from '../data/providers'
+import { canServe } from '../data/providers'
 import { useServices } from '../state/catalog'
 import { navigate } from '../router'
 import { requireLogin } from '../state/auth'
@@ -17,20 +17,6 @@ const split = (text: string) =>
     .split(';')
     .map((t) => t.trim().replace(/\.$/, ''))
     .filter(Boolean)
-
-/** Partner kinds that can do a category's services when they haven't picked services explicitly. */
-const kindsFor: Record<string, Nurse['kind'][]> = {
-  'Nursing Care': ['nurse'],
-  'Elder Care': ['nurse', 'caregiver'],
-  'Mother & Baby Care': ['nurse', 'caregiver'],
-  Physiotherapy: ['physiotherapist'],
-  'Doctor Care': ['doctor'],
-  Caregivers: ['caregiver'],
-}
-
-/** Approved partners who offer this service: picked it on their profile, or are the right kind and haven't narrowed their list. */
-const canServe = (n: Nurse, s: { id: string; category: string }) =>
-  n.serviceIds.includes(s.id) || (n.serviceIds.length === 0 && (kindsFor[s.category] ?? []).includes(n.kind))
 
 /** One service: what's included, who can come, and the way into booking (the app's ServiceDetailScreen). */
 export function ServicePage({ id }: { id: string }) {
@@ -70,6 +56,28 @@ export function ServicePage({ id }: { id: string }) {
               </span>
               {s.badge && <span className="badge badge-glow">{s.badge}</span>}
             </div>
+
+            {!!s.subServices?.length && (
+              <div className="sub-svc-block">
+                <h4>Choose a speciality</h4>
+                <div className="sub-svc-list">
+                  {s.subServices.map((x) => (
+                    <button
+                      key={x.id}
+                      type="button"
+                      className="sub-svc-item"
+                      onClick={() => requireLogin(() => navigate(bookingPath({ service: s.id, sub: x.id })))}
+                    >
+                      <span className="option-text">
+                        <strong>{x.name}</strong>
+                        {x.detail && <small>{x.detail}</small>}
+                      </span>
+                      <ArrowIcon size={16} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="dlg-lists">
               <div>

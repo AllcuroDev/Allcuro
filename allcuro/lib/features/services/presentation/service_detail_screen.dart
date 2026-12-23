@@ -273,6 +273,42 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
                 ),
               ),
 
+              // Sub-services: the customer picks one, then books it.
+              if (masterService.subServices.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Choose a speciality',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.ink),
+                      ),
+                      const SizedBox(height: 8),
+                      for (final x in masterService.subServices)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Material(
+                            color: AppColors.card,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(AppRadius.lg),
+                              side: const BorderSide(color: AppColors.border),
+                            ),
+                            child: ListTile(
+                              key: ValueKey('sub-${x.id}'),
+                              title: Text(x.name, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                              subtitle: x.detail.isEmpty ? null : Text(x.detail, style: const TextStyle(fontSize: 11.5)),
+                              trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.primary),
+                              onTap: () => _handleBookingGuard(
+                                () => context.push(bookingPath(service: widget.serviceId, sub: x.id)),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+
               // ---------------------------------------------------------------
               // 2. NURSES LIST
               // ---------------------------------------------------------------

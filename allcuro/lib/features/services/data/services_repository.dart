@@ -54,5 +54,6 @@ MasterServiceItem _fromRow(Map<String, dynamic> r) {
     priceFrom: r['price_from'] as num?,
     discountPercent: (r['discount_percent'] as num?) ?? 0,
     quickBookRank: (r['quick_book_rank'] as num?)?.toInt(),
+    subServices: SubService.listFrom(r['sub_services']),
   );
 }

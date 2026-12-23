@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import { supabase, type ServiceCategoryRecord, type ServiceRecord } from '../../lib/supabase';
+import { supabase, type ServiceCategoryRecord, type ServiceRecord, type SubServiceRecord } from '../../lib/supabase';
 import { priceFrom, removeCatalogImage, slugify } from '../../lib/catalog';
 import { ImageField } from './ImageField';
 
@@ -27,6 +27,9 @@ export const ServiceEditor: React.FC<ServiceEditorProps> = ({
   onSaved,
 }) => {
   const [s, setS] = useState(initial);
+  const [subs, setSubs] = useState<SubServiceRecord[]>(initial.sub_services ?? []);
+  const setSub = (i: number, patch: Partial<SubServiceRecord>) =>
+    setSubs((prev) => prev.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof ServiceRecord>(key: K, value: ServiceRecord[K]) =>
@@ -56,6 +59,10 @@ export const ServiceEditor: React.FC<ServiceEditorProps> = ({
       id,
       price_from: priceFrom(s.price),
       extra_category_ids: s.extra_category_ids.filter((c) => c !== s.category_id),
+      // Unnamed rows are dropped; ids come from the name and stay fixed once saved (bookings keep them).
+      sub_services: subs
+        .filter((x) => x.name.trim())
+        .map((x) => ({ id: x.id || slugify(x.name), name: x.name.trim(), detail: x.detail.trim() })),
     };
     const { data, error: err } = await supabase.from('services').upsert(row).select().single();
     setBusy(false);
@@ -66,7 +73,7 @@ export const ServiceEditor: React.FC<ServiceEditorProps> = ({
 
   type TextKey = Exclude<
     keyof ServiceRecord,
-    'price_from' | 'discount_percent' | 'image_url' | 'sort_order' | 'quick_book_rank' | 'is_active' | 'extra_category_ids'
+    'price_from' | 'discount_percent' | 'image_url' | 'sort_order' | 'quick_book_rank' | 'is_active' | 'extra_category_ids' | 'sub_services'
   >;
 
   const text = (key: TextKey, label: string, placeholder = '') => (
@@ -181,6 +188,41 @@ export const ServiceEditor: React.FC<ServiceEditorProps> = ({
             </small>
           </label>
           {text('duration', 'Duration', '30–45 min')}
+          <div className="catalog-field is-wide">
+            <span>Sub-services</span>
+            {subs.map((x, i) => (
+              <div key={i} className="catalog-sub-row">
+                <input
+                  value={x.name}
+                  placeholder="Obstetrician"
+                  aria-label="Sub-service name"
+                  onChange={(e) => setSub(i, { name: e.target.value })}
+                />
+                <input
+                  value={x.detail}
+                  placeholder="Pregnancy Care, Prenatal/Postnatal & Delivery"
+                  aria-label="What it covers"
+                  onChange={(e) => setSub(i, { detail: e.target.value })}
+                />
+                <button
+                  type="button"
+                  className="catalog-icon-btn"
+                  aria-label="Remove sub-service"
+                  onClick={() => setSubs((prev) => prev.filter((_, j) => j !== i))}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="btn-sm-outline catalog-sub-add"
+              onClick={() => setSubs((prev) => [...prev, { id: '', name: '', detail: '' }])}
+            >
+              + Add sub-service
+            </button>
+            <small>Customers pick one while booking. Same price as this service.</small>
+          </div>
           {area('description', 'Description')}
           {area('includes', 'Includes', 'Separate items with ;')}
           {area('not_included', 'Not included', 'Separate items with ;')}

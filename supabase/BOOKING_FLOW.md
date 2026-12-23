@@ -1,11 +1,12 @@
 # Booking flow — backend contract
 
-Payment (Cashfree) → admin assigns a partner → partner travels (live GPS on a
+Customer picks a service (+ sub-service) and a professional → payment (Cashfree) → the chosen
+professional is assigned automatically (or, for "Any available professional", the admin assigns) → partner travels (live GPS on a
 Google map) → partner enters the customer's OTP → visit report → visit runs for
 the booked time → complete.
 
 Schema: `supabase/orders.sql`. Run order for the whole backend (every file is re-runnable):
-`schema.sql → services.sql → marketplace.sql → coupons.sql → orders.sql → features.sql → centre_admissions.sql → account_deletion.sql → admin_staff.sql → push.sql → admin_notifications.sql → customers.sql`
+`schema.sql → services.sql → marketplace.sql → coupons.sql → orders.sql → features.sql → centre_admissions.sql → account_deletion.sql → admin_staff.sql → push.sql → admin_notifications.sql → customers.sql → email.sql → booking_v2.sql`
 (+ optional `seed_faqs.sql`). A project on the very first schema runs `migrations/2026-12-01_roles_and_cleanup.sql` once first.
 Payments: `allcuro_backend/supabase/functions/payments/index.ts` (Edge Function).
 
@@ -89,6 +90,8 @@ Centre (the booked centre's partner account)
 
 Payments Edge Function only (service role)
 - `mark_order_paid(p_order, p_cf_payment_id, p_method) → orders` — idempotent; sets `paid`, creates the visit OTP, records the coupon redemption.
+  `booking_v2.sql`: a visit with `item.requestedPartnerId` (the customer chose them) then goes straight to `assigned`
+  (same checks as `admin_assign_partner`); if that partner can't take it any more it stays `paid` with an event note for the admin.
 - `mark_order_payment_failed(p_order, p_reason default '')` — only while `payment_status = 'pending'`.
 
 Triggers: every status change → `order_events` (actor from the RPC) and `notifications` (customer; assigned/reassigned/cancelled partner; centre on a new or cancelled admission); `completed` + paid → a `partner_earnings` row (visit: assigned partner; centre: the booked centre; equipment/medicine: none).
@@ -96,7 +99,11 @@ Triggers: every status change → `order_events` (actor from the RPC) and `notif
 ## Payments function (`POST {SUPABASE_URL}/functions/v1/payments/<route>`, `Authorization: Bearer <user access token>`, `apikey: <anon>`)
 
 - `create` body by type (server prices everything; never send amounts):
-  - visit: `{type:'visit', serviceId? | offeringId?, slot, instant?, patient:{name, age, gender, notes}, address, locality, city, lat?, lng?, couponCode?}`
+  - visit: `{type:'visit', serviceId? | offeringId?, partnerId?, subServiceId?, slot, slotAt, instant?, patient:{name, age, gender, notes}, address, locality, city, lat?, lng?, couponCode?}`
+    - `offeringId`: the chosen professional's own rate; `serviceId + partnerId`: a chosen professional at the catalog price;
+      `serviceId` alone: "Any available professional" (admin assigns). A chosen professional must be the right kind, in the
+      visit's city and free then (`partner_free_for`: availability + no overlapping visit, 30 min travel gap) — else 400.
+    - `subServiceId`: one of `services.sub_services[].id`; stored as `item.subService {id, name}` and added to the title.
   - centre: `{type:'centre', partnerId, roomType, days: 7|15|30, patient, slot?}`
   - equipment: `{type:'equipment', equipmentId (id or slug), plan:'week'|'month'|'quarter', slot, address, locality, city, couponCode?}`
   - medicine: `{type:'medicine', items:[{id, qty}], prescriptionPath?, prescriptionName?, address, locality, city, slot?}`
@@ -107,3 +114,12 @@ Triggers: every status change → `order_events` (actor from the RPC) and `notif
 
 Web helpers already written: `allcuro_web/src/lib/cashfree.ts` (`payWithCashfree`, `createCheckout`, `verifyCheckout`),
 `allcuro_web/src/lib/googleMaps.ts`, `allcuro_web/src/components/TrackingMap.tsx`.
+
+## Choosing a professional & sub-services (`booking_v2.sql`)
+
+- `services.sub_services jsonb` — `[{id, name, detail}]`, edited in Admin → Services. Same price as the service.
+- `partners_free_at(p_ids uuid[], p_at timestamptz, p_minutes int) → setof uuid` (anon/authenticated): which of these partners are free
+  then. The booking pages use it for "On another visit now" and before leaving the time step.
+- `partner_free_for(p_partner, p_at, p_minutes, p_except?)` (service role): the same check for one partner; the payments function uses it.
+- Customer booking: web `/book-nurse` is one step per page (service → professional → date & time → patient → address → review & pay,
+  `?step=`); the app's booking screen has the same sections on one screen.

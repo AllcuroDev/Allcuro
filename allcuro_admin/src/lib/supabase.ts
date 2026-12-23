@@ -62,6 +62,8 @@ export interface ServiceRecord {
   sort_order: number;
   /** Quick Book Nurse position, 1–5 (1 = first). null = only under "Other". */
   quick_book_rank?: number | null;
+  /** Sub-services picked while booking (same price as the service). */
+  sub_services?: SubServiceRecord[];
   is_active: boolean;
 }
 
@@ -218,3 +220,10 @@ export interface CouponRecord {
 }
 
 export type CouponScope = 'nurse' | 'doctor' | 'physiotherapist' | 'centre' | 'equipment' | 'medicine';
+
+/** One sub-service of a service, e.g. Gynaecologist → Obstetrician. */
+export interface SubServiceRecord {
+  id: string;
+  name: string;
+  detail: string;
+}

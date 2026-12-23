@@ -46,6 +46,7 @@ const newService = (categoryId: string, sortOrder: number): ServiceRecord => ({
   image_url: null,
   sort_order: sortOrder,
   quick_book_rank: null,
+  sub_services: [],
   is_active: true,
 });
 

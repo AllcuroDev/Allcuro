@@ -142,6 +142,21 @@ export const kindLabel: Record<PartnerKind, string> = {
   caregiver: 'Caregiver',
 }
 
+/** Partner kinds that can do a category's services when they haven't picked services explicitly. */
+const kindsFor: Record<string, PartnerKind[]> = {
+  'Nursing Care': ['nurse'],
+  'Elder Care': ['nurse', 'caregiver'],
+  'Mother & Baby Care': ['nurse', 'caregiver'],
+  Physiotherapy: ['physiotherapist'],
+  'Doctor Care': ['doctor'],
+  Caregivers: ['caregiver'],
+}
+
+/** Approved partners who offer this service: priced it on their profile, or are the right kind and haven't narrowed their list. */
+export const canServe = (n: Pick<Nurse, 'serviceIds' | 'kind'>, s: { id: string; category: string; alsoIn?: string[] }) =>
+  n.serviceIds.includes(s.id) ||
+  (n.serviceIds.length === 0 && [s.category, ...(s.alsoIn ?? [])].some((c) => (kindsFor[c] ?? []).includes(n.kind)))
+
 export const nurseById = (id: string | null | undefined) => nurses.find((n) => n.id === id)
 export const centreById = (id: string | null | undefined) => centres.find((c) => c.id === id)
 export const equipmentById = (id: string | null | undefined) => equipment.find((e) => e.id === id)

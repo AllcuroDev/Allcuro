@@ -6,6 +6,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/app_shell.dart';
 import '../../../../core/ui/care_icon.dart';
 import '../../../../core/ui/empty_state.dart';
+import '../../../../core/ui/partner_avatar.dart';
 import '../../../../core/ui/screen_header.dart';
 import '../../../../core/ui/surface.dart';
 import '../../../../core/utils/currency.dart';
@@ -16,6 +17,7 @@ import '../../../location/presentation/location_sheet.dart';
 import '../../../location/presentation/location_view_model.dart';
 import '../../../location/presentation/visit_address_picker.dart';
 import '../../../partners/data/nearby.dart';
+import '../../../partners/data/nearby_partners.dart';
 import '../../../auth/presentation/auth_view_model.dart';
 import '../../../auth/presentation/quick_login_sheet.dart';
 import '../../../services/data/master_services_catalog.dart';
@@ -27,8 +29,9 @@ import 'visit_time_picker.dart';
 
 /// Link to the booking form, carrying whatever has been chosen so far —
 /// same params as the website's `bookingPath` (service, nurse, option, slot).
-String bookingPath({String? service, String? nurse, String? option, String? slot}) {
+String bookingPath({String? service, String? nurse, String? option, String? slot, String? sub}) {
   final q = <String, String>{
+    if (sub != null && sub.isNotEmpty) 'sub': sub,
     if (service != null && service.isNotEmpty) 'service': service,
     if (nurse != null && nurse.isNotEmpty) 'nurse': nurse,
     if (option != null && option.isNotEmpty) 'option': option,
@@ -160,6 +163,44 @@ List<_BookOption> _bookOptions({String? serviceId, Nurse? nurse}) {
   return [...rates.reversed, ...sorted];
 }
 
+/// "Any available professional": the care desk assigns one.
+const _anyPro = 'any';
+
+/// Partner kinds that can do a category's services when they haven't priced
+/// services explicitly (web `canServe` in data/providers.ts).
+const _kindsFor = {
+  'Nursing Care': ['nurse'],
+  'Elder Care': ['nurse', 'caregiver'],
+  'Mother & Baby Care': ['nurse', 'caregiver'],
+  'Physiotherapy': ['physiotherapist'],
+  'Doctor Care': ['doctor'],
+  'Caregivers': ['caregiver'],
+};
+
+MasterServiceItem? _catalogItem(String id) {
+  for (final x in MasterServicesCatalog.allServices) {
+    if (x.id == id) return x;
+  }
+  return null;
+}
+
+/// Does [n] do this catalog service: priced it, or the right kind and hasn't
+/// narrowed their list to other services.
+bool _canServe(Nurse n, MasterServiceItem s) {
+  final priced = n.shifts.where((sh) => sh.serviceId != null && sh.serviceId!.isNotEmpty).toList();
+  if (priced.any((sh) => sh.serviceId == s.id)) return true;
+  return priced.isEmpty && [s.mainCategory, ...s.alsoIn].any((c) => (_kindsFor[c] ?? const []).contains(n.kind));
+}
+
+/// What [n] charges for [s]: their own rate (booked as their offering), else the catalog price.
+({int price, String? offeringId})? _proQuote(Nurse n, MasterServiceItem s) {
+  for (final sh in n.shifts) {
+    if (sh.serviceId == s.id) return (price: sh.price, offeringId: sh.offeringId.isEmpty ? null : sh.offeringId);
+  }
+  final catalog = s.finalPrice;
+  return _canServe(n, s) && catalog != null ? (price: catalog, offeringId: null) : null;
+}
+
 class NurseQuickBookingScreen extends ConsumerStatefulWidget {
   /// Catalog service to start with (`?service=`).
   final String? serviceId;
@@ -174,7 +215,10 @@ class NurseQuickBookingScreen extends ConsumerStatefulWidget {
   /// or an ISO time. Anything else is ignored — the customer picks here.
   final String? slot;
 
-  const NurseQuickBookingScreen({super.key, this.serviceId, this.nurseId, this.optionId, this.slot});
+  /// Sub-service to start with (`?sub=`), e.g. 'obstetrician'.
+  final String? subId;
+
+  const NurseQuickBookingScreen({super.key, this.serviceId, this.nurseId, this.optionId, this.slot, this.subId});
 
   @override
   ConsumerState<NurseQuickBookingScreen> createState() =>
@@ -185,6 +229,10 @@ class _NurseQuickBookingScreenState
     extends ConsumerState<NurseQuickBookingScreen> {
   /// Nothing is preselected: only what the customer tapped before arriving.
   String? _selectedId;
+  String? _subId;
+
+  /// The chosen professional's slug, or [_anyPro].
+  String? _proId;
   VisitTime? _time;
   AppliedDiscount? _discount;
   final _nameController = TextEditingController();
@@ -205,6 +253,8 @@ class _NurseQuickBookingScreenState
   void initState() {
     super.initState();
     _selectedId = widget.optionId ?? widget.serviceId;
+    _subId = widget.subId;
+    _proId = widget.nurseId;
     _time = _initialTime(widget.slot);
   }
 
@@ -221,24 +271,83 @@ class _NurseQuickBookingScreenState
   }
 
   /// What's still missing before paying, in order ("Choose a service", …).
-  String? _missing(_BookOption? service, Nurse? nurse) {
-    if (service == null) return 'Choose a service';
-    final timeProblem = _timeProblem(service, nurse);
+  String? _missing(_Plan p) {
+    if (p.option == null) return 'Choose a service';
+    if (p.subs.isNotEmpty && p.sub == null) return 'Choose a speciality';
+    if (p.quote == null) return 'Choose a professional';
+    final timeProblem = _timeProblem(p.pro);
     if (timeProblem != null) return _time?.complete == true ? 'Choose another time' : timeProblem;
     if (_gender == null) return "Choose the patient's gender";
     return null;
   }
 
-  /// A chosen partner's own rate must fit their availability.
-  String? _timeProblem(_BookOption service, Nurse? nurse) {
-    final partner = service.offeringId != null && nurse != null;
-    return visitTimeProblem(
-      _time,
-      partner: partner,
-      dutyOn: nurse?.available ?? true,
-      isFreelance: nurse?.isFreelance ?? false,
-      windows: nurse?.windows ?? const [],
-      name: nurse?.name ?? 'This professional',
+  /// The visit time must fit the chosen professional's availability.
+  String? _timeProblem(Nurse? pro) => visitTimeProblem(
+        _time,
+        partner: pro != null,
+        dutyOn: pro?.available ?? true,
+        isFreelance: pro?.isFreelance ?? false,
+        windows: pro?.windows ?? const [],
+        name: pro?.name ?? 'This professional',
+      );
+
+  /// Everything the customer has chosen, worked out against the live lists.
+  _Plan _plan({required Nurse? urlNurse, required List<Nurse> nearby}) {
+    final all = _bookOptions(serviceId: widget.serviceId, nurse: urlNurse);
+    final option = all.where((s) => s.id == _selectedId).firstOrNull;
+    final item = option == null ? null : _catalogItem(option.id);
+    final subs = item?.subServices ?? const <SubService>[];
+    final sub = subs.where((x) => x.id == _subId).firstOrNull;
+    final companion = item != null && item.mainCategory == _companionCategory && item.id == widget.serviceId;
+    final ownRate = option != null && option.id.startsWith('rate-');
+    final choosesPro = option != null && !companion && !ownRate && item != null;
+    final candidates = <Nurse>[];
+    if (choosesPro) {
+      candidates.addAll(nearby.where((n) => _canServe(n, item)));
+      if (urlNurse != null && !candidates.any((n) => n.id == urlNurse.id) && urlNurse.shifts.any((sh) => sh.serviceId == item.id)) {
+        candidates.insert(0, urlNurse);
+      }
+      // Top rated first, then most reviewed, then most experienced.
+      candidates.sort((a, b) {
+        final ra = a.reviews > 0 ? a.rating : 0.0;
+        final rb = b.reviews > 0 ? b.rating : 0.0;
+        final c = rb.compareTo(ra);
+        if (c != 0) return c;
+        final r = b.reviews.compareTo(a.reviews);
+        return r != 0 ? r : b.experience.compareTo(a.experience);
+      });
+    }
+    // Nobody nearby does it yet: the care desk assigns one.
+    final proId = _proId ?? (choosesPro && candidates.isEmpty ? _anyPro : null);
+    Nurse? pro;
+    ({int price, String? offeringId})? quote;
+    if (option == null) {
+    } else if (ownRate) {
+      pro = urlNurse;
+      quote = (price: option.price, offeringId: option.offeringId);
+    } else if (companion || proId == _anyPro) {
+      final p = item?.finalPrice;
+      if (p != null) quote = (price: p, offeringId: null);
+    } else if (proId != null && item != null) {
+      pro = candidates.where((n) => n.id == proId).firstOrNull;
+      if (pro != null) quote = _proQuote(pro, item);
+    }
+    return _Plan(
+      all: all,
+      option: option,
+      subs: subs,
+      sub: sub,
+      companion: companion,
+      choosesPro: choosesPro,
+      candidates: candidates,
+      proId: proId,
+      pro: pro,
+      quote: quote,
+      kind: quote?.offeringId != null && pro != null
+          ? visitKindFrom(pro.kind)
+          : item != null
+              ? visitKindFrom('${item.professional} ${item.mainCategory}')
+              : (option?.kind ?? 'nurse'),
     );
   }
 
@@ -257,12 +366,12 @@ class _NurseQuickBookingScreenState
       return;
     }
 
-    final all = _bookOptions(serviceId: widget.serviceId, nurse: _nurse);
-    final selectedService = all.where((s) => s.id == _selectedId).firstOrNull;
-    final nurse = _nurse;
-    final missing = _missing(selectedService, nurse);
-    if (selectedService == null || missing != null) {
-      final detail = selectedService == null ? null : _timeProblem(selectedService, nurse);
+    final plan = _plan(urlNurse: _nurse, nearby: ref.read(nearbyNursesProvider).valueOrNull ?? const []);
+    final selectedService = plan.option;
+    final quote = plan.quote;
+    final missing = _missing(plan);
+    if (selectedService == null || quote == null || missing != null) {
+      final detail = selectedService == null || quote == null ? null : _timeProblem(plan.pro);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(detail ?? missing ?? 'Choose a service')));
       return;
     }
@@ -294,10 +403,13 @@ class _NurseQuickBookingScreenState
     final paid = mounted
         ? await runCheckout(context, ref, {
             'type': 'visit',
-            if (selectedService.offeringId != null)
-              'offeringId': selectedService.offeringId
-            else
+            if (quote.offeringId != null)
+              'offeringId': quote.offeringId
+            else ...{
               'serviceId': selectedService.id,
+              if (plan.pro != null) 'partnerId': plan.pro!.partnerId,
+            },
+            if (plan.sub != null) 'subServiceId': plan.sub!.id,
             'slot': slot,
             'slotAt': slotAt.toUtc().toIso8601String(),
             'instant': time.asap,
@@ -381,11 +493,9 @@ class _NurseQuickBookingScreenState
     final proKind = _proKind(serviceId: widget.serviceId, nurse: nurse);
     final proLabel = _kindLabel[proKind]!;
     final (proSubtitle, proTrust) = _kindCopy[proKind]!;
-    final all = _bookOptions(serviceId: widget.serviceId, nurse: nurse);
-    MasterServiceItem? picked;
-    for (final x in MasterServicesCatalog.allServices) {
-      if (x.id == widget.serviceId) picked = x;
-    }
+    final nearbyAsync = ref.watch(nearbyNursesProvider);
+    final plan = _plan(urlNurse: nurse, nearby: nearbyAsync.valueOrNull ?? const []);
+    final all = plan.all;
     if (all.isEmpty && !loading && MasterServicesCatalog.allServices.isNotEmpty) {
       // Prices for this booking aren't set yet: the care desk confirms them.
       return AppShell(
@@ -425,13 +535,14 @@ class _NurseQuickBookingScreenState
     }
     final quick = all.take(5).toList();
     // Only what the customer chose — never the first option by default.
-    final selectedService = all.where((s) => s.id == _selectedId).firstOrNull;
+    final selectedService = plan.option;
     // A service chosen outside the top five stays visible in the grid.
     final inQuick = selectedService == null || quick.any((s) => s.id == selectedService.id);
     final others = all.where((s) => !quick.any((q) => q.id == s.id)).toList();
-    final companion = picked != null && picked.mainCategory == _companionCategory && selectedService?.id == picked.id;
-    final missing = _missing(selectedService, nurse);
-    final basePrice = selectedService?.price ?? 0;
+    final companion = plan.companion;
+    final pro = plan.pro;
+    final missing = _missing(plan);
+    final basePrice = plan.quote?.price ?? 0;
     final discount = (_discount?.amount ?? 0).round();
     const platformFee = 99;
     final gst = ((basePrice - discount + platformFee) * 0.18).floor();
@@ -462,7 +573,7 @@ class _NurseQuickBookingScreenState
                     ),
                   ),
                   Text(
-                    selectedService == null ? '—' : inr(totalPrice),
+                    plan.quote == null ? '—' : inr(totalPrice),
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
@@ -496,7 +607,7 @@ class _NurseQuickBookingScreenState
                       child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                     )
                   : Text(
-                      companion ? 'Pay & Book Companion' : nurse != null ? 'Pay & Book ${nurse.name.split(' ').first}' : 'Pay & Book $proLabel',
+                      companion ? 'Pay & Book Companion' : pro != null ? 'Pay & Book ${pro.name.split(' ').first}' : 'Pay & Book $proLabel',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
                     ),
             ),
@@ -512,8 +623,8 @@ class _NurseQuickBookingScreenState
                 : 'Book a $proLabel',
             subtitle: companion
                 ? 'Non-clinical support during a hospital visit'
-                : nurse != null
-                    ? 'With ${nurse.name}'
+                : pro != null
+                    ? 'With ${pro.name}'
                     : proSubtitle,
             onBack: () {
               if (context.canPop()) {
@@ -572,7 +683,10 @@ class _NurseQuickBookingScreenState
                         label: s.title,
                         sub: inr(s.price),
                         selected: s.id == selectedService?.id,
-                        onTap: () => setState(() => _selectedId = s.id),
+                        onTap: () => setState(() {
+                          if (_selectedId != s.id) _subId = null;
+                          _selectedId = s.id;
+                        }),
                       ),
                     if (others.isNotEmpty)
                       _QuickTile(
@@ -584,28 +698,81 @@ class _NurseQuickBookingScreenState
                       ),
                   ],
                 ),
+                if (plan.subs.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    'Choose a speciality · ${selectedService!.title}',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppColors.ink),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final x in plan.subs)
+                    _ChoiceTile(
+                      key: ValueKey('sub-${x.id}'),
+                      title: x.name,
+                      subtitle: x.detail,
+                      selected: x.id == plan.sub?.id,
+                      onTap: () => setState(() => _subId = x.id),
+                    ),
+                ],
                 const SizedBox(height: 16),
 
-                // 2. When
-                const Text(
-                  '2. When should we come?',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
+                // 2. Who
+                if (plan.choosesPro) ...[
+                  Text(
+                    '2. Choose your ${proLabel.toLowerCase()}',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    nearbyAsync.isLoading && plan.candidates.isEmpty
+                        ? 'Finding professionals near you…'
+                        : plan.candidates.isEmpty
+                            ? 'No ALLCURO professionals for this service near you yet — our care desk will assign one.'
+                            : '${plan.candidates.length} verified near you · sorted by rating',
+                    style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
+                  ),
+                  const SizedBox(height: 10),
+                  for (final n in plan.candidates)
+                    _ProTile(
+                      key: ValueKey('pro-${n.id}'),
+                      nurse: n,
+                      price: _proQuote(n, _catalogItem(selectedService!.id)!)?.price,
+                      selected: plan.proId == n.id,
+                      onTap: () => setState(() => _proId = n.id),
+                      onProfile: () => context.push('/nurses/${n.id}'),
+                    ),
+                  if (_catalogItem(selectedService!.id)?.finalPrice != null)
+                    _ChoiceTile(
+                      key: const ValueKey('pro-any'),
+                      title: 'Any available ${proLabel.toLowerCase()}',
+                      subtitle: 'Our care desk assigns the best verified match near you',
+                      trailing: inr(_catalogItem(selectedService.id)!.finalPrice!),
+                      selected: plan.proId == _anyPro,
+                      onTap: () => setState(() => _proId = _anyPro),
+                    ),
+                  const SizedBox(height: 18),
+                ],
+
+                // 3. When
+                Text(
+                  '${plan.choosesPro ? 3 : 2}. When should ${pro != null ? pro.name.split(' ').first : 'we'} come?',
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
                 ),
                 const SizedBox(height: 10),
                 VisitTimePicker(
                   value: _time,
                   onChanged: (t) => setState(() => _time = t),
-                  partner: nurse != null && selectedService?.offeringId != null,
-                  dutyOn: nurse?.available ?? true,
-                  isFreelance: nurse?.isFreelance ?? false,
-                  windows: nurse?.windows ?? const [],
-                  name: nurse?.name ?? 'This professional',
+                  partner: pro != null,
+                  dutyOn: pro?.available ?? true,
+                  isFreelance: pro?.isFreelance ?? false,
+                  windows: pro?.windows ?? const [],
+                  name: pro?.name ?? 'This professional',
                 ),
                 const SizedBox(height: 18),
 
-                // 3. Patient Details
-                const Text(
-                  '3. Patient Information',
+                // 4. Patient Details
+                Text(
+                  '${plan.choosesPro ? 4 : 3}. Patient Information',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
                 ),
                 const SizedBox(height: 10),
@@ -679,9 +846,9 @@ class _NurseQuickBookingScreenState
                 ),
                 const SizedBox(height: 18),
 
-                // 4. Pricing Breakdown
-                const Text(
-                  '4. Bill Summary',
+                // 5. Pricing Breakdown
+                Text(
+                  '${plan.choosesPro ? 5 : 4}. Bill Summary',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
                 ),
                 const SizedBox(height: 10),
@@ -689,18 +856,25 @@ class _NurseQuickBookingScreenState
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     children: [
-                      if (selectedService == null)
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 10),
+                      if (selectedService == null || plan.quote == null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
                           child: Text(
-                            'Choose a service above to see the price.',
+                            selectedService == null ? 'Choose a service above to see the price.' : 'Choose who should come to see the price.',
                             style: TextStyle(fontSize: 12, color: AppColors.mutedForeground),
                           ),
                         )
                       else ...[
-                        CouponBox(base: basePrice, scope: selectedService.kind, onChanged: (d) => setState(() => _discount = d)),
+                        CouponBox(base: basePrice, scope: plan.kind, onChanged: (d) => setState(() => _discount = d)),
                         const SizedBox(height: 14),
-                        _PriceRow(label: selectedService.title, amount: inr(basePrice)),
+                        _PriceRow(
+                          label: [
+                            if (pro != null) pro.name,
+                            selectedService.title,
+                            if (plan.sub != null) plan.sub!.name,
+                          ].join(' · '),
+                          amount: inr(basePrice),
+                        ),
                       ],
                       const SizedBox(height: 6),
                       if (discount > 0) ...[
@@ -709,14 +883,14 @@ class _NurseQuickBookingScreenState
                       ],
                       _PriceRow(label: 'ALLCURO Quality & Safety Fee', amount: inr(platformFee)),
                       const SizedBox(height: 6),
-                      _PriceRow(label: 'GST (18%)', amount: selectedService == null ? '—' : inr(gst)),
+                      _PriceRow(label: 'GST (18%)', amount: plan.quote == null ? '—' : inr(gst)),
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 8),
                         child: Divider(height: 1, color: AppColors.border),
                       ),
                       _PriceRow(
                         label: 'Total Payable',
-                        amount: selectedService == null ? '—' : inr(totalPrice),
+                        amount: plan.quote == null ? '—' : inr(totalPrice),
                         isBold: true,
                       ),
                       const SizedBox(height: 12),
@@ -825,6 +999,219 @@ class _QuickTile extends StatelessWidget {
               ),
               Text(sub, style: const TextStyle(fontSize: 10.5, color: AppColors.mutedForeground)),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Everything chosen on the booking form, resolved against the live lists.
+class _Plan {
+  final List<_BookOption> all;
+  final _BookOption? option;
+  final List<SubService> subs;
+  final SubService? sub;
+  final bool companion;
+
+  /// False for a companion (the desk assigns) or a professional's own rate.
+  final bool choosesPro;
+
+  /// Professionals near the customer who do this service, best first.
+  final List<Nurse> candidates;
+  final String? proId;
+  final Nurse? pro;
+  final ({int price, String? offeringId})? quote;
+
+  /// Coupon scope, as the payments function works it out.
+  final CouponScope kind;
+
+  const _Plan({
+    required this.all,
+    required this.option,
+    required this.subs,
+    required this.sub,
+    required this.companion,
+    required this.choosesPro,
+    required this.candidates,
+    required this.proId,
+    required this.pro,
+    required this.quote,
+    required this.kind,
+  });
+}
+
+/// A selectable row: title, a line under it, optional price.
+class _ChoiceTile extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final String? trailing;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ChoiceTile({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    this.trailing,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: selected ? AppColors.primarySoft.withValues(alpha: 0.45) : AppColors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          side: BorderSide(color: selected ? AppColors.primary : AppColors.border, width: selected ? 1.5 : 1),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Icon(
+                  selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                  size: 20,
+                  color: selected ? AppColors.primary : AppColors.mutedForeground,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink)),
+                      if (subtitle.isNotEmpty)
+                        Text(subtitle, style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground)),
+                    ],
+                  ),
+                ),
+                if (trailing != null) ...[
+                  const SizedBox(width: 8),
+                  Text(trailing!, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink)),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One professional on the booking form: photo, qualification, rating, availability, price.
+class _ProTile extends StatelessWidget {
+  final Nurse nurse;
+  final int? price;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onProfile;
+
+  const _ProTile({
+    super.key,
+    required this.nurse,
+    required this.price,
+    required this.selected,
+    required this.onTap,
+    required this.onProfile,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final n = nurse;
+    final meta = [
+      if (n.level.isNotEmpty) n.level else _kindLabel[n.kind] ?? 'Professional',
+      if (n.experience > 0) '${n.experience} yrs exp',
+    ].join(' · ');
+    final avail = !n.available
+        ? 'Not taking visits right now'
+        : n.isFreelance
+            ? availabilityLabel(n.windows)
+            : 'Available';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: selected ? AppColors.primarySoft.withValues(alpha: 0.45) : AppColors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          side: BorderSide(color: selected ? AppColors.primary : AppColors.border, width: selected ? 1.5 : 1),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                PartnerAvatar(name: n.name, photoUrl: n.photo, size: 52, radius: 26),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              n.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.ink),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.verified_rounded, size: 14, color: AppColors.primary),
+                        ],
+                      ),
+                      Text(meta, style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground)),
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          const Icon(Icons.star_rounded, size: 15, color: Color(0xFFF59E0B)),
+                          const SizedBox(width: 2),
+                          Text(
+                            n.reviews > 0 ? '${n.rating.toStringAsFixed(1)} (${n.reviews})' : 'New',
+                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.ink),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        avail,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: n.available ? AppColors.primary : AppColors.mutedForeground,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      price == null ? '—' : inr(price!),
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.ink),
+                    ),
+                    const SizedBox(height: 14),
+                    GestureDetector(
+                      onTap: onProfile,
+                      child: const Text(
+                        'Profile',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.primary),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

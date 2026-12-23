@@ -204,9 +204,42 @@ interface Priced {
   couponId: string | null;
 }
 
+/** A sub-service of a catalog service ({id, name, detail} in services.sub_services). */
+function subServiceOf(subs: unknown, id: string): { id: string; name: string } | null {
+  if (!id || !Array.isArray(subs)) return null;
+  const hit = (subs as Json[]).find((x) => x && x.id === id);
+  return hit ? { id: String(hit.id), name: String(hit.name ?? '') } : null;
+}
+
+/**
+ * The professional the customer chose: approved, listed, same side (test/real),
+ * the right kind, in the visit's city and free at the booked time. The visit is
+ * assigned to them as soon as it is paid (mark_order_paid).
+ */
+async function checkChosenPartner(partnerId: string, b: Json, tester: boolean, kind: string, minutes: number) {
+  const { data: p } = await admin.from('partners_public').select('id, display_name, kind, city_key').eq('id', partnerId).maybeSingle();
+  if (!p || p.kind === 'centre') throw new HttpError(400, 'That professional isn’t available any more.');
+  await checkPartnerSide(p.id, p.display_name, tester);
+  if (kindFrom(p.kind) !== kind && !(kind === 'nurse' && p.kind === 'caregiver')) {
+    throw new HttpError(400, `${p.display_name} doesn’t offer this service. Pick another professional.`);
+  }
+  // Same city as the visit address (public.city_key), and free at the booked time.
+  const { data: placeKey } = await admin.rpc('city_key', { p_city: str(b.city, 80) });
+  if (!p.city_key || !placeKey || p.city_key !== placeKey) {
+    throw new HttpError(400, `${p.display_name} doesn’t take visits in ${str(b.city, 80) || 'this city'}. Pick a professional near the visit address.`);
+  }
+  const at = visitTime(b);
+  const { data: free } = await admin.rpc('partner_free_for', { p_partner: p.id, p_at: at.toISOString(), p_minutes: minutes });
+  if (free !== true) throw new HttpError(400, `${p.display_name} isn’t available at that time. Pick another time or professional.`);
+  return p as { id: string; display_name: string; kind: string };
+}
+
 async function priceVisit(b: Json, asUser: SupabaseClient, tester: boolean): Promise<Priced> {
   const offeringId = str(b.offeringId, 64);
   const serviceId = str(b.serviceId, 120);
+  // A professional chosen while booking a catalog service (no own rate for it).
+  const partnerId = str(b.partnerId, 64);
+  const subServiceId = str(b.subServiceId, 80);
   let label = '';
   let base = NaN;
   let kind: Priced['visitKind'] = 'nurse';
@@ -214,42 +247,43 @@ async function priceVisit(b: Json, asUser: SupabaseClient, tester: boolean): Pro
   const item: Json = {};
 
   if (offeringId) {
-    // A specific partner's rate (booked from their profile).
+    // A specific partner's own rate (chosen while booking, or on their profile).
     const { data: o } = await admin.from('partner_offerings_public').select('*').eq('id', offeringId).maybeSingle();
     if (!o) throw new HttpError(400, 'That service isn’t available any more.');
-    const { data: p } = await admin.from('partners_public').select('id, display_name, kind, city_key').eq('id', o.partner_id).maybeSingle();
-    if (!p || p.kind === 'centre') throw new HttpError(400, 'That professional isn’t available any more.');
-    await checkPartnerSide(p.id, p.display_name, tester);
-    // Same city as the visit address (public.city_key), and free at the booked time.
-    const { data: placeKey } = await admin.rpc('city_key', { p_city: str(b.city, 80) });
-    if (!p.city_key || !placeKey || p.city_key !== placeKey) {
-      throw new HttpError(400, `${p.display_name} doesn’t take visits in ${str(b.city, 80) || 'this city'}. Pick a professional near the visit address.`);
-    }
-    const at = visitTime(b);
-    const { data: free } = await admin.rpc('partner_available_at', { p_partner: p.id, p_at: at.toISOString() });
-    if (free !== true) throw new HttpError(400, `${p.display_name} isn’t available at that time. Pick another time or professional.`);
+    const { data: owner } = await admin.from('partners_public').select('kind').eq('id', o.partner_id).maybeSingle();
     let serviceDuration = '';
+    let sub: { id: string; name: string } | null = null;
     if (o.service_id) {
-      const { data: s } = await admin.from('services').select('duration').eq('id', o.service_id).maybeSingle();
+      const { data: s } = await admin.from('services').select('duration, sub_services').eq('id', o.service_id).maybeSingle();
       serviceDuration = s?.duration ?? '';
+      sub = subServiceOf(s?.sub_services, subServiceId);
     }
-    label = `${p.display_name} · ${o.label}`;
-    base = Number(o.final_price);
-    kind = kindFrom(p.kind);
+    kind = kindFrom(owner?.kind ?? '');
     duration = durationMinutes(o.label, o.unit, serviceDuration);
+    const p = await checkChosenPartner(o.partner_id, b, tester, kind, duration);
+    label = `${p.display_name} · ${o.label}${sub ? ` · ${sub.name}` : ''}`;
+    base = Number(o.final_price);
     Object.assign(item, { offeringId: o.id, serviceId: o.service_id, requestedPartnerId: p.id, requestedPartnerName: p.display_name, unit: o.unit });
+    if (sub) item.subService = sub;
   } else if (serviceId) {
     const { data: s } = await admin
       .from('services')
-      .select('id, name, price_from, discount_percent, duration, professional, category_id, is_active')
+      .select('id, name, price_from, discount_percent, duration, professional, category_id, is_active, sub_services')
       .eq('id', serviceId)
       .maybeSingle();
     if (!s || !s.is_active || s.price_from == null) throw new HttpError(400, 'That service can’t be booked online yet.');
-    label = s.name;
+    const sub = subServiceOf(s.sub_services, subServiceId);
+    label = sub ? `${s.name} · ${sub.name}` : s.name;
     base = off(Number(s.price_from), s.discount_percent);
     kind = kindFrom(`${s.professional} ${s.category_id}`);
     duration = durationMinutes(s.duration, s.name);
     Object.assign(item, { serviceId: s.id, category: s.category_id, professional: s.professional, duration: s.duration });
+    if (sub) item.subService = sub;
+    if (partnerId) {
+      const p = await checkChosenPartner(partnerId, b, tester, kind, duration);
+      label = `${p.display_name} · ${label}`;
+      Object.assign(item, { requestedPartnerId: p.id, requestedPartnerName: p.display_name });
+    }
   } else {
     throw new HttpError(400, 'Choose a service.');
   }

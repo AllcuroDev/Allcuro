@@ -68,7 +68,7 @@ export function visitKindFrom(text: string): VisitKind {
 // Coupons and automatic discounts come from the admin panel: see lib/coupons.ts.
 
 /** Link to the booking form, carrying whatever has been chosen so far. */
-export function bookingPath(params: { service?: string; nurse?: string; option?: string; slot?: string }) {
+export function bookingPath(params: { service?: string; nurse?: string; option?: string; slot?: string; sub?: string }) {
   const q = new URLSearchParams()
   Object.entries(params).forEach(([k, v]) => v && q.set(k, v))
   const s = q.toString()
@@ -78,3 +78,16 @@ export function bookingPath(params: { service?: string; nurse?: string; option?:
 /** What a catalog service costs after the admin's discount (null when unpriced). */
 export const servicePrice = (s: { priceFrom?: number; discountPercent?: number }) =>
   s.priceFrom == null ? null : Math.round(s.priceFrom * (1 - (s.discountPercent ?? 0) / 100))
+
+/** A visit's length in minutes from "45–60 min" / "2 hrs" / "12 hr shift" (the payments function's durationMinutes). */
+export function visitMinutes(...texts: string[]): number {
+  for (const t of texts) {
+    const s = (t ?? '').toLowerCase()
+    const h = s.match(/(\d+(?:\.\d+)?)\s*(?:-\s*\d+(?:\.\d+)?\s*)?(?:hrs?|hours?|h\b)/)
+    if (h) return Math.min(1440, Math.max(15, Math.round(Number(h[1]) * 60)))
+    const m = s.match(/(\d+)\s*(?:-\s*\d+\s*)?(?:mins?|minutes?)/)
+    if (m) return Math.min(1440, Math.max(15, Number(m[1])))
+    if (/24\s*x\s*7|full\s*day|live-?in/.test(s)) return 1440
+  }
+  return 60
+}

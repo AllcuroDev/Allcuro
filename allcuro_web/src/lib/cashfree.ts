@@ -9,7 +9,7 @@ export class PaymentError extends Error {}
 
 /** What the customer chose — the function works out the price itself. */
 export type CheckoutRequest =
-  | ({ type: 'visit'; serviceId?: string; offeringId?: string } & Common)
+  | ({ type: 'visit'; serviceId?: string; offeringId?: string; partnerId?: string; subServiceId?: string } & Common)
   | ({ type: 'centre'; partnerId: string; roomType: string; days: number } & Common)
   | ({ type: 'equipment'; equipmentId: string; plan: 'week' | 'month' | 'quarter' } & Common)
   | ({ type: 'medicine'; items: { id: string; qty: number }[]; prescriptionPath?: string; prescriptionName?: string } & Common)

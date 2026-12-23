@@ -64,6 +64,7 @@ interface ServiceRow {
   image_url: string | null
   extra_category_ids: string[] | null
   quick_book_rank?: number | null
+  sub_services?: { id?: string; name?: string; detail?: string }[] | null
 }
 
 interface PartnerRow {
@@ -184,6 +185,9 @@ const toService = (r: ServiceRow): Service => ({
   imageUrl: r.image_url ?? undefined,
   alsoIn: r.extra_category_ids ?? [],
   quickBookRank: r.quick_book_rank ?? undefined,
+  subServices: (Array.isArray(r.sub_services) ? r.sub_services : [])
+    .filter((x) => x && x.id && x.name)
+    .map((x) => ({ id: String(x.id), name: String(x.name), detail: String(x.detail ?? '') })),
 })
 
 function toNurse(p: PartnerRow, offers: OfferingRow[], windows: WindowRow[]): Nurse {

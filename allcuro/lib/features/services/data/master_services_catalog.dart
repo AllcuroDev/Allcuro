@@ -1,5 +1,25 @@
 import 'package:flutter/material.dart';
 
+/// One choice under a service, e.g. Gynaecologist → Obstetrician.
+class SubService {
+  final String id;
+  final String name;
+
+  /// "Pregnancy Care, Prenatal/Postnatal & Delivery"
+  final String detail;
+
+  const SubService({required this.id, required this.name, this.detail = ''});
+
+  /// Rows of `services.sub_services`; malformed ones are skipped.
+  static List<SubService> listFrom(dynamic raw) => raw is List
+      ? [
+          for (final x in raw)
+            if (x is Map && '${x['id'] ?? ''}'.isNotEmpty && '${x['name'] ?? ''}'.isNotEmpty)
+              SubService(id: '${x['id']}', name: '${x['name']}', detail: '${x['detail'] ?? ''}'),
+        ]
+      : const [];
+}
+
 class MasterServiceItem {
   final String id;
   final String name;
@@ -34,6 +54,9 @@ class MasterServiceItem {
   /// Admin-set Quick Book Nurse position, 1–5 (1 = first). null = only under "Other".
   final int? quickBookRank;
 
+  /// Sub-services picked while booking (`services.sub_services`), same price.
+  final List<SubService> subServices;
+
   const MasterServiceItem({
     required this.id,
     required this.name,
@@ -54,6 +77,7 @@ class MasterServiceItem {
     this.priceFrom,
     this.discountPercent = 0,
     this.quickBookRank,
+    this.subServices = const [],
   });
 
   /// What the customer pays (₹), after the admin's discount. Falls back to the
@@ -513,14 +537,14 @@ class MasterServicesCatalog {
       badge: 'Advanced',
     ),
     MasterServiceItem(
-      id: 'physiotherapy-assessment',
-      name: 'Physiotherapy Assessment',
+      id: 'ortho-pain-relief-physio',
+      name: 'Ortho & Pain Relief Physio',
       mainCategory: 'Physiotherapy',
       subcategory: 'Physiotherapy',
-      description: 'Assessment of mobility, strength, pain and function.',
-      includes: 'History; functional assessment; goals; home plan.',
-      notIncluded: 'Medical diagnosis.',
-      duration: '45–60 min',
+      description: 'Back/Neck Pain, Arthritis, Sciatica & Frozen Shoulder',
+      includes: 'Pain & posture assessment; manual therapy; therapeutic exercises; home exercise plan.',
+      notIncluded: 'Medical diagnosis; imaging; electrotherapy machines unless brought by the therapist.',
+      duration: '45 min',
       professional: 'Physiotherapist',
       price: '₹799',
       notes: '—',
@@ -528,43 +552,28 @@ class MasterServicesCatalog {
       badge: 'Popular',
     ),
     MasterServiceItem(
-      id: 'general-physiotherapy',
-      name: 'General Physiotherapy',
+      id: 'post-surgery-sports-rehab',
+      name: 'Post-Surgery & Sports Rehab',
       mainCategory: 'Physiotherapy',
       subcategory: 'Physiotherapy',
-      description: 'Home-based rehabilitation for common conditions.',
-      includes: 'Assessment-linked exercises; mobility; education.',
-      notIncluded: 'Medical diagnosis.',
-      duration: '45 min',
+      description: 'Knee/Hip Replacement, Fractures & Ligament Injuries',
+      includes: 'Post-op / injury assessment; range-of-motion & strength work; gait training; home exercise plan.',
+      notIncluded: 'Surgical care; wound dressing; braces & equipment.',
+      duration: '45–60 min',
       professional: 'Physiotherapist',
-      price: '₹699',
+      price: '₹899',
       notes: '—',
       icon: Icons.accessibility_new_rounded,
       badge: '',
     ),
     MasterServiceItem(
-      id: 'elder-mobility-therapy',
-      name: 'Elder Mobility Therapy',
+      id: 'neuro-senior-care-physio',
+      name: 'Neuro & Senior Care Physio',
       mainCategory: 'Physiotherapy',
       subcategory: 'Physiotherapy',
-      description: 'Helps older adults improve safe movement and function.',
-      includes: 'Strength; balance; mobility; functional exercises.',
-      notIncluded: 'Emergency rehabilitation.',
-      duration: '45 min',
-      professional: 'Physiotherapist',
-      price: '₹699',
-      notes: '—',
-      icon: Icons.accessibility_new_rounded,
-      badge: '',
-    ),
-    MasterServiceItem(
-      id: 'stroke-rehabilitation',
-      name: 'Stroke Rehabilitation',
-      mainCategory: 'Physiotherapy',
-      subcategory: 'Physiotherapy',
-      description: 'Home rehabilitation focused on mobility and daily function.',
-      includes: 'Assessment; exercise; balance; functional training.',
-      notIncluded: 'Acute stroke management.',
+      description: 'Stroke/Paralysis Recovery, Balance & Elderly Mobility',
+      includes: 'Neuro & mobility assessment; balance and fall-prevention training; functional exercises; caregiver guidance.',
+      notIncluded: 'Acute stroke management; emergency care.',
       duration: '45–60 min',
       professional: 'Physiotherapist',
       price: '₹899',

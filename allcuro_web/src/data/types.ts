@@ -32,6 +32,16 @@ export interface Service {
   imageUrl?: string
   /** Admin-set Quick Book Nurse position, 1–5. */
   quickBookRank?: number
+  /** Sub-services the customer picks while booking (services.sub_services); same price as the service. */
+  subServices?: SubService[]
+}
+
+/** One choice under a service, e.g. Gynaecologist → Obstetrician. */
+export interface SubService {
+  id: string
+  name: string
+  /** "Pregnancy Care, Prenatal/Postnatal & Delivery" */
+  detail: string
 }
 
 export interface Category {

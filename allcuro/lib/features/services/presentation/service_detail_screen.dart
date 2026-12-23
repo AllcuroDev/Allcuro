@@ -7,8 +7,6 @@ import '../../../core/ui/app_shell.dart';
 import '../../../core/ui/empty_state.dart';
 import '../../../core/ui/partner_avatar.dart';
 import '../../../core/ui/surface.dart';
-import '../../auth/presentation/auth_view_model.dart';
-import '../../auth/presentation/quick_login_sheet.dart';
 import '../../nurses/data/models/nurse.dart';
 import '../../partners/data/nearby.dart';
 import '../../partners/data/nearby_partners.dart';
@@ -28,22 +26,8 @@ class ServiceDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
-  void _handleBookingGuard(VoidCallback onAuthenticated) {
-    final authState = ref.read(authViewModelProvider);
-    final isAuthenticated =
-        authState.status == AuthStatus.onboarded || authState.status == AuthStatus.authenticated;
-
-    if (isAuthenticated) {
-      onAuthenticated();
-    } else {
-      QuickLoginSheet.show(
-        context,
-        title: 'Login to Book',
-        subtitle: 'Verify your mobile number to proceed with booking',
-        onSuccess: onAuthenticated,
-      );
-    }
-  }
+  /// Opens the booking. Login is asked inside it, right after the professional is chosen.
+  void _openBooking(VoidCallback open) => open();
 
   @override
   Widget build(BuildContext context) {
@@ -136,7 +120,7 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
               const SizedBox(width: 12),
               ElevatedButton.icon(
                 onPressed: () {
-                  _handleBookingGuard(() {
+                  _openBooking(() {
                     context.push(bookingPath(service: widget.serviceId));
                   });
                 },
@@ -299,7 +283,7 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
                               title: Text(x.name, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
                               subtitle: x.detail.isEmpty ? null : Text(x.detail, style: const TextStyle(fontSize: 11.5)),
                               trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.primary),
-                              onTap: () => _handleBookingGuard(
+                              onTap: () => _openBooking(
                                 () => context.push(bookingPath(service: widget.serviceId, sub: x.id)),
                               ),
                             ),
@@ -369,14 +353,14 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
   void _showSlotBookingSheet(BuildContext context, Nurse nurse, String serviceName) {
     // Pick one of the partner's own rates + an arrival time (web NurseCard → SlotSheet).
     if (nurse.shifts.isEmpty) {
-      _handleBookingGuard(() => context.push(bookingPath(service: widget.serviceId, nurse: nurse.id)));
+      _openBooking(() => context.push(bookingPath(service: widget.serviceId, nurse: nurse.id)));
       return;
     }
     NurseSlotSheet.show(
       context,
       nurse,
       serviceId: widget.serviceId,
-      onBook: (path) => _handleBookingGuard(() => context.push(path)),
+      onBook: (path) => _openBooking(() => context.push(path)),
     );
   }
 }

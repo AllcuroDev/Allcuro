@@ -8,7 +8,6 @@ import { kindLabel, lowestPrice, nurseById, nurseFilters, type Nurse } from '../
 import { site } from '../data/site'
 import { inr } from '../lib/format'
 import { navigate, useQuery } from '../router'
-import { requireLogin } from '../state/auth'
 import { availabilityText, listable, useNearbyNurses, monthLabel, usePartnerReviews, windowLabel } from '../state/nearby'
 import { NotFound } from './CategoryPage'
 
@@ -81,11 +80,8 @@ export function NursePage({ id }: { id: string }) {
   const bookable = listable(nurse)
   const upcoming = nurse.windows.filter((w) => w.end > new Date()).slice(0, 6)
 
-  const book = () =>
-    requireLogin(() => navigate(bookingPath({ nurse: nurse.id })), {
-      title: 'Quick Login to Book',
-      subtitle: `Enter your phone number to book ${nurse.name}`,
-    })
+  // Login is asked inside the booking, right after the professional step.
+  const book = () => navigate(bookingPath({ nurse: nurse.id }))
 
   return (
     <>

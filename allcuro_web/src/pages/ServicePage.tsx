@@ -9,7 +9,6 @@ import { site } from '../data/site'
 import { canServe } from '../data/providers'
 import { useServices } from '../state/catalog'
 import { navigate } from '../router'
-import { requireLogin } from '../state/auth'
 import { NotFound } from './CategoryPage'
 
 const split = (text: string) =>
@@ -29,7 +28,8 @@ export function ServicePage({ id }: { id: string }) {
   const companion = isCompanionService(s)
   const pros = companion ? [] : nearby.list.filter((n) => canServe(n, s))
 
-  const book = () => requireLogin(() => navigate(bookingPath({ service: s.id })))
+  // Login is asked inside the booking, right after the professional is chosen.
+  const book = () => navigate(bookingPath({ service: s.id }))
 
   return (
     <>
@@ -66,7 +66,7 @@ export function ServicePage({ id }: { id: string }) {
                       key={x.id}
                       type="button"
                       className="sub-svc-item"
-                      onClick={() => requireLogin(() => navigate(bookingPath({ service: s.id, sub: x.id })))}
+                      onClick={() => navigate(bookingPath({ service: s.id, sub: x.id }))}
                     >
                       <span className="option-text">
                         <strong>{x.name}</strong>

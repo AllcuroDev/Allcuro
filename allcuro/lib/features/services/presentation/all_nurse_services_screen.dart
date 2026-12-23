@@ -6,8 +6,6 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/ui/app_shell.dart';
 import '../../../core/ui/remote_art.dart';
 import '../../../core/ui/scaled_tile_grid_delegate.dart';
-import '../../auth/presentation/auth_view_model.dart';
-import '../../auth/presentation/quick_login_sheet.dart';
 
 class NurseServiceGridItem {
   final String id;
@@ -191,21 +189,8 @@ class _AllNurseServicesScreenState extends ConsumerState<AllNurseServicesScreen>
     super.dispose();
   }
 
-  void _handleBookingGuard(VoidCallback onAuthenticated) {
-    final authState = ref.read(authViewModelProvider);
-    final isAuthenticated = authState.status == AuthStatus.onboarded || authState.status == AuthStatus.authenticated;
-
-    if (isAuthenticated) {
-      onAuthenticated();
-    } else {
-      QuickLoginSheet.show(
-        context,
-        title: 'Quick Login to Book',
-        subtitle: 'Enter your phone number to proceed with verified nurse booking',
-        onSuccess: onAuthenticated,
-      );
-    }
-  }
+  /// Opens the booking. Login is asked inside it, right after the professional is chosen.
+  void _openBooking(VoidCallback open) => open();
 
   @override
   Widget build(BuildContext context) {
@@ -462,7 +447,7 @@ class _AllNurseServicesScreenState extends ConsumerState<AllNurseServicesScreen>
                   ),
                   ElevatedButton(
                     onPressed: () {
-                      _handleBookingGuard(() => context.push('/nurse-quick-booking'));
+                      _openBooking(() => context.push('/nurse-quick-booking'));
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primary,

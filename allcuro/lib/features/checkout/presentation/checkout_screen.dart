@@ -60,6 +60,29 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   bool _paying = false;
   AppliedDiscount? _discount;
 
+  bool get _signedIn {
+    final s = ref.read(authViewModelProvider).status;
+    return s == AuthStatus.onboarded || s == AuthStatus.authenticated;
+  }
+
+  /// Login comes right after the rental plan is picked.
+  void _askLogin() {
+    if (_signedIn) return;
+    QuickLoginSheet.show(
+      context,
+      title: 'Login to rent',
+      subtitle: 'Verify your mobile number to schedule delivery',
+      onSuccess: () {
+        if (mounted) setState(() {});
+      },
+    );
+  }
+
+  void _choosePlan(int i) {
+    setState(() => _planIdx = i);
+    _askLogin();
+  }
+
   Future<void> _pay(Equipment e) async {
     final auth = ref.read(authViewModelProvider);
     if (auth.status != AuthStatus.onboarded && auth.status != AuthStatus.authenticated) {
@@ -73,9 +96,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     }
     final address = bookingAddressOf(ref.read(locationViewModelProvider));
     if (address == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please add the full delivery address.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Please add the full delivery address.')));
       LocationSheet.show(context, startAdding: true);
       return;
     }
@@ -116,10 +139,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             icon: Icons.shopping_bag_outlined,
             title: title,
             message: message,
-            action: OutlinedButton(
-              onPressed: () => context.go('/equipment'),
-              child: const Text('Browse equipment'),
-            ),
+            action: OutlinedButton(onPressed: () => context.go('/equipment'), child: const Text('Browse equipment')),
           ),
         ],
       ),
@@ -130,7 +150,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   Widget build(BuildContext context) {
     final id = widget.equipmentId ?? '';
     if (id.isEmpty) {
-      return _empty(context, title: 'Nothing to check out yet', message: 'Pick an item from the equipment catalogue to rent it.');
+      return _empty(
+        context,
+        title: 'Nothing to check out yet',
+        message: 'Pick an item from the equipment catalogue to rent it.',
+      );
     }
     final listAsync = ref.watch(equipmentViewModelProvider);
     if (listAsync.isLoading && !listAsync.hasValue) {
@@ -144,12 +168,22 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       if (item.id == id) e = item;
     }
     if (e == null || !e.inStock || (e.perDay <= 0 && e.perMonth <= 0)) {
-      return _empty(context, title: 'This item isn’t available', message: 'It may be out of stock or no longer listed.');
+      return _empty(
+        context,
+        title: 'This item isn’t available',
+        message: 'It may be out of stock or no longer listed.',
+      );
     }
     final equipment = e;
     final plan = _planIdx == null ? null : _plans[_planIdx!];
     final rent = plan == null ? 0 : equipmentRent(equipment, plan.days);
-    final missing = plan == null ? 'Choose a rental plan' : visitTimeProblem(_when);
+    final authStatus = ref.watch(authViewModelProvider).status;
+    final signedIn = authStatus == AuthStatus.onboarded || authStatus == AuthStatus.authenticated;
+    final missing = plan == null
+        ? 'Choose a rental plan'
+        : !signedIn
+        ? 'Log in to continue'
+        : visitTimeProblem(_when);
     final discount = (_discount?.amount ?? 0).round();
     final gst = ((rent - discount + _setupFee) * _gstRate).round();
     final total = rent - discount + _setupFee + gst + equipment.deposit;
@@ -184,71 +218,84 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                       ChoiceChip(
                         label: Text(_plans[i].label),
                         selected: i == _planIdx,
-                        onSelected: (_) => setState(() => _planIdx = i),
+                        onSelected: (_) => _choosePlan(i),
                       ),
                   ],
                 ),
                 const SizedBox(height: 18),
-                const _SectionTitle('2. Delivery address & time'),
-                Surface(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const VisitAddressPicker(label: 'Delivery address'),
-                      const SizedBox(height: 12),
-                      const Text('Delivery time', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.ink)),
-                      const SizedBox(height: 8),
-                      VisitTimePicker(
-                        value: _when,
-                        onChanged: (t) => setState(() => _when = t),
-                        asapHint: 'Delivered as soon as we can',
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-                const _SectionTitle('3. Price breakdown'),
-                Surface(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (plan == null)
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 10),
-                          child: Text(
-                            'Choose a rental plan above to see the price.',
-                            style: TextStyle(fontSize: 12, color: AppColors.mutedForeground),
-                          ),
-                        )
-                      else ...[
-                        CouponBox(base: rent, scope: 'equipment', onChanged: (d) => setState(() => _discount = d)),
-                        const SizedBox(height: 14),
-                        _Row(label: '${equipment.name} · ${plan.label} rent', value: inr(rent)),
-                      ],
-                      const SizedBox(height: 8),
-                      if (discount > 0) ...[
-                        _Row(label: 'Coupon discount', value: '−${inr(discount)}'),
+                if (!signedIn)
+                  _LoginCard(ready: plan != null, onLogin: _askLogin)
+                else ...[
+                  const _SectionTitle('2. Delivery address & time'),
+                  Surface(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const VisitAddressPicker(label: 'Delivery address'),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Delivery time',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.ink),
+                        ),
                         const SizedBox(height: 8),
+                        VisitTimePicker(
+                          value: _when,
+                          onChanged: (t) => setState(() => _when = t),
+                          asapHint: 'Delivered as soon as we can',
+                        ),
                       ],
-                      _Row(label: 'Delivery, setup & sanitisation', value: inr(_setupFee)),
-                      const SizedBox(height: 8),
-                      _Row(label: 'GST (18%)', value: plan == null ? '—' : inr(gst)),
-                      const SizedBox(height: 8),
-                      _Row(label: 'Refundable security deposit', value: inr(equipment.deposit)),
-                      const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider(height: 1, color: AppColors.border)),
-                      _Row(label: 'Total', value: plan == null ? '—' : inr(total), bold: true),
-                      const SizedBox(height: 12),
-                      const SecurePaymentNote(),
-                    ],
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 18),
+                  const _SectionTitle('3. Price breakdown'),
+                  Surface(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (plan == null)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 10),
+                            child: Text(
+                              'Choose a rental plan above to see the price.',
+                              style: TextStyle(fontSize: 12, color: AppColors.mutedForeground),
+                            ),
+                          )
+                        else ...[
+                          CouponBox(base: rent, scope: 'equipment', onChanged: (d) => setState(() => _discount = d)),
+                          const SizedBox(height: 14),
+                          _Row(label: '${equipment.name} · ${plan.label} rent', value: inr(rent)),
+                        ],
+                        const SizedBox(height: 8),
+                        if (discount > 0) ...[
+                          _Row(label: 'Coupon discount', value: '−${inr(discount)}'),
+                          const SizedBox(height: 8),
+                        ],
+                        _Row(label: 'Delivery, setup & sanitisation', value: inr(_setupFee)),
+                        const SizedBox(height: 8),
+                        _Row(label: 'GST (18%)', value: plan == null ? '—' : inr(gst)),
+                        const SizedBox(height: 8),
+                        _Row(label: 'Refundable security deposit', value: inr(equipment.deposit)),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 10),
+                          child: Divider(height: 1, color: AppColors.border),
+                        ),
+                        _Row(label: 'Total', value: plan == null ? '—' : inr(total), bold: true),
+                        const SizedBox(height: 12),
+                        const SecurePaymentNote(),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Center(
                   child: TextButton(
                     onPressed: () => context.push('/bookings'),
-                    child: const Text('View my bookings', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primary)),
+                    child: const Text(
+                      'View my bookings',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primary),
+                    ),
                   ),
                 ),
               ],
@@ -269,7 +316,10 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Text(text, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink)),
+      child: Text(
+        text,
+        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
+      ),
     );
   }
 }
@@ -302,7 +352,12 @@ class _BottomBar extends StatelessWidget {
               children: [
                 const Text(
                   'TOTAL PAYABLE',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 1.2, color: AppColors.mutedForeground),
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.2,
+                    color: AppColors.mutedForeground,
+                  ),
                 ),
                 Text(
                   total == null ? '—' : inr(total!),
@@ -330,7 +385,11 @@ class _BottomBar extends StatelessWidget {
                 elevation: 0,
               ),
               child: isProcessing
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                    )
                   : const Text(
                       'Pay securely',
                       maxLines: 1,
@@ -368,6 +427,60 @@ class _Row extends StatelessWidget {
         const SizedBox(width: 8),
         Text(value, style: style),
       ],
+    );
+  }
+}
+
+/// Stands in for delivery and price until the customer signs in.
+class _LoginCard extends StatelessWidget {
+  final bool ready;
+  final VoidCallback onLogin;
+
+  const _LoginCard({required this.ready, required this.onLogin});
+
+  @override
+  Widget build(BuildContext context) {
+    return Surface(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.lock_outline_rounded, color: AppColors.primary, size: 20),
+              SizedBox(width: 8),
+              Text(
+                'Log in to continue',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppColors.ink),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            ready
+                ? 'Verify your phone number to choose the delivery address and time.'
+                : 'Pick a rental plan above, then log in to choose the delivery address and time.',
+            style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground, height: 1.4),
+          ),
+          if (ready) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                key: const ValueKey('rent-login'),
+                onPressed: onLogin,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.xl)),
+                ),
+                child: const Text('Log in to continue', style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

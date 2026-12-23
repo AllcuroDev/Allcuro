@@ -4,7 +4,6 @@ import { kindLabel, lowestPrice, type Nurse } from '../data/providers'
 import { site } from '../data/site'
 import { inr, ratingText } from '../lib/format'
 import { navigate } from '../router'
-import { requireLogin } from '../state/auth'
 import { ArrowIcon, ShieldIcon } from './Icons'
 import { Link } from './Link'
 import { availabilityText, listable } from '../state/nearby'
@@ -63,14 +62,8 @@ function SlotSheet({ nurse, serviceId, onClose }: { nurse: Nurse; serviceId?: st
   const proceed = () => {
     if (!picked) return
     // Replaces this page's entry, so Back from the booking form returns to the list.
-    requireLogin(
-      () =>
-        navigate(
-          bookingPath({ service: picked.serviceId ?? serviceId, nurse: nurse.id, option: picked.serviceId ?? `rate-${rate}` }),
-          { replace: true },
-        ),
-      { title: 'Login to Book', subtitle: `Verify your mobile number to book ${nurse.name}` },
-    )
+    // Login is asked inside the booking, right after the professional step.
+    navigate(bookingPath({ service: picked.serviceId ?? serviceId, nurse: nurse.id, option: picked.serviceId ?? `rate-${rate}` }), { replace: true })
   }
 
   return (

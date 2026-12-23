@@ -87,9 +87,18 @@ const _kindLabel = {
 
 /// Wording that follows who is being booked: (subtitle, trust line).
 const _kindCopy = {
-  'nurse': ('Verified home nursing delivered in 30-45 mins', '100% Govt ID & HPR Registered Nurses · Police Checked · Clinical Grade Safety'),
-  'doctor': ('Verified doctors visiting you at home', '100% Govt ID & Medical-Council Registered Doctors · Police Checked'),
-  'physiotherapist': ('Verified physiotherapy at your doorstep', '100% Govt ID & Registered Physiotherapists · Police Checked'),
+  'nurse': (
+    'Verified home nursing delivered in 30-45 mins',
+    '100% Govt ID & HPR Registered Nurses · Police Checked · Clinical Grade Safety',
+  ),
+  'doctor': (
+    'Verified doctors visiting you at home',
+    '100% Govt ID & Medical-Council Registered Doctors · Police Checked',
+  ),
+  'physiotherapist': (
+    'Verified physiotherapy at your doorstep',
+    '100% Govt ID & Registered Physiotherapists · Police Checked',
+  ),
   'caregiver': ('Trained caregivers at your doorstep', 'Govt ID & Police-Verified Caregivers'),
 };
 
@@ -128,18 +137,20 @@ List<_BookOption> _bookOptions({String? serviceId, Nurse? nurse}) {
     final price = shift?.price ?? x.finalPrice;
     if (price == null) continue;
     final offeringId = shift == null || shift.offeringId.isEmpty ? null : shift.offeringId;
-    out.add(_BookOption(
-      id: x.id,
-      title: x.name,
-      duration: x.duration,
-      price: price,
-      iconKey: x.iconKey,
-      offeringId: offeringId,
-      rank: x.quickBookRank,
-      kind: offeringId != null && nurse != null
-          ? visitKindFrom(nurse.kind)
-          : visitKindFrom('${x.professional} ${x.mainCategory}'),
-    ));
+    out.add(
+      _BookOption(
+        id: x.id,
+        title: x.name,
+        duration: x.duration,
+        price: price,
+        iconKey: x.iconKey,
+        offeringId: offeringId,
+        rank: x.quickBookRank,
+        kind: offeringId != null && nurse != null
+            ? visitKindFrom(nurse.kind)
+            : visitKindFrom('${x.professional} ${x.mainCategory}'),
+      ),
+    );
   }
   // The admin's "Quick Book Nurse" picks lead, then the rest in catalog order.
   final ranked = out.where((o) => o.rank != null).toList()..sort((a, b) => a.rank!.compareTo(b.rank!));
@@ -150,15 +161,17 @@ List<_BookOption> _bookOptions({String? serviceId, Nurse? nurse}) {
   for (var i = 0; i < shifts.length; i++) {
     final sh = shifts[i];
     if (sh.serviceId != null && services.any((x) => x.id == sh.serviceId)) continue;
-    rates.add(_BookOption(
-      id: 'rate-$i',
-      title: sh.label,
-      duration: sh.unit,
-      price: sh.price,
-      iconKey: 'nursing',
-      offeringId: sh.offeringId.isEmpty ? null : sh.offeringId,
-      kind: visitKindFrom(nurse!.kind),
-    ));
+    rates.add(
+      _BookOption(
+        id: 'rate-$i',
+        title: sh.label,
+        duration: sh.unit,
+        price: sh.price,
+        iconKey: 'nursing',
+        offeringId: sh.offeringId.isEmpty ? null : sh.offeringId,
+        kind: visitKindFrom(nurse!.kind),
+      ),
+    );
   }
   return [...rates.reversed, ...sorted];
 }
@@ -230,12 +243,10 @@ class NurseQuickBookingScreen extends ConsumerStatefulWidget {
   const NurseQuickBookingScreen({super.key, this.serviceId, this.nurseId, this.optionId, this.slot, this.subId});
 
   @override
-  ConsumerState<NurseQuickBookingScreen> createState() =>
-      _NurseQuickBookingScreenState();
+  ConsumerState<NurseQuickBookingScreen> createState() => _NurseQuickBookingScreenState();
 }
 
-class _NurseQuickBookingScreenState
-    extends ConsumerState<NurseQuickBookingScreen> {
+class _NurseQuickBookingScreenState extends ConsumerState<NurseQuickBookingScreen> {
   /// Nothing is preselected: only what the customer tapped before arriving.
   String? _selectedId;
   String? _subId;
@@ -292,13 +303,13 @@ class _NurseQuickBookingScreenState
 
   /// The visit time must fit the chosen professional's availability.
   String? _timeProblem(Nurse? pro) => visitTimeProblem(
-        _time,
-        partner: pro != null,
-        dutyOn: pro?.available ?? true,
-        isFreelance: pro?.isFreelance ?? false,
-        windows: pro?.windows ?? const [],
-        name: pro?.name ?? 'This professional',
-      );
+    _time,
+    partner: pro != null,
+    dutyOn: pro?.available ?? true,
+    isFreelance: pro?.isFreelance ?? false,
+    windows: pro?.windows ?? const [],
+    name: pro?.name ?? 'This professional',
+  );
 
   /// Everything the customer has chosen, worked out against the live lists.
   _Plan _plan({required Nurse? urlNurse, required List<Nurse> nearby}) {
@@ -359,15 +370,40 @@ class _NurseQuickBookingScreenState
       kind: quote?.offeringId != null && pro != null
           ? visitKindFrom(pro.kind)
           : item != null
-              ? visitKindFrom('${item.professional} ${item.mainCategory}')
-              : (option?.kind ?? 'nurse'),
+          ? visitKindFrom('${item.professional} ${item.mainCategory}')
+          : (option?.kind ?? 'nurse'),
     );
+  }
+
+  bool get _signedIn {
+    final s = ref.read(authViewModelProvider).status;
+    return s == AuthStatus.onboarded || s == AuthStatus.authenticated;
+  }
+
+  /// Quick Login, then [then] (right after the professional is chosen).
+  void _askLogin(VoidCallback then, {String? proName}) {
+    if (_signedIn) return then();
+    QuickLoginSheet.show(
+      context,
+      title: 'Quick Login to Continue',
+      subtitle: proName != null
+          ? 'Enter your phone number to book $proName'
+          : 'Enter your phone number to continue your booking',
+      onSuccess: () {
+        if (mounted) setState(then);
+      },
+    );
+  }
+
+  /// Picking a professional (or "Any available") is where a signed-out customer logs in.
+  void _choosePro(String id, String? name) {
+    setState(() => _proId = id);
+    _askLogin(() {}, proName: name);
   }
 
   void _submitBooking() async {
     final authState = ref.read(authViewModelProvider);
-    final isAuthenticated =
-        authState.status == AuthStatus.onboarded || authState.status == AuthStatus.authenticated;
+    final isAuthenticated = authState.status == AuthStatus.onboarded || authState.status == AuthStatus.authenticated;
 
     if (!isAuthenticated) {
       QuickLoginSheet.show(
@@ -391,17 +427,15 @@ class _NurseQuickBookingScreenState
     final patientName = _nameController.text.trim();
     final age = int.tryParse(_ageController.text.trim());
     if (patientName.length < 2 || age == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please add the patient\'s name and age.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Please add the patient\'s name and age.')));
       return;
     }
     // A saved, typed address (never the GPS guess) — the first booking adds one.
     final visit = bookingAddressOf(ref.read(locationViewModelProvider));
     if (visit == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please add the full visit address.')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please add the full visit address.')));
       LocationSheet.show(context, startAdding: true);
       return;
     }
@@ -426,12 +460,7 @@ class _NurseQuickBookingScreenState
             'slot': slot,
             'slotAt': slotAt.toUtc().toIso8601String(),
             'instant': time.asap,
-            'patient': {
-              'name': patientName,
-              'age': age,
-              'gender': _gender,
-              'notes': _notesController.text.trim(),
-            },
+            'patient': {'name': patientName, 'age': age, 'gender': _gender, 'notes': _notesController.text.trim()},
             'contactName': ref.read(authViewModelProvider).userProfile['name'] ?? patientName,
             'address': visit.fullAddress,
             'locality': visit.locality,
@@ -541,7 +570,10 @@ class _NurseQuickBookingScreenState
               subtitle: 'Loading services…',
               onBack: () => context.canPop() ? context.pop() : context.go('/'),
             ),
-            const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+            const Padding(
+              padding: EdgeInsets.all(40),
+              child: Center(child: CircularProgressIndicator()),
+            ),
           ],
         ),
       );
@@ -554,6 +586,8 @@ class _NurseQuickBookingScreenState
     final others = all.where((s) => !quick.any((q) => q.id == s.id)).toList();
     final companion = plan.companion;
     final pro = plan.pro;
+    final authStatus = ref.watch(authViewModelProvider).status;
+    final signedIn = authStatus == AuthStatus.onboarded || authStatus == AuthStatus.authenticated;
     final missing = _missing(plan);
     final basePrice = plan.quote?.price ?? 0;
     final discount = (_discount?.amount ?? 0).round();
@@ -587,11 +621,7 @@ class _NurseQuickBookingScreenState
                   ),
                   Text(
                     plan.quote == null ? '—' : inr(totalPrice),
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.ink,
-                    ),
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.ink),
                   ),
                   if (missing != null)
                     Text(
@@ -620,7 +650,11 @@ class _NurseQuickBookingScreenState
                       child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                     )
                   : Text(
-                      companion ? 'Pay & Book Companion' : pro != null ? 'Pay & Book ${pro.name.split(' ').first}' : 'Pay & Book $proLabel',
+                      companion
+                          ? 'Pay & Book Companion'
+                          : pro != null
+                          ? 'Pay & Book ${pro.name.split(' ').first}'
+                          : 'Pay & Book $proLabel',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
                     ),
             ),
@@ -631,14 +665,12 @@ class _NurseQuickBookingScreenState
         padding: EdgeInsets.zero,
         children: [
           ScreenHeader(
-            title: companion
-                ? 'Book a Hospital Companion'
-                : 'Book a $proLabel',
+            title: companion ? 'Book a Hospital Companion' : 'Book a $proLabel',
             subtitle: companion
                 ? 'Non-clinical support during a hospital visit'
                 : pro != null
-                    ? 'With ${pro.name}'
-                    : proSubtitle,
+                ? 'With ${pro.name}'
+                : proSubtitle,
             onBack: () {
               if (context.canPop()) {
                 context.pop();
@@ -665,9 +697,7 @@ class _NurseQuickBookingScreenState
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          companion
-                              ? 'Govt ID & police-verified companions · Non-clinical support only'
-                              : proTrust,
+                          companion ? 'Govt ID & police-verified companions · Non-clinical support only' : proTrust,
                           style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.primary),
                         ),
                       ),
@@ -740,8 +770,8 @@ class _NurseQuickBookingScreenState
                     nearbyAsync.isLoading && plan.candidates.isEmpty
                         ? 'Finding professionals near you…'
                         : plan.candidates.isEmpty
-                            ? 'No ALLCURO professionals for this service near you yet — our care desk will assign one.'
-                            : '${plan.candidates.length} verified near you · sorted by rating',
+                        ? 'No ALLCURO professionals for this service near you yet — our care desk will assign one.'
+                        : '${plan.candidates.length} verified near you · sorted by rating',
                     style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground),
                   ),
                   const SizedBox(height: 10),
@@ -751,7 +781,7 @@ class _NurseQuickBookingScreenState
                       nurse: n,
                       price: _proQuote(n, _catalogItem(selectedService!.id)!)?.price,
                       selected: plan.proId == n.id,
-                      onTap: () => setState(() => _proId = n.id),
+                      onTap: () => _choosePro(n.id, n.name),
                       onProfile: () => context.push('/nurses/${n.id}'),
                     ),
                   if (_catalogItem(selectedService!.id)?.finalPrice != null)
@@ -761,156 +791,169 @@ class _NurseQuickBookingScreenState
                       subtitle: 'Our care desk assigns the best verified match near you',
                       trailing: inr(_catalogItem(selectedService.id)!.finalPrice!),
                       selected: plan.proId == _anyPro,
-                      onTap: () => setState(() => _proId = _anyPro),
+                      onTap: () => _choosePro(_anyPro, null),
                     ),
                   const SizedBox(height: 18),
                 ],
 
-                // 3. When
-                Text(
-                  '${plan.choosesPro ? 3 : 2}. When should ${pro != null ? pro.name.split(' ').first : 'we'} come?',
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
-                ),
-                const SizedBox(height: 10),
-                VisitTimePicker(
-                  value: _time,
-                  onChanged: (t) => setState(() => _time = t),
-                  partner: pro != null,
-                  dutyOn: pro?.available ?? true,
-                  isFreelance: pro?.isFreelance ?? false,
-                  windows: pro?.windows ?? const [],
-                  name: pro?.name ?? 'This professional',
-                ),
-                const SizedBox(height: 18),
+                if (signedIn) ...[
+                  // 3. When
+                  Text(
+                    '${plan.choosesPro ? 3 : 2}. When should ${pro != null ? pro.name.split(' ').first : 'we'} come?',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
+                  ),
+                  const SizedBox(height: 10),
+                  VisitTimePicker(
+                    value: _time,
+                    onChanged: (t) => setState(() => _time = t),
+                    partner: pro != null,
+                    dutyOn: pro?.available ?? true,
+                    isFreelance: pro?.isFreelance ?? false,
+                    windows: pro?.windows ?? const [],
+                    name: pro?.name ?? 'This professional',
+                  ),
+                  const SizedBox(height: 18),
 
-                // 4. Patient Details
-                Text(
-                  '${plan.choosesPro ? 4 : 3}. Patient Information',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
-                ),
-                const SizedBox(height: 10),
-                Surface(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      TextField(
-                        controller: _nameController,
-                        decoration: const InputDecoration(
-                          labelText: 'Patient Full Name',
-                          hintText: 'Patient\'s full name',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _ageController,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Age',
-                                hintText: 'Age',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                            ),
+                  // 4. Patient Details
+                  Text(
+                    '${plan.choosesPro ? 4 : 3}. Patient Information',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
+                  ),
+                  const SizedBox(height: 10),
+                  Surface(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextField(
+                          controller: _nameController,
+                          decoration: const InputDecoration(
+                            labelText: 'Patient Full Name',
+                            hintText: 'Patient\'s full name',
+                            border: OutlineInputBorder(),
+                            isDense: true,
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            flex: 2,
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _gender,
-                              hint: const Text('Select'),
-                              decoration: const InputDecoration(
-                                labelText: 'Gender',
-                                border: OutlineInputBorder(),
-                                isDense: true,
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _ageController,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'Age',
+                                  hintText: 'Age',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
                               ),
-                              items: const [
-                                DropdownMenuItem(value: 'Male', child: Text('Male')),
-                                DropdownMenuItem(value: 'Female', child: Text('Female')),
-                                DropdownMenuItem(value: 'Other', child: Text('Other')),
-                              ],
-                              onChanged: (val) {
-                                if (val != null) setState(() => _gender = val);
-                              },
                             ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              flex: 2,
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _gender,
+                                hint: const Text('Select'),
+                                decoration: const InputDecoration(
+                                  labelText: 'Gender',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                                items: const [
+                                  DropdownMenuItem(value: 'Male', child: Text('Male')),
+                                  DropdownMenuItem(value: 'Female', child: Text('Female')),
+                                  DropdownMenuItem(value: 'Other', child: Text('Other')),
+                                ],
+                                onChanged: (val) {
+                                  if (val != null) setState(() => _gender = val);
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        const VisitAddressPicker(),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _notesController,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                            labelText: 'Medical Condition & Special Instructions',
+                            hintText: 'e.g. Post-op knee recovery, IV antibiotics',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+
+                  // 5. Pricing Breakdown
+                  Text(
+                    '${plan.choosesPro ? 5 : 4}. Bill Summary',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
+                  ),
+                  const SizedBox(height: 10),
+                  Surface(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      children: [
+                        if (selectedService == null || plan.quote == null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Text(
+                              selectedService == null
+                                  ? 'Choose a service above to see the price.'
+                                  : 'Choose who should come to see the price.',
+                              style: TextStyle(fontSize: 12, color: AppColors.mutedForeground),
+                            ),
+                          )
+                        else ...[
+                          CouponBox(base: basePrice, scope: plan.kind, onChanged: (d) => setState(() => _discount = d)),
+                          const SizedBox(height: 14),
+                          _PriceRow(
+                            label: [
+                              if (pro != null) pro.name,
+                              selectedService.title,
+                              if (plan.sub != null) plan.sub!.name,
+                            ].join(' · '),
+                            amount: inr(basePrice),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 12),
-                      const VisitAddressPicker(),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _notesController,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'Medical Condition & Special Instructions',
-                          hintText: 'e.g. Post-op knee recovery, IV antibiotics',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-
-                // 5. Pricing Breakdown
-                Text(
-                  '${plan.choosesPro ? 5 : 4}. Bill Summary',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppColors.ink),
-                ),
-                const SizedBox(height: 10),
-                Surface(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    children: [
-                      if (selectedService == null || plan.quote == null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: Text(
-                            selectedService == null ? 'Choose a service above to see the price.' : 'Choose who should come to see the price.',
-                            style: TextStyle(fontSize: 12, color: AppColors.mutedForeground),
-                          ),
-                        )
-                      else ...[
-                        CouponBox(base: basePrice, scope: plan.kind, onChanged: (d) => setState(() => _discount = d)),
-                        const SizedBox(height: 14),
-                        _PriceRow(
-                          label: [
-                            if (pro != null) pro.name,
-                            selectedService.title,
-                            if (plan.sub != null) plan.sub!.name,
-                          ].join(' · '),
-                          amount: inr(basePrice),
-                        ),
-                      ],
-                      const SizedBox(height: 6),
-                      if (discount > 0) ...[
-                        _PriceRow(label: 'Coupon discount', amount: '−${inr(discount)}'),
                         const SizedBox(height: 6),
+                        if (discount > 0) ...[
+                          _PriceRow(label: 'Coupon discount', amount: '−${inr(discount)}'),
+                          const SizedBox(height: 6),
+                        ],
+                        _PriceRow(label: 'ALLCURO Quality & Safety Fee', amount: inr(platformFee)),
+                        const SizedBox(height: 6),
+                        _PriceRow(label: 'GST (18%)', amount: plan.quote == null ? '—' : inr(gst)),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Divider(height: 1, color: AppColors.border),
+                        ),
+                        _PriceRow(
+                          label: 'Total Payable',
+                          amount: plan.quote == null ? '—' : inr(totalPrice),
+                          isBold: true,
+                        ),
+                        const SizedBox(height: 12),
+                        const SecurePaymentNote(),
                       ],
-                      _PriceRow(label: 'ALLCURO Quality & Safety Fee', amount: inr(platformFee)),
-                      const SizedBox(height: 6),
-                      _PriceRow(label: 'GST (18%)', amount: plan.quote == null ? '—' : inr(gst)),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Divider(height: 1, color: AppColors.border),
-                      ),
-                      _PriceRow(
-                        label: 'Total Payable',
-                        amount: plan.quote == null ? '—' : inr(totalPrice),
-                        isBold: true,
-                      ),
-                      const SizedBox(height: 12),
-                      const SecurePaymentNote(),
-                    ],
+                    ),
                   ),
-                ),
+                ] else
+                  // Signing in comes right after choosing the professional.
+                  _LoginGate(
+                    ready:
+                        selectedService != null &&
+                        (plan.subs.isEmpty || plan.sub != null) &&
+                        (!plan.choosesPro || plan.quote != null),
+                    proName: pro?.name,
+                    onLogin: () => _askLogin(() {}),
+                  ),
               ],
             ),
           ),
@@ -925,11 +968,7 @@ class _PriceRow extends StatelessWidget {
   final String amount;
   final bool isBold;
 
-  const _PriceRow({
-    required this.label,
-    required this.amount,
-    this.isBold = false,
-  });
+  const _PriceRow({required this.label, required this.amount, this.isBold = false});
 
   @override
   Widget build(BuildContext context) {
@@ -994,10 +1033,7 @@ class _QuickTile extends StatelessWidget {
                 width: 40,
                 height: 40,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.primarySoft,
-                  shape: BoxShape.circle,
-                ),
+                decoration: BoxDecoration(color: AppColors.primarySoft, shape: BoxShape.circle),
                 child: CareIcon(asset, size: 32),
               ),
               const SizedBox(height: 6),
@@ -1007,7 +1043,12 @@ class _QuickTile extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, height: 1.2, color: AppColors.ink),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                    color: AppColors.ink,
+                  ),
                 ),
               ),
               Text(sub, style: const TextStyle(fontSize: 10.5, color: AppColors.mutedForeground)),
@@ -1098,7 +1139,10 @@ class _ChoiceTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink)),
+                      Text(
+                        title,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink),
+                      ),
                       if (subtitle.isNotEmpty)
                         Text(subtitle, style: const TextStyle(fontSize: 11.5, color: AppColors.mutedForeground)),
                     ],
@@ -1106,7 +1150,10 @@ class _ChoiceTile extends StatelessWidget {
                 ),
                 if (trailing != null) ...[
                   const SizedBox(width: 8),
-                  Text(trailing!, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink)),
+                  Text(
+                    trailing!,
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink),
+                  ),
                 ],
               ],
             ),
@@ -1144,8 +1191,8 @@ class _ProTile extends StatelessWidget {
     final avail = !n.available
         ? 'Not taking visits right now'
         : n.isFreelance
-            ? availabilityLabel(n.windows)
-            : 'Available';
+        ? availabilityLabel(n.windows)
+        : 'Available';
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
@@ -1227,6 +1274,61 @@ class _ProTile extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Shown in place of the rest of the form until the customer signs in.
+class _LoginGate extends StatelessWidget {
+  final bool ready;
+  final String? proName;
+  final VoidCallback onLogin;
+
+  const _LoginGate({required this.ready, required this.proName, required this.onLogin});
+
+  @override
+  Widget build(BuildContext context) {
+    return Surface(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.lock_outline_rounded, color: AppColors.primary, size: 20),
+              SizedBox(width: 8),
+              Text(
+                'Log in to continue',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppColors.ink),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            ready
+                ? 'Verify your phone number to pick a time${proName != null ? ' with $proName' : ''} and add the patient\'s details.'
+                : 'Choose the service and who should come above, then log in to pick a time and add the patient\'s details.',
+            style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground, height: 1.4),
+          ),
+          if (ready) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                key: const ValueKey('booking-login'),
+                onPressed: onLogin,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.xl)),
+                ),
+                child: const Text('Log in to continue', style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

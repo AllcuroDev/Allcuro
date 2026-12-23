@@ -80,12 +80,13 @@ void main() {
     expectNoDemoNames();
   });
 
-  testWidgets('quick booking preselects nothing and keeps Pay off', (tester) async {
+  testWidgets('quick booking preselects nothing, keeps Pay off and asks to log in before the time', (tester) async {
     await _pump(tester, '/nurse-quick-booking');
     expect(find.byKey(const ValueKey('booking-missing')), findsOneWidget);
     expect(find.text('Choose a service'), findsOneWidget);
-    expect(find.text('As soon as possible'), findsOneWidget);
-    expect(find.text('Schedule a time'), findsOneWidget);
+    // Signed out: time, patient and bill wait until after login.
+    expect(find.text('As soon as possible'), findsNothing);
+    expect(find.text('Log in to continue'), findsOneWidget);
     final pay = tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Pay & Book Nurse'));
     expect(pay.onPressed, isNull);
   });

@@ -50,21 +50,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     super.dispose();
   }
 
-  void _handleBookingGuard(VoidCallback onAuthenticated) {
-    final authState = ref.read(authViewModelProvider);
-    final isAuthenticated = authState.status == AuthStatus.onboarded || authState.status == AuthStatus.authenticated;
-
-    if (isAuthenticated) {
-      onAuthenticated();
-    } else {
-      QuickLoginSheet.show(
-        context,
-        title: 'Quick Login to Book',
-        subtitle: 'Enter your phone number to proceed with verified booking',
-        onSuccess: onAuthenticated,
-      );
-    }
-  }
+  /// Opens the booking. Login is asked inside it, right after the professional is chosen.
+  void _openBooking(VoidCallback open) => open();
 
   void _showAdvisorySheet(BuildContext context) {
     showModalBottomSheet(
@@ -536,7 +523,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: _ExpressNurseBanner(
                 // Live count of approved nurses/caregivers; 0 → neutral copy.
                 nurseCount: ref.watch(homeViewModelProvider).valueOrNull?.nurses.length ?? 0,
-                onTap: () => _handleBookingGuard(() => context.push('/nurse-quick-booking')),
+                onTap: () => _openBooking(() => context.push('/nurse-quick-booking')),
               ),
             ),
 

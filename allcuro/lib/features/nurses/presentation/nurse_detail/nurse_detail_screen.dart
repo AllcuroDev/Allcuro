@@ -9,8 +9,6 @@ import '../../../../core/ui/partner_avatar.dart';
 import '../../../../core/ui/surface.dart';
 import '../../../../core/ui/tappable.dart';
 import '../../../../core/utils/currency.dart';
-import '../../../auth/presentation/auth_view_model.dart';
-import '../../../auth/presentation/quick_login_sheet.dart';
 import '../../../partners/data/nearby.dart';
 import '../../../partners/data/partner_reviews.dart';
 import '../../data/models/nurse.dart';
@@ -83,24 +81,8 @@ class _NurseDetail extends ConsumerWidget {
 
   const _NurseDetail({required this.nurse, required this.path});
 
-  void _handleBookingGuard(BuildContext context, WidgetRef ref) {
-    final authState = ref.read(authViewModelProvider);
-    final isAuthenticated =
-        authState.status == AuthStatus.onboarded || authState.status == AuthStatus.authenticated;
-
-    void proceed() => context.push(bookingPath(nurse: nurse.id));
-
-    if (isAuthenticated) {
-      proceed();
-    } else {
-      QuickLoginSheet.show(
-        context,
-        title: 'Quick Login to Book',
-        subtitle: 'Enter your phone number to book ${nurse.name}',
-        onSuccess: proceed,
-      );
-    }
-  }
+  /// Opens the booking with this professional. Login is asked inside it, after the professional step.
+  void _handleBookingGuard(BuildContext context, WidgetRef ref) => context.push(bookingPath(nurse: nurse.id));
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

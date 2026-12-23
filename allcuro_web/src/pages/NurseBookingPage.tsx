@@ -109,7 +109,7 @@ export function NurseBookingPage() {
   const stepParam = useQuery('step') as StepKey | null
   // `?kind=doctor` (header "Doctors"): book that kind of professional without a service picked yet.
   const kindParam = useQuery('kind') as PartnerKind | null
-  const { profile } = useAuth()
+  const { profile, isLoggedIn: signedIn } = useAuth()
   const { current, saved } = useLocation()
   const services = useServices()
 
@@ -250,8 +250,12 @@ export function NurseBookingPage() {
   }
   // Never show a step whose earlier steps aren't done (a reload, a hand-typed URL).
   const firstOpen = steps.find((k) => problem[k]) ?? 'review'
+  // Signing in comes right after choosing the professional (the step before the time):
+  // a signed-out customer can't get past it.
+  const loginGate = steps[steps.indexOf('time') - 1]
+  const lastOpen = !signedIn && steps.indexOf(firstOpen) > steps.indexOf(loginGate) ? loginGate : firstOpen
   const wanted = stepParam && steps.includes(stepParam) ? stepParam : steps[0]
-  const step = steps.indexOf(wanted) > steps.indexOf(firstOpen) ? firstOpen : wanted
+  const step = steps.indexOf(wanted) > steps.indexOf(lastOpen) ? lastOpen : wanted
   const idx = steps.indexOf(step)
 
   useEffect(() => {
@@ -309,7 +313,17 @@ export function NurseBookingPage() {
         return setError(`${pro.name} already has a visit around then. Pick another time, or go back and choose someone else.`)
     }
     setError('')
-    goTo(steps[idx + 1])
+    const to = steps[idx + 1]
+    if (to === 'time' && !signedIn) {
+      requireLogin(() => goTo('time'), {
+        title: 'Quick Login to Continue',
+        subtitle: pro ? `Enter your phone number to book ${pro.name}` : 'Enter your phone number to continue your booking',
+      })
+      return
+    }
+    // The signed-in customer's name starts as the patient's (they can change it).
+    if (to === 'patient' && !patient.name.trim() && profile?.name) setPatient({ ...patient, name: profile.name })
+    goTo(to)
   }
 
   const pay = () => {

@@ -97,7 +97,7 @@ export function Faq() {
 // faded wordmark sits in the bottom-right corner.
 const exploreLinks = [
   { to: '/nurses', label: 'Verified Nurses' },
-  { to: '/book-nurse', label: 'Book a Nurse' },
+  { to: '/services/nursing', label: 'Book a Nurse' },
   { to: '/centres', label: 'Care Centres' },
   { to: '/equipment', label: 'Equipment on Rent' },
   { to: '/medicines', label: 'Order Medicines' },

@@ -9,11 +9,8 @@ import '../../../../core/ui/partner_avatar.dart';
 import '../../../../core/ui/screen_header.dart';
 import '../../../../core/ui/surface.dart';
 import '../../../../core/utils/currency.dart';
-import '../../../auth/presentation/auth_view_model.dart';
-import '../../../auth/presentation/quick_login_sheet.dart';
 import '../../data/models/nurse.dart';
-import '../quick_booking/nurse_quick_booking_screen.dart' show bookingPath;
-import '../nurse_slot_sheet.dart';
+import '../../../booking/slot_sheet.dart';
 import '../../../partners/data/nearby.dart';
 import '../../../partners/data/nearby_partners.dart';
 import 'nurses_list_view_model.dart';
@@ -284,7 +281,7 @@ class _NursesListScreenState extends ConsumerState<NursesListScreen> {
                         message: 'We are onboarding verified nurses and caregivers in your city. '
                             'Book a visit and our care desk will assign one for you.',
                         action: ElevatedButton(
-                          onPressed: () => context.push(bookingPath()),
+                          onPressed: () => context.push('/nurse-quick-booking'),
                           child: const Text('Request a nurse visit'),
                         ),
                       )
@@ -336,33 +333,7 @@ class _NurseCard extends ConsumerWidget {
 
   const _NurseCard({required this.nurse});
 
-  void _handleBooking(BuildContext context, WidgetRef ref) {
-    final authState = ref.read(authViewModelProvider);
-    final isAuthenticated =
-        authState.status == AuthStatus.onboarded || authState.status == AuthStatus.authenticated;
-
-    // Pick one of the partner's rates + an arrival time first (web NurseCard → SlotSheet).
-    void proceed(String path) => context.push(path);
-
-    void guard(String path) {
-      if (isAuthenticated) {
-        proceed(path);
-      } else {
-        QuickLoginSheet.show(
-          context,
-          title: 'Login to Book',
-          subtitle: 'Verify your mobile number to book ${nurse.name}',
-          onSuccess: () => proceed(path),
-        );
-      }
-    }
-
-    if (nurse.shifts.isEmpty) {
-      guard(bookingPath(nurse: nurse.id));
-      return;
-    }
-    NurseSlotSheet.show(context, nurse, onBook: guard);
-  }
+  void _handleBooking(BuildContext context, WidgetRef ref) => bookProfessional(context, ref, nurse);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

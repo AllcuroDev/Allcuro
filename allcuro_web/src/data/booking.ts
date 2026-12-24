@@ -2,16 +2,6 @@
 //   nurse_quick_booking_screen.dart, service_detail_screen.dart (slot sheet),
 //   centre_booking_screen.dart, checkout_repository.dart
 
-/** One bookable line on the booking form: a catalog service or a partner's rate. */
-export interface QuickService {
-  id: string
-  title: string
-  duration: string
-  price: number
-  icon: string
-  description: string
-}
-
 export const stayDurations = [
   { days: 7, label: 'Short Stay' },
   { days: 15, label: 'Recovery' },
@@ -26,8 +16,6 @@ export const centreFormalities = [
   'Digital Admission Pass & Check-In OTP',
   'Signed Care Agreement & Emergency Contact Consent',
 ]
-
-export const deliverySlots = ['Today · 4 PM – 8 PM', 'Tomorrow · 9 AM – 1 PM', 'Tomorrow · 2 PM – 6 PM']
 
 export const PLATFORM_FEE = 99
 export const GST_RATE = 0.18
@@ -66,14 +54,6 @@ export function visitKindFrom(text: string): VisitKind {
 }
 
 // Coupons and automatic discounts come from the admin panel: see lib/coupons.ts.
-
-/** Link to the booking form, carrying whatever has been chosen so far. */
-export function bookingPath(params: { service?: string; nurse?: string; option?: string; slot?: string; sub?: string; kind?: string }) {
-  const q = new URLSearchParams()
-  Object.entries(params).forEach(([k, v]) => v && q.set(k, v))
-  const s = q.toString()
-  return `/book-nurse${s ? `?${s}` : ''}`
-}
 
 /** What a catalog service costs after the admin's discount (null when unpriced). */
 export const servicePrice = (s: { priceFrom?: number; discountPercent?: number }) =>

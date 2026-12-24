@@ -119,6 +119,7 @@ Web helpers already written: `allcuro_web/src/lib/cashfree.ts` (`payWithCashfree
 
 - `services.sub_services jsonb` — `[{id, name, detail}]`, edited in Admin → Services. Same price as the service.
 - `partners_free_at(p_ids uuid[], p_at timestamptz, p_minutes int) → setof uuid` (anon/authenticated): which of these partners are free
+- `partner_open_slots(p_partner uuid, p_from timestamptz, p_to timestamptz, p_step int = 30, p_minutes int = 60) → setof timestamptz` (anon/authenticated; booking_v2.sql §6): the start times in a range (at most a day, only 30+ min ahead) when the partner is free (`partner_free_for`). Feeds the slot picker on web and app: service → professional → slot → Continue → login → one checkout page.
   then. The booking pages use it for "On another visit now" and before leaving the time step.
 - `partner_free_for(p_partner, p_at, p_minutes, p_except?)` (service role): the same check for one partner; the payments function uses it.
 - Customer booking: web `/book-nurse` is one step per page (service → professional → date & time → patient → address → review & pay,

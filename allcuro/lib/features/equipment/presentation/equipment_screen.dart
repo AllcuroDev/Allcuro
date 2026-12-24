@@ -11,6 +11,7 @@ import '../../../core/ui/screen_header.dart';
 import '../../../core/ui/surface.dart';
 import '../../../core/utils/currency.dart';
 import '../data/models/equipment.dart';
+import '../../checkout/presentation/equipment_rent_sheet.dart';
 import 'equipment_view_model.dart';
 
 class EquipmentScreen extends ConsumerWidget {
@@ -85,13 +86,13 @@ class EquipmentScreen extends ConsumerWidget {
   }
 }
 
-class _EquipmentCard extends StatelessWidget {
+class _EquipmentCard extends ConsumerWidget {
   final Equipment equipment;
 
   const _EquipmentCard({required this.equipment});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final e = equipment;
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
@@ -223,7 +224,7 @@ class _EquipmentCard extends StatelessWidget {
                       ElevatedButton(
                         onPressed: !e.inStock
                             ? null
-                            : () => context.push('/checkout?equipment=${Uri.encodeComponent(e.id)}'),
+                            : () => startEquipmentRental(context, ref, e),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.primary,
                           foregroundColor: AppColors.primaryForeground,

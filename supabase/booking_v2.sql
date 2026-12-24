@@ -285,4 +285,34 @@ end $$;
 revoke all on function public.partner_set_services(uuid, jsonb) from public, anon;
 grant execute on function public.partner_set_services(uuid, jsonb) to authenticated;
 
+-- ------------------------------------------------------------------------------
+-- 6. OPEN SLOTS (the slot picker on the professional list)
+-- ------------------------------------------------------------------------------
+
+-- Start times between p_from and p_to (at most a day, every p_step minutes) at
+-- which the partner can take a visit of p_minutes: on duty, inside a
+-- freelancer's window, no overlapping visit. Only future times (30 min ahead).
+-- Reveals nothing but free start times.
+create or replace function public.partner_open_slots(
+  p_partner uuid,
+  p_from timestamp with time zone,
+  p_to timestamp with time zone,
+  p_step integer default 30,
+  p_minutes integer default 60
+)
+returns setof timestamp with time zone language sql stable security definer set search_path = public as $$
+  select t
+  from generate_series(
+    p_from,
+    least(p_to, p_from + interval '24 hours'),
+    make_interval(mins => greatest(coalesce(p_step, 30), 15))
+  ) as t
+  where t >= now() + interval '30 minutes'
+    and public.partner_free_for(p_partner, t, p_minutes)
+  order by t;
+$$;
+
+revoke all on function public.partner_open_slots(uuid, timestamp with time zone, timestamp with time zone, integer, integer) from public;
+grant execute on function public.partner_open_slots(uuid, timestamp with time zone, timestamp with time zone, integer, integer) to anon, authenticated;
+
 notify pgrst, 'reload schema';

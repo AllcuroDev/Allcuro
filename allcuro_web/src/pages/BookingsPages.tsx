@@ -148,7 +148,7 @@ export function BookingsPage() {
         <div className="empty">
           <p>{tab === 'active' ? 'No active bookings right now.' : 'No past bookings yet.'}</p>
           <div className="row-actions">
-            <Link to="/book-nurse" className="btn btn-primary">
+            <Link to="/services/nursing" className="btn btn-primary">
               <BoltIcon /> Book a nurse in 45 mins
             </Link>
             <Link to="/services/all" className="btn btn-outline">

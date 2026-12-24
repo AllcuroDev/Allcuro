@@ -72,23 +72,33 @@ void main() {
     expect(find.textContaining('Call care desk'), findsNothing);
   });
 
-  testWidgets('quick booking starts with empty patient fields', (tester) async {
+  testWidgets('the 45-min tab lists services only — no booking form', (tester) async {
     await _pump(tester, '/nurse-quick-booking');
-    for (final field in tester.widgetList<TextField>(find.byType(TextField))) {
-      expect(field.controller?.text ?? '', isEmpty);
-    }
+    expect(find.text('Care at home in 45 mins'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
     expectNoDemoNames();
   });
 
-  testWidgets('quick booking preselects nothing, keeps Pay off and asks to log in before the time', (tester) async {
-    await _pump(tester, '/nurse-quick-booking');
+  testWidgets('old booking links open the service page', (tester) async {
+    await _pump(tester, '/nurse-quick-booking?service=wound-dressing');
+    expect(find.text('Choose your nurse'), findsOneWidget);
+  });
+
+  testWidgets('checkout starts with empty patient fields and keeps Pay off', (tester) async {
+    await _pump(tester, '/booking/checkout?service=wound-dressing&pro=any&at=asap');
+    for (final field in tester.widgetList<TextField>(find.byType(TextField))) {
+      expect(field.controller?.text ?? '', isEmpty);
+    }
+    expect(find.text('Any available nurse'), findsOneWidget);
     expect(find.byKey(const ValueKey('booking-missing')), findsOneWidget);
-    expect(find.text('Choose a service'), findsOneWidget);
-    // Signed out: time, patient and bill wait until after login.
-    expect(find.text('As soon as possible'), findsNothing);
-    expect(find.text('Log in to continue'), findsOneWidget);
-    final pay = tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Pay & Book Nurse'));
+    final pay = tester.widget<ElevatedButton>(find.byKey(const ValueKey('checkout-pay')));
     expect(pay.onPressed, isNull);
+    expectNoDemoNames();
+  });
+
+  testWidgets('an incomplete checkout link asks to pick the service again', (tester) async {
+    await _pump(tester, '/booking/checkout');
+    expect(find.text('Pick the service again'), findsOneWidget);
   });
 
   testWidgets('a paid visit awaiting assignment shows the OTP and no partner yet', (tester) async {

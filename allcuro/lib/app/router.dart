@@ -25,7 +25,9 @@ import '../core/config/app_features.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/nurses/presentation/nurse_detail/nurse_detail_screen.dart';
 import '../features/nurses/presentation/nurses_list/nurses_list_screen.dart';
-import '../features/nurses/presentation/quick_booking/nurse_quick_booking_screen.dart';
+import '../features/booking/booking_rules.dart';
+import '../features/booking/quick_care_screen.dart';
+import '../features/booking/visit_checkout_screen.dart';
 import '../features/profile/presentation/delete_account_screen.dart';
 import '../features/profile/presentation/faq_screen.dart';
 import '../features/profile/presentation/legal_screen.dart';
@@ -99,6 +101,7 @@ final GoRouter appRouter = GoRouter(
       redirect: (context, state) => serviceRedirects[state.pathParameters['serviceId']],
       builder: (context, state) => ServiceDetailScreen(
         serviceId: state.pathParameters['serviceId'] ?? 'quick-care',
+        subId: state.uri.queryParameters['sub'],
       ),
     ),
     GoRoute(
@@ -108,14 +111,26 @@ final GoRouter appRouter = GoRouter(
       ),
     ),
     GoRoute(
+      // The "45 Mins" tab. Old booking links carry a service / professional:
+      // they open that service's professionals or that professional's profile.
       path: '/nurse-quick-booking',
-      builder: (context, state) => NurseQuickBookingScreen(
-        serviceId: state.uri.queryParameters['service'],
-        nurseId: state.uri.queryParameters['nurse'],
-        optionId: state.uri.queryParameters['option'],
-        slot: state.uri.queryParameters['slot'],
-        subId: state.uri.queryParameters['sub'],
-      ),
+      redirect: (context, state) => legacyBookingRedirect(state.uri.queryParameters),
+      builder: (context, state) => const QuickCareScreen(),
+    ),
+    // The visit checkout (location, booking, patient, bill, Pay): everything
+    // else was chosen on the service / professional pages.
+    GoRoute(
+      path: '/booking/checkout',
+      builder: (context, state) {
+        final q = state.uri.queryParameters;
+        return VisitCheckoutScreen(
+          serviceId: q['service'],
+          optionId: q['option'],
+          subId: q['sub'],
+          proId: q['pro'],
+          at: q['at'],
+        );
+      },
     ),
     GoRoute(
       path: '/nurses/:nurseId',
@@ -177,6 +192,8 @@ final GoRouter appRouter = GoRouter(
       path: '/checkout',
       builder: (context, state) => CheckoutScreen(
         equipmentId: state.uri.queryParameters['equipment'],
+        plan: state.uri.queryParameters['plan'],
+        at: state.uri.queryParameters['at'],
       ),
     ),
     GoRoute(

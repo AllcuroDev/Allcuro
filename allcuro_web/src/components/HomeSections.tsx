@@ -48,7 +48,7 @@ export function ExpressBanner() {
   }, [])
   return (
     <section className="container home-block" aria-label="Express nurse">
-      <Link to="/book-nurse" className="express">
+      <Link to="/services/nursing" className="express">
         <span className="express-body">
           <span className="express-tag">
             <BoltIcon size={14} /> HOME NURSING

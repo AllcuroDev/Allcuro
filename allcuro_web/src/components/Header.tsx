@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ALL_SLUG, categoryPath } from '../data/categories'
 import { site } from '../data/site'
-import { usePath, useSearch } from '../router'
+import { usePath } from '../router'
 import { PR } from '../partner/routes'
 import { useAuth } from '../state/auth'
 import { AccountMenu } from './AccountMenu'
@@ -12,9 +12,9 @@ import { CloseIcon, MenuIcon, PhoneIcon, UserIcon } from './Icons'
 
 // Main sections, matching the app's bottom tabs (Home, Care Centres, 45 Mins, Equipments, Bookings).
 const NAV = [
-  { to: categoryPath(ALL_SLUG), label: 'Services', match: '/service' },
-  { to: '/book-nurse', label: 'Nurses', match: '/book-nurse', kind: '' },
-  { to: '/book-nurse?kind=doctor', label: 'Doctors', match: '/book-nurse', kind: 'doctor' },
+  { to: categoryPath(ALL_SLUG), label: 'Services', match: '/services' },
+  { to: categoryPath('nursing'), label: 'Nurses', match: '/services/nursing' },
+  { to: categoryPath('doctor-care'), label: 'Doctors', match: '/services/doctor-care' },
   { to: '/centres', label: 'Care Centres', match: '/centres' },
   { to: '/equipment', label: 'Equipment', match: '/equipment' },
   { to: '/bookings', label: 'My Bookings', match: '/bookings', authOnly: true },
@@ -24,7 +24,9 @@ export function Header() {
   const [open, setOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const path = usePath()
-  const search = useSearch()
+  // The longest matching tab wins (Nurses over Services on /services/nursing).
+  const active = (match: string) =>
+    path.startsWith(match) && !NAV.some((o) => o.match.length > match.length && o.match.startsWith(match) && path.startsWith(o.match))
   const { isLoggedIn, profile } = useAuth()
 
   // A soft shadow once the page moves, so the header separates from the content.
@@ -58,11 +60,7 @@ export function Header() {
               key={n.to}
               to={n.to}
               onClick={close}
-              aria-current={
-                path.startsWith(n.match) && (n.kind === undefined || n.kind === (new URLSearchParams(search).get('kind') ?? ''))
-                  ? 'page'
-                  : undefined
-              }
+              aria-current={active(n.match) ? 'page' : undefined}
             >
               {n.label}
             </Link>

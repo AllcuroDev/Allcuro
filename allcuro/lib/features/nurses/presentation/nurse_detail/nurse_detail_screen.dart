@@ -12,7 +12,7 @@ import '../../../../core/utils/currency.dart';
 import '../../../partners/data/nearby.dart';
 import '../../../partners/data/partner_reviews.dart';
 import '../../data/models/nurse.dart';
-import '../quick_booking/nurse_quick_booking_screen.dart' show bookingPath;
+import '../../../booking/slot_sheet.dart';
 import 'nurse_detail_view_model.dart';
 
 /// Ports `src/routes/nurses.$nurseId.tsx`. Families see only the basics:
@@ -81,8 +81,8 @@ class _NurseDetail extends ConsumerWidget {
 
   const _NurseDetail({required this.nurse, required this.path});
 
-  /// Opens the booking with this professional. Login is asked inside it, after the professional step.
-  void _handleBookingGuard(BuildContext context, WidgetRef ref) => context.push(bookingPath(nurse: nurse.id));
+  /// Service and slot in a sheet, then login (if needed) and the checkout.
+  void _handleBookingGuard(BuildContext context, WidgetRef ref) => bookProfessional(context, ref, nurse);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

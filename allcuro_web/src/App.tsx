@@ -6,7 +6,7 @@ import { CentresAndAdvice, ExpressBanner } from './components/HomeSections'
 import { LoginDialog } from './components/LoginDialog'
 import { Faq, Footer, HowItWorks } from './components/Sections'
 import { Toaster } from './components/ui'
-import { ALL_SLUG, categories, serviceHref } from './data/categories'
+import { ALL_SLUG, categories, categoryById, serviceHref, servicePickPath } from './data/categories'
 import { centreById, equipmentById, nurseById } from './data/providers'
 import { getServices } from './state/catalog'
 import { useContentStatus } from './state/content'
@@ -17,13 +17,13 @@ import { BookingDetailPage, BookingsPage } from './pages/BookingsPages'
 import { ReceiptPage } from './pages/ReceiptPage'
 import { CategoryPage, NotFound } from './pages/CategoryPage'
 import { CentreBookingPage, CentrePage, CentresPage } from './pages/CentresPages'
-import { EquipmentCheckoutPage, EquipmentPage } from './pages/EquipmentPages'
+import { EquipmentPage } from './pages/EquipmentPages'
+import { CheckoutPage } from './pages/CheckoutPage'
+import { Redirect } from './components/Redirect'
 import { CentresComingSoonPage, MedicinesComingSoonPage } from './pages/ComingSoonPage'
 import { features } from './data/features'
 import { DeleteAccountPage, PrivacyPage, TermsPage } from './pages/LegalPages'
-import { NurseBookingPage } from './pages/NurseBookingPage'
 import { NursePage, NursesPage } from './pages/NursesPages'
-import { ServicePage } from './pages/ServicePage'
 import { useReveal, useSpotlight } from './motion'
 import { usePath } from './router'
 
@@ -47,6 +47,16 @@ function Home() {
   )
 }
 
+/** Where an old `/book-nurse?…` link goes now. */
+function oldBookingTarget() {
+  const q = new URLSearchParams(window.location.search)
+  const service = q.get('service')
+  const nurse = q.get('nurse')
+  if (service) return `/service/${encodeURIComponent(service)}${q.get('sub') ? `?sub=${encodeURIComponent(q.get('sub')!)}` : ''}`
+  if (nurse) return `/nurses/${encodeURIComponent(nurse)}`
+  return q.get('kind') === 'doctor' ? '/services/doctor-care' : '/services/nursing'
+}
+
 /** Path patterns → page + tab title. The first match wins. */
 const routes: { pattern: RegExp; page: (id: string) => ReactNode; title: (id: string) => string | undefined }[] = [
   {
@@ -59,15 +69,20 @@ const routes: { pattern: RegExp; page: (id: string) => ReactNode; title: (id: st
   },
   {
     pattern: /^\/service\/([\w-]+)$/,
-    // A redirected service (e.g. Physiotherapist → /services/physiotherapy) shows that page instead.
+    // A service opens its category with the service picked (its professionals beside the list);
+    // a redirected one (e.g. Physiotherapist → /services/physiotherapy) shows that page.
     page: (id) => {
       const to = serviceHref(id)
-      const slug = to.startsWith('/services/') ? to.slice('/services/'.length) : null
-      return slug ? <CategoryPage key={slug} slug={slug} /> : <ServicePage key={id} id={id} />
+      if (to.startsWith('/services/')) return <Redirect to={to} />
+      const s = getServices().find((x) => x.id === id)
+      const slug = s && categoryById[s.category]?.slug
+      return slug ? <Redirect to={servicePickPath(slug, id, new URLSearchParams(window.location.search).get('sub'))} /> : <NotFound />
     },
     title: (id) => getServices().find((s) => s.id === id)?.name,
   },
-  { pattern: /^\/book-nurse$/, page: () => <NurseBookingPage />, title: () => 'Book a Home Visit' },
+  // Old booking links: choosing now happens on the service and professional pages.
+  { pattern: /^\/book-nurse$/, page: () => <Redirect to={oldBookingTarget()} />, title: () => 'Book a Home Visit' },
+  { pattern: /^\/checkout$/, page: () => <CheckoutPage />, title: () => 'Checkout' },
   { pattern: /^\/nurses$/, page: () => <NursesPage />, title: () => 'Verified Nurses' },
   { pattern: /^\/nurses\/([\w-]+)$/, page: (id) => <NursePage id={id} />, title: (id) => nurseById(id)?.name },
   // Care centre booking isn't live yet (features.centres): every centre page shows "Coming soon".
@@ -84,7 +99,7 @@ const routes: { pattern: RegExp; page: (id: string) => ReactNode; title: (id: st
   { pattern: /^\/equipment$/, page: () => <EquipmentPage />, title: () => 'Medical Equipment on Rent' },
   {
     pattern: /^\/equipment\/([\w-]+)\/rent$/,
-    page: (id) => <EquipmentCheckoutPage key={id} id={id} />,
+    page: (id) => <Redirect to={`/equipment?rent=${encodeURIComponent(id)}`} />,
     title: (id) => equipmentById(id) && `Rent ${equipmentById(id)!.name}`,
   },
   // Medicine ordering isn't live yet: both pages show "Coming soon".
@@ -131,6 +146,7 @@ function CustomerSite({ path }: { path: string }) {
     document.title = label ? `${label} — ALLCURO` : HOME_TITLE
   }, [path, route, param, status])
 
+  const bare = path === '/checkout'
   let page
   if (status === 'loading') page = path === '/' ? <Home /> : <PageLoading />
   else if (route) page = route.page(param)
@@ -142,9 +158,10 @@ function CustomerSite({ path }: { path: string }) {
       <a href="#main" className="skip-link">
         Skip to content
       </a>
-      <Header />
+      {/* Checkout is its own minimal page: no site header or footer. */}
+      {!bare && <Header />}
       <main id="main">{page}</main>
-      <Footer />
+      {!bare && <Footer />}
       <LoginDialog />
       <Toaster />
     </>

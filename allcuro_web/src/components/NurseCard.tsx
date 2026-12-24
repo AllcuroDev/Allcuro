@@ -1,13 +1,12 @@
 import { useState } from 'react'
-import { bookingPath } from '../data/booking'
+import { ProBookSheet } from '../booking/ProBookSheet'
 import { kindLabel, lowestPrice, type Nurse } from '../data/providers'
 import { site } from '../data/site'
-import { inr, ratingText } from '../lib/format'
-import { navigate } from '../router'
+import { inr } from '../lib/format'
 import { ArrowIcon, ShieldIcon } from './Icons'
 import { Link } from './Link'
 import { availabilityText, listable } from '../state/nearby'
-import { Avatar, PartnerPhoto, Rating, Screen } from './ui'
+import { PartnerPhoto, Rating } from './ui'
 
 /** An approved partner on a list: photo, qualification, tags and the admin-set "from" price. */
 export function NurseCard({ nurse, serviceId }: { nurse: Nurse; serviceId?: string }) {
@@ -48,66 +47,7 @@ export function NurseCard({ nurse, serviceId }: { nurse: Nurse; serviceId?: stri
           </a>
         )}
       </div>
-      {slotOpen && <SlotSheet nurse={nurse} serviceId={serviceId} onClose={() => setSlotOpen(false)} />}
+      {slotOpen && <ProBookSheet nurse={nurse} serviceId={serviceId} onClose={() => setSlotOpen(false)} />}
     </article>
-  )
-}
-
-/** Pick one of the partner's rates + an arrival time (the app's _NurseSlotBookingSheet). */
-function SlotSheet({ nurse, serviceId, onClose }: { nurse: Nurse; serviceId?: string; onClose: () => void }) {
-  // Only the service the customer came from starts chosen; the time is picked on the booking page.
-  const [rate, setRate] = useState(() => nurse.shifts.findIndex((s) => s.serviceId && s.serviceId === serviceId))
-  const picked = rate >= 0 ? nurse.shifts[rate] : undefined
-
-  const proceed = () => {
-    if (!picked) return
-    // Replaces this page's entry, so Back from the booking form returns to the list.
-    // Login is asked inside the booking, right after the professional step.
-    navigate(bookingPath({ service: picked.serviceId ?? serviceId, nurse: nurse.id, option: picked.serviceId ?? `rate-${rate}` }), { replace: true })
-  }
-
-  return (
-    <Screen title={`Book ${nurse.name}`} onClose={onClose}>
-      <div className="slot-head">
-        <Avatar name={nurse.name} size={48} />
-        <div>
-          <h2>{nurse.name}</h2>
-          <p>
-            {[nurse.level, nurse.experience ? `${nurse.experience} yrs exp` : '', ratingText(nurse.rating, nurse.reviews)].filter(Boolean).join(' · ')}
-          </p>
-        </div>
-      </div>
-
-      <h3 className="sheet-label">Select a service</h3>
-      <div className="duration-grid">
-        {nurse.shifts.map((s, i) => (
-          <button
-            key={`${s.label}-${i}`}
-            type="button"
-            className={`duration-tile ${rate === i ? 'is-active' : ''}`}
-            aria-pressed={rate === i}
-            onClick={() => setRate(i)}
-          >
-            <strong>{s.label}</strong>
-            <span className="duration-price">
-              {s.mrp > s.price && <s className="muted">{inr(s.mrp)}</s>} {inr(s.price)}
-            </span>
-            <small>{s.unit}</small>
-          </button>
-        ))}
-      </div>
-
-      {nurse.isFreelance && <p className="avail-line">{availabilityText(nurse)}</p>}
-
-      <div className="sheet-total">
-        <div>
-          <strong>{picked ? inr(picked.price) : '—'}</strong>
-          <span>{picked?.label ?? 'Choose a service'}</span>
-        </div>
-        <button type="button" className="btn btn-primary" onClick={proceed} disabled={!picked}>
-          Confirm & Book <ArrowIcon size={16} />
-        </button>
-      </div>
-    </Screen>
   )
 }

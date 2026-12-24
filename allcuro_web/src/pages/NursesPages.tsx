@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { CheckIcon, ShieldIcon } from '../components/Icons'
 import { NearbyEmpty } from '../components/Nearby'
 import { NurseCard } from '../components/NurseCard'
-import { bookingPath } from '../data/booking'
+import { ProBookSheet } from '../booking/ProBookSheet'
 import { ActionBar, PageHead, PageLoading, PartnerPhoto, Rating } from '../components/ui'
 import { kindLabel, lowestPrice, nurseById, nurseFilters, type Nurse } from '../data/providers'
 import { site } from '../data/site'
@@ -60,7 +60,7 @@ export function NursesPage() {
           </button>
         </div>
       ) : (
-        <NearbyEmpty city={nearby.city} onBook={() => navigate(bookingPath({}))} />
+        <NearbyEmpty city={nearby.city} onBook={() => navigate('/services/nursing')} />
       )}
     </div>
   )
@@ -75,13 +75,14 @@ const CHECKS = ['Police verified', 'Medically fit', 'Reference checked']
 export function NursePage({ id }: { id: string }) {
   const nurse = nurseById(id)
   const reviews = usePartnerReviews(id)
+  const [booking, setBooking] = useState(false)
   if (!nurse) return <NotFound />
   const from = lowestPrice(nurse)
   const bookable = listable(nurse)
   const upcoming = nurse.windows.filter((w) => w.end > new Date()).slice(0, 6)
 
-  // Login is asked inside the booking, right after the professional step.
-  const book = () => navigate(bookingPath({ nurse: nurse.id }))
+  // Their rates and a time in a sheet, then Continue → checkout.
+  const book = () => setBooking(true)
 
   return (
     <>
@@ -196,6 +197,7 @@ export function NursePage({ id }: { id: string }) {
           </a>
         </ActionBar>
       )}
+      {booking && <ProBookSheet nurse={nurse} onClose={() => setBooking(false)} />}
     </>
   )
 }

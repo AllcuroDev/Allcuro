@@ -1,12 +1,22 @@
 import { useEffect } from 'react'
 import { Link } from '../components/Link'
 import { ServiceGridExplorer } from '../components/ServiceGridExplorer'
-import { ALL_SLUG, categories, categoryPath } from '../data/categories'
-import { navigate } from '../router'
+import { ALL_SLUG, categories, categoryPath, servicePickPath } from '../data/categories'
+import { navigate, useQuery } from '../router'
+
+// Whether the open service was picked from this list (then closing it goes Back to the list).
+let pickedHere = false
 
 export function CategoryPage({ slug }: { slug: string }) {
   const isAll = slug === ALL_SLUG
   const category = categories.find((c) => c.slug === slug)
+  const serviceId = useQuery('service')
+  const subId = useQuery('sub')
+
+  // Phones show the professionals in place of the list: start them at the top.
+  useEffect(() => {
+    if (serviceId && window.matchMedia('(max-width: 767px)').matches) window.scrollTo({ top: 0 })
+  }, [serviceId])
 
   // /services/care-centres has no service list; send old links to its page.
   const redirect = category?.href
@@ -31,6 +41,19 @@ export function CategoryPage({ slug }: { slug: string }) {
         initialSlug={slug}
         onCategoryChange={(newSlug) => {
           navigate(categoryPath(newSlug))
+        }}
+        selectedId={serviceId}
+        subId={subId}
+        // The first pick adds a history entry (Back returns to the list); switching service replaces it.
+        onPick={(id) => {
+          if (!serviceId) pickedHere = true
+          navigate(servicePickPath(slug, id), { replace: !!serviceId })
+        }}
+        onSub={(id) => navigate(servicePickPath(slug, serviceId, id), { replace: true })}
+        onClear={() => {
+          if (pickedHere) window.history.back()
+          else navigate(categoryPath(slug), { replace: true })
+          pickedHere = false
         }}
       />
 

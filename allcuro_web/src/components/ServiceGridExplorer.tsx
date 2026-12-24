@@ -1,15 +1,24 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { ArtTile, IconTile } from './CareIcon'
-import { ArrowIcon, ClockIcon, SearchIcon } from './Icons'
-import { ALL_SLUG, categories, categoryById, inCategory, serviceHref } from '../data/categories'
+import { ArrowIcon, CheckIcon, ClockIcon, SearchIcon } from './Icons'
+import { ALL_SLUG, categories, categoryById, inCategory, SERVICE_REDIRECTS } from '../data/categories'
 import { navigate } from '../router'
 import { useCategoryImages, useServices } from '../state/catalog'
 import type { Service } from '../data/types'
+import { ProsPanel } from '../booking/ProsPanel'
+import { Sheet } from '../booking/Sheet'
+import { useIsMobile } from '../booking/media'
 
 interface Props {
   initialSlug?: string
   onCategoryChange?: (slug: string) => void
   id?: string
+  /** The service whose professionals are shown (desktop: beside the list; phones: instead of it). */
+  selectedId?: string | null
+  subId?: string | null
+  onPick?: (serviceId: string) => void
+  onSub?: (subId: string) => void
+  onClear?: () => void
 }
 
 // "All Services" leads the dock, then each care type (built per render: categories load from Supabase).
@@ -22,7 +31,14 @@ export function ServiceGridExplorer({
   initialSlug = 'nursing',
   onCategoryChange,
   id = 'services-explorer',
+  selectedId,
+  subId = null,
+  onPick,
+  onSub,
+  onClear,
 }: Props) {
+  const mobile = useIsMobile()
+  const [changing, setChanging] = useState(false)
   const [activeSlug, setActiveSlug] = useState<string>(initialSlug)
   const [searchQuery, setSearchQuery] = useState('')
   const [activeSubcat, setActiveSubcat] = useState<string>('all')
@@ -82,6 +98,53 @@ export function ServiceGridExplorer({
       return matchesSubcat && matchesSearch
     })
   }, [categoryServices, activeSubcat, searchQuery])
+
+  const selected = selectedId ? services.find((s) => s.id === selectedId) : undefined
+  // A service that opens another page (Physiotherapist → the physiotherapy list) goes there.
+  const pick = (s: Service) => {
+    const to = SERVICE_REDIRECTS[s.id]
+    if (to) return navigate(to)
+    setChanging(false)
+    if (onPick) onPick(s.id)
+    else navigate(`/service/${s.id}`)
+  }
+
+  // Phones: the chosen service's professionals take the whole screen, with
+  // "Change service" opening the category's list from the top.
+  if (selected && mobile)
+    return (
+      <section className="services-explorer-section sx-mobile-pick" id={id}>
+        <div className="container">
+          <ProsPanel
+            key={selected.id}
+            service={selected}
+            subId={subId}
+            onSub={(x) => onSub?.(x)}
+            layout="full"
+            onClose={() => onClear?.()}
+            onChangeService={() => setChanging(true)}
+          />
+        </div>
+        {changing && (
+          <Sheet from="top" title="Change service" subtitle={isAll ? 'All Services' : currentCategory?.label} onClose={() => setChanging(false)}>
+            <div className="sx-change-list">
+              {categoryServices.map((s) => (
+                <button key={s.id} type="button" className={`sx-change-item ${s.id === selected.id ? 'is-on' : ''}`} onClick={() => pick(s)}>
+                  <IconTile name={s.icon} image={s.imageUrl} wash={(categoryById[s.category] ?? categories[0]).wash} size="40px" />
+                  <span className="sx-change-text">
+                    <strong>{s.name}</strong>
+                    <small>
+                      {s.duration} · {s.price}
+                    </small>
+                  </span>
+                  {s.id === selected.id && <CheckIcon size={18} />}
+                </button>
+              ))}
+            </div>
+          </Sheet>
+        )}
+      </section>
+    )
 
   const title = isAll ? 'All Services' : currentCategory?.label
   const blurb = isAll
@@ -159,6 +222,8 @@ export function ServiceGridExplorer({
           </span>
         </div>
 
+        <div className={`sx-layout ${selected ? 'has-pick' : ''}`}>
+        <div className="sx-list">
         {filteredServices.length > 0 ? (
           <div className="services-grid">
             {filteredServices.map((service, index) => (
@@ -166,7 +231,8 @@ export function ServiceGridExplorer({
                 key={service.id}
                 service={service}
                 index={index}
-                onSelect={() => navigate(serviceHref(service.id))}
+                selected={service.id === selected?.id}
+                onSelect={() => pick(service)}
               />
             ))}
           </div>
@@ -185,22 +251,30 @@ export function ServiceGridExplorer({
             </button>
           </div>
         )}
+        </div>
+        {selected && (
+          <aside className="sx-pros" aria-label={`${selected.name}: choose a professional`}>
+            <ProsPanel key={selected.id} service={selected} subId={subId} onSub={(x) => onSub?.(x)} layout="side" onClose={() => onClear?.()} />
+          </aside>
+        )}
+        </div>
       </div>
 
     </section>
   )
 }
 
-function ServiceCard({ service: s, index, onSelect }: { service: Service; index: number; onSelect: () => void }) {
+function ServiceCard({ service: s, index, selected, onSelect }: { service: Service; index: number; selected?: boolean; onSelect: () => void }) {
   const cat = categoryById[s.category] ?? categories[0]
 
   return (
     <button
       type="button"
-      className="service-card spotlight"
+      className={`service-card spotlight ${selected ? 'is-on' : ''}`}
+      aria-pressed={selected}
       style={{ '--i': index % 12 } as React.CSSProperties}
       onClick={onSelect}
-      aria-label={`${s.name}, ${s.price}. View details`}
+      aria-label={`${s.name}, ${s.price}. See professionals`}
     >
       <IconTile name={s.icon} image={s.imageUrl} wash={cat.wash} size="var(--card-icon)" />
       <span className="card-body">

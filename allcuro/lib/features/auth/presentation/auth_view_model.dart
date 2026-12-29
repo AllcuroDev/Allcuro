@@ -65,18 +65,25 @@ class AuthViewModel extends StateNotifier<AuthState> {
     required String email,
     required String city,
     required String emergencyContact,
+    bool? whatsappOptIn,
   }) async {
     await _repository.completeOnboarding(
       name: name,
       email: email,
       city: city,
       emergencyContact: emergencyContact,
+      whatsappOptIn: whatsappOptIn,
     );
     final profile = await _repository.getUserProfile();
     state = state.copyWith(
       status: AuthStatus.onboarded,
       userProfile: profile,
     );
+  }
+
+  Future<void> setWhatsappUpdates(bool on) async {
+    await _repository.setWhatsappUpdates(on);
+    state = state.copyWith(userProfile: await _repository.getUserProfile());
   }
 
   Future<void> logout() async {

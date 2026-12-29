@@ -339,9 +339,20 @@ begin
     when 'confirmed' then
       perform notify(new.customer_id, 'customer', 'order', 'Order confirmed · ' || new.code, new.title, new.id, link, p_event => 'order_confirmed');
     when 'completed' then
-      perform notify(new.customer_id, 'customer', 'order',
-        case when new.type = 'visit' then 'Visit completed — view the report' else 'Order completed' end,
-        'Tell us how it went: rate your booking.', new.id, link, p_event => 'booking_completed');
+      -- Visits have their own event: that email carries the report + bill PDFs.
+      if new.type = 'visit' then
+        perform notify(new.customer_id, 'customer', 'order',
+          case when new.report is not null then 'Visit completed — view the report' else 'Visit completed' end,
+          'Tell us how it went: rate your booking.', new.id, link, p_event => 'visit_completed');
+        if new.report is not null then
+          perform notify(partner_user, 'partner', 'visit', 'Visit completed · ' || new.code,
+            'The visit report is saved. You can open it any time from this visit.', new.id,
+            '/nurse/visits/' || new.id, p_event => 'visit_completed_partner');
+        end if;
+      else
+        perform notify(new.customer_id, 'customer', 'order', 'Order completed',
+          'Tell us how it went: rate your booking.', new.id, link, p_event => 'booking_completed');
+      end if;
     when 'cancelled' then
       perform notify(new.customer_id, 'customer', 'order', 'Booking cancelled · ' || new.code,
         coalesce(nullif(new.cancel_reason, ''), 'Our care desk will contact you about the refund.'), new.id, link, p_event => 'booking_cancelled');
@@ -407,6 +418,82 @@ end $$;
 drop trigger if exists partners_notify on public.partners;
 create trigger partners_notify after update of status, is_active on public.partners
   for each row execute procedure public.partners_notify();
+
+-- PROFILE UPDATED ---------------------------------------------------------------
+-- Tells people their details changed (inbox + the profile_updated /
+-- partner_profile_updated emails). One notification per 10 minutes and title,
+-- so a run of quick edits doesn't send several.
+create or replace function public.notify_profile_change(
+  p_user uuid, p_audience text, p_title text, p_body text, p_event text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from notifications where user_id = p_user and event = p_event and title = p_title
+             and created_at > now() - interval '10 minutes') then
+    return;
+  end if;
+  perform notify(p_user, p_audience, 'account', p_title, p_body, null,
+    case when p_audience = 'customer' then '/profile' else '' end, p_event => p_event);
+end $$;
+revoke all on function public.notify_profile_change(uuid, text, text, text, text) from public, anon, authenticated;
+
+-- Customer edits their own details (not first-time setup, not server jobs).
+create or replace function public.profiles_notify_update()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  changed text[] := '{}';
+begin
+  if auth.uid() is distinct from new.id or coalesce(old.full_name, '') in ('', 'Member')
+     or new.role = 'admin' or exists (select 1 from admin_staff where user_id = new.id) then
+    return new;
+  end if;
+  if new.full_name is distinct from old.full_name then changed := changed || 'name'::text; end if;
+  if coalesce(new.email, '') <> coalesce(old.email, '') then changed := changed || 'email'::text; end if;
+  if coalesce(new.city, '') <> coalesce(old.city, '') then changed := changed || 'care location'::text; end if;
+  if coalesce(new.emergency_contact, '') <> coalesce(old.emergency_contact, '') then
+    changed := changed || 'emergency contact'::text;
+  end if;
+  if array_length(changed, 1) is null then return new; end if;
+  perform notify_profile_change(new.id, 'customer', 'Your profile was updated',
+    'Changed: ' || array_to_string(changed, ', ') || '. If this wasn''t you, contact the ALLCURO care desk.',
+    'profile_updated');
+  return new;
+end $$;
+revoke all on function public.profiles_notify_update() from public, anon, authenticated;
+drop trigger if exists profiles_notify_update on public.profiles;
+create trigger profiles_notify_update after update of full_name, email, city, emergency_contact on public.profiles
+  for each row execute procedure public.profiles_notify_update();
+
+-- Approved partner's public profile or bank details changed, by them or by an
+-- ALLCURO admin. Duty switch, beds, prices and ratings don't count.
+create or replace function public.partners_notify_update()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  who text := case when auth.uid() = new.user_id then 'You' else 'ALLCURO' end;
+  -- [the columns families see, plus the partner's own contact email]
+  cols text[] := array['display_name', 'photo_url', 'headline', 'bio', 'city', 'locality', 'languages', 'skills',
+    'highlights', 'qualification', 'specialisations', 'experience_years', 'employment_type', 'centre_type',
+    'staff_ratio', 'services_included', 'room_types', 'photos', 'food_menu', 'licence_no', 'email'];
+begin
+  if auth.uid() is null or coalesce(current_setting('allcuro.system', true), '') = 'on'
+     or old.status <> 'approved' or new.status <> 'approved' then
+    return new;
+  end if;
+  if exists (select 1 from unnest(cols) c where to_jsonb(new)->c is distinct from to_jsonb(old)->c) then
+    perform notify_profile_change(new.user_id, 'partner', 'Your public profile was updated',
+      who || ' updated your public profile. If something looks wrong, contact the ALLCURO care desk.',
+      'partner_profile_updated');
+  end if;
+  if new.bank is distinct from old.bank then
+    perform notify_profile_change(new.user_id, 'partner', 'Your bank details were updated',
+      who || ' changed the bank details used for your payouts. If this wasn''t expected, contact the ALLCURO care desk right away.',
+      'partner_profile_updated');
+  end if;
+  return new;
+end $$;
+revoke all on function public.partners_notify_update() from public, anon, authenticated;
+drop trigger if exists partners_notify_update on public.partners;
+create trigger partners_notify_update after update on public.partners
+  for each row execute procedure public.partners_notify_update();
 
 -- Payout paid → the partner's inbox.
 create or replace function public.payouts_notify()

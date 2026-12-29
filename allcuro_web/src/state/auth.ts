@@ -16,6 +16,8 @@ export interface Profile {
   city: string
   emergencyContact: string
   kycTier: 'light' | 'id_verified'
+  /** Agreed to WhatsApp updates (profiles.whatsapp_opt_in); undefined until loaded. */
+  whatsapp?: boolean
   /** Signed in with a partner account (nurse, doctor, physiotherapist or care centre). */
   isPartner?: boolean
 }
@@ -44,6 +46,7 @@ interface ProfileRow {
   city: string | null
   emergency_contact: string | null
   kyc_status: string | null
+  whatsapp_opt_in: boolean | null
   role: string | null
 }
 
@@ -55,7 +58,7 @@ async function loadProfile(userId: string, phoneFallback = '') {
   if (!supabase) return 'authenticated' as const
   const { data } = await supabase
     .from('profiles')
-    .select('full_name, phone, email, city, emergency_contact, kyc_status, role')
+    .select('full_name, phone, email, city, emergency_contact, kyc_status, role, whatsapp_opt_in')
     .eq('id', userId)
     .maybeSingle<ProfileRow>()
   // A partner who hasn't picked a role yet still has a partners row.
@@ -73,6 +76,7 @@ async function loadProfile(userId: string, phoneFallback = '') {
     city: name ? (data?.city ?? '') : '',
     emergencyContact: data?.emergency_contact ?? '',
     kycTier: data?.kyc_status === 'verified' ? 'id_verified' : 'light',
+    whatsapp: data ? data.whatsapp_opt_in === true : undefined,
     isPartner,
   }
   const status: AuthStatus = profile.name && profile.city ? 'onboarded' : 'authenticated'
@@ -128,7 +132,8 @@ export const onboardingCities = [
   'Jubilee Hills, Hyderabad',
 ]
 
-export async function completeOnboarding(details: Pick<Profile, 'name' | 'email' | 'city' | 'emergencyContact'>) {
+/** `whatsapp` is written only when given (first-time setup asks for it). */
+export async function completeOnboarding(details: Pick<Profile, 'name' | 'email' | 'city' | 'emergencyContact' | 'whatsapp'>) {
   if (!details.name.trim()) throw new AuthError('Please enter your full name.')
   if (!details.city.trim()) throw new AuthError('Please select your city / area.')
   if (!supabase) throw new AuthError('Sign-in is unavailable right now.')
@@ -142,6 +147,7 @@ export async function completeOnboarding(details: Pick<Profile, 'name' | 'email'
       email: details.email.trim() || null,
       city: details.city.trim(),
       emergency_contact: details.emergencyContact.trim() || null,
+      ...(details.whatsapp === undefined ? {} : { whatsapp_opt_in: details.whatsapp }),
     })
     .eq('id', userId)
   if (error) throw new AuthError('Could not save your profile. Please try again.')
@@ -153,8 +159,20 @@ export async function completeOnboarding(details: Pick<Profile, 'name' | 'email'
       email: details.email.trim(),
       city: details.city.trim(),
       emergencyContact: details.emergencyContact.trim(),
+      ...(details.whatsapp === undefined ? {} : { whatsapp: details.whatsapp }),
     },
   }))
+}
+
+/** Turns WhatsApp updates on or off for the signed-in person. */
+export async function setWhatsappUpdates(on: boolean) {
+  if (!supabase) throw new AuthError('This is unavailable right now.')
+  const { data: session } = await supabase.auth.getSession()
+  const userId = session.session?.user.id
+  if (!userId) throw new AuthError('Your session has expired. Please sign in again.')
+  const { error } = await supabase.from('profiles').update({ whatsapp_opt_in: on }).eq('id', userId)
+  if (error) throw new AuthError('Could not save. Please try again.')
+  auth.set((s) => (s.profile ? { ...s, profile: { ...s.profile, whatsapp: on } } : s))
 }
 
 export const setKycTier = (kycTier: Profile['kycTier']) =>

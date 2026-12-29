@@ -285,6 +285,28 @@ end $$;
 revoke all on function public.partner_set_services(uuid, jsonb) from public, anon;
 grant execute on function public.partner_set_services(uuid, jsonb) to authenticated;
 
+-- Services a partner adds, drops or re-ticks are part of the public profile
+-- (features.sql partners_notify_update sends the same notice for the other columns).
+create or replace function public.offerings_notify_update()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  p partners;
+begin
+  if auth.uid() is null then return null; end if;
+  select * into p from partners where id = case when tg_op = 'DELETE' then old.partner_id else new.partner_id end;
+  if found and p.status = 'approved' then
+    perform notify_profile_change(p.user_id, 'partner', 'Your public profile was updated',
+      case when auth.uid() = p.user_id then 'You' else 'ALLCURO' end
+        || ' updated your public profile. If something looks wrong, contact the ALLCURO care desk.',
+      'partner_profile_updated');
+  end if;
+  return null;
+end $$;
+revoke all on function public.offerings_notify_update() from public, anon, authenticated;
+drop trigger if exists offerings_notify_update on public.partner_offerings;
+create trigger offerings_notify_update after insert or delete or update of sub_service_ids on public.partner_offerings
+  for each row execute procedure public.offerings_notify_update();
+
 -- ------------------------------------------------------------------------------
 -- 6. OPEN SLOTS (the slot picker on the professional list)
 -- ------------------------------------------------------------------------------

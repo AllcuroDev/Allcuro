@@ -45,7 +45,7 @@ export const legalLinkLabels: Record<LegalLink, string> = {
 
 export const privacyPolicy: LegalDoc = {
   "title": "Privacy Policy",
-  "lastUpdated": "7 December 2026",
+  "lastUpdated": "29 December 2026",
   "intro": [
     "ALLCURO runs a home-healthcare marketplace in India through its website and its customer and partner apps (together, the \"Platform\"). Families use the Platform to book home visits by verified nurses, doctors and physiotherapists, care-centre admissions and medical equipment on rent. Healthcare professionals and care centres (\"Partners\") use it to receive and manage that work.",
     "This Privacy Policy explains what personal data we collect, why we collect it, who we share it with and the choices and rights you have. It is published under the Information Technology Act, 2000 and the Information Technology (Reasonable Security Practices and Procedures and Sensitive Personal Data or Information) Rules, 2011, and is written to meet the Digital Personal Data Protection Act, 2023 (\"DPDP Act\"). For the purposes of the DPDP Act, ALLCURO is the Data Fiduciary for the personal data described here.",
@@ -113,7 +113,7 @@ export const privacyPolicy: LegalDoc = {
     {
       "heading": "5. Health information",
       "body": [
-        "Health information, such as the patient's conditions, care needs and Vital Signs & Visit Reports, is sensitive personal data. We collect only what is needed to deliver the care you book. It is shown only to you, to the Partner assigned to your booking and to authorised ALLCURO care-desk staff who need it to coordinate care or handle an emergency.",
+        "Health information, such as the patient's conditions, care needs and Vital Signs & Visit Reports, is sensitive personal data. We collect only what is needed to deliver the care you book. When a visit is completed, the report is emailed as a PDF to you and to the Partner who made the visit, if we have your email addresses. It is never sent on WhatsApp. It is shown only to you, to the Partner assigned to your booking and to authorised ALLCURO care-desk staff who need it to coordinate care or handle an emergency.",
         "Visit reports are records written by the care professional. They are not a diagnosis or prescription by ALLCURO, and they do not replace a consultation with your doctor."
       ]
     },
@@ -134,7 +134,7 @@ export const privacyPolicy: LegalDoc = {
         [
           "The assigned Partner: when a booking is assigned, the Partner sees the patient's details, the care address, the contact number for the visit and the care notes needed to do the visit.",
           "Customers: families see a Partner's public profile (name, photo, qualifications, experience, ratings) and, during a visit, the Partner's live location.",
-          "Service providers who process data on our behalf, under contract: Supabase (hosting, database, sign-in and file storage), Twilio (sending SMS one-time passwords), Cashfree Payments (payment processing, refunds and payouts) and Google Maps (maps, address search and location).",
+          "Service providers who process data on our behalf, under contract: Supabase (hosting, database, sign-in and file storage), Twilio (sending SMS one-time passwords), Brevo (sending emails), Meta Platforms (WhatsApp messages, only if you turn on WhatsApp updates), Cashfree Payments (payment processing, refunds and payouts) and Google Maps (maps, address search and location).",
           "Authorities: government, regulators, courts or law-enforcement agencies, when required by law or to protect someone's life or safety.",
           "A successor business, if ALLCURO is merged, acquired or restructured, subject to this policy."
         ],

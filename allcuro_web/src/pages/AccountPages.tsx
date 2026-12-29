@@ -8,6 +8,7 @@ import { toast } from '../lib/toast'
 import { site } from '../data/site'
 import { formatPhone } from '../lib/format'
 import { navigate, useQuery } from '../router'
+import { WhatsappRow } from '../components/WhatsappUpdates'
 import { completeOnboarding, logout, onboardingCities, useAuth } from '../state/auth'
 import { isActive, useOrders } from '../state/orders'
 import { fullAddress, useLocation } from '../state/location'
@@ -156,6 +157,7 @@ export function ProfilePage() {
               <strong>ID verification</strong>
               <span>{verified ? 'Verified' : 'Unlocks live-in bookings'}</span>
             </button>
+            <WhatsappRow />
             <a className="menu-row" href={site.phoneHref}>
               <strong>Help & SOS</strong>
               <span>24/7 · {site.phoneDisplay}</span>

@@ -40,6 +40,7 @@ class AuthService {
   static const _userEmailKey = 'auth.customer_email';
   static const _userCityKey = 'auth.customer_city';
   static const _emergencyContactKey = 'auth.customer_emergency_contact';
+  static const _whatsappKey = 'auth.customer_whatsapp'; // 'on', 'off'; absent = not known
   static const _kycTierKey = 'auth.customer_kyc_tier'; // 'light', 'id_verified'
 
   static const _profileKeys = [
@@ -48,6 +49,7 @@ class AuthService {
     _userEmailKey,
     _userCityKey,
     _emergencyContactKey,
+    _whatsappKey,
     _kycTierKey,
   ];
 
@@ -85,6 +87,7 @@ class AuthService {
       'email': prefs.getString(_userEmailKey) ?? '',
       'city': prefs.getString(_userCityKey) ?? '',
       'emergencyContact': prefs.getString(_emergencyContactKey) ?? '',
+      'whatsapp': prefs.getString(_whatsappKey) ?? '',
       'kycTier': prefs.getString(_kycTierKey) ?? 'light',
     };
     map.removeWhere((_, v) => v.isEmpty);
@@ -131,6 +134,7 @@ class AuthService {
     required String email,
     required String city,
     required String emergencyContact,
+    bool? whatsappOptIn,
   }) async {
     final client = supabaseOrNull;
     if (client != null) {
@@ -144,6 +148,7 @@ class AuthService {
           'email': email.trim().isEmpty ? null : email.trim(),
           'city': city.trim(),
           'emergency_contact': emergencyContact.trim().isEmpty ? null : emergencyContact.trim(),
+          'whatsapp_opt_in': ?whatsappOptIn,
         }).eq('id', userId);
       } catch (_) {
         throw const AuthException('Could not save your profile. Please try again.');
@@ -154,7 +159,24 @@ class AuthService {
     await prefs.setString(_userEmailKey, email.trim());
     await prefs.setString(_userCityKey, city.trim());
     await prefs.setString(_emergencyContactKey, emergencyContact.trim());
+    if (whatsappOptIn != null) await prefs.setString(_whatsappKey, whatsappOptIn ? 'on' : 'off');
     await prefs.setBool(_onboardedKey, true);
+  }
+
+  /// Turns WhatsApp updates on or off (`profiles.whatsapp_opt_in`).
+  Future<void> setWhatsappUpdates(bool on) async {
+    final client = supabaseOrNull;
+    if (client != null) {
+      final userId = PhoneAuth.currentUserId;
+      if (userId == null) throw const AuthException('Your session has expired. Please sign in again.');
+      try {
+        await client.from('profiles').update({'whatsapp_opt_in': on}).eq('id', userId);
+      } catch (_) {
+        throw const AuthException('Could not save. Please try again.');
+      }
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_whatsappKey, on ? 'on' : 'off');
   }
 
   Future<void> setKycTier(String tier) async {
@@ -178,7 +200,7 @@ class AuthService {
     if (client == null) return;
     final row = await client
         .from('profiles')
-        .select('full_name, phone, email, city, emergency_contact, kyc_status')
+        .select('full_name, phone, email, city, emergency_contact, kyc_status, whatsapp_opt_in')
         .eq('id', userId)
         .maybeSingle();
     final rawName = (row?['full_name'] as String?)?.trim() ?? '';
@@ -197,6 +219,7 @@ class AuthService {
     await put(_userEmailKey, (row?['email'] as String?) ?? '');
     await put(_userCityKey, city);
     await put(_emergencyContactKey, (row?['emergency_contact'] as String?) ?? '');
+    await put(_whatsappKey, row == null ? '' : (row['whatsapp_opt_in'] == true ? 'on' : 'off'));
     await prefs.setString(_kycTierKey, row?['kyc_status'] == 'verified' ? 'id_verified' : 'light');
     await prefs.setBool(_onboardedKey, name.isNotEmpty && city.isNotEmpty);
   }

@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { toast } from '../lib/toast'
 import { PR } from './routes'
 import { refreshPartner, setCentreStatus, setPractitionerStatus, usePartnerSession, usesNurseShell } from './session'
+import { ContactCard } from './ContactCard'
 import { ChipGroup, PBadge, PBody, PCard, PField, PPageHead, Toggle } from './ui'
 import { DoctorServicePicker } from './DoctorServicePicker'
 import { picksProblem, picksToTags, saveServicePicks, useDoctorCatalog, type ServicePicks } from './doctorServices'
@@ -69,6 +70,7 @@ interface Row {
   photos: string[]
   food_menu: string
   licence_no: string
+  email: string
   public_phone: string
   price_per_day: number | null
   price_per_month: number | null
@@ -114,6 +116,7 @@ const EDITABLE: (keyof Row)[] = [
   'photos',
   'food_menu',
   'licence_no',
+  'email',
 ]
 
 async function uploadImage(bucket: 'avatars' | 'centre-photos', file: File) {
@@ -235,10 +238,12 @@ export function PublicProfilePage() {
       const problem = picksProblem(doctorCatalog, picks)
       if (problem) return setError(problem)
     }
+    if (row.email?.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email.trim())) return setError('Enter a valid email address, or leave it empty.')
     setError('')
     setBusy(true)
     const patch = Object.fromEntries(EDITABLE.map((k) => [k, row[k]]))
     patch.highlights = lines(highlights)
+    patch.email = (row.email ?? '').trim().toLowerCase()
     // Doctors' tags for families = the areas they ticked.
     if (isDoctor && doctorCatalog?.length) patch.specialisations = picksToTags(doctorCatalog, picks)
     const { error: saveError } = await supabase.from('partners').update(patch).eq('id', row.id)
@@ -349,6 +354,8 @@ export function PublicProfilePage() {
             <Toggle checked={row.is_available} onChange={(v) => set('is_available', v)} label="Available" />
           </div>
         </PCard>
+
+        <ContactCard email={row.email ?? ''} onEmail={(v) => set('email', v)} />
 
         {!isCentre && (
           <PCard as="section" className="pp-section">

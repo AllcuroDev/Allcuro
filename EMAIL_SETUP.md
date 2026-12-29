@@ -64,12 +64,26 @@ footer with Privacy/Terms and the footer line set in the admin) unless the event
 3. Save and **activate** the template, note its id (#3 etc.), test it from the admin's
    *Send a test email* box with that id, then enter the id in the event's *Template* column.
 
+## Emails with PDFs
+
+| Event | Goes to | Attached |
+| --- | --- | --- |
+| Visit completed (`visit_completed`) | customer | visit report + payment receipt |
+| Visit completed (`visit_completed_partner`) | partner | visit report only |
+
+The `email` function makes the PDFs (`functions/_shared/pdf.ts`). A visit an admin closes without a report sends the
+customer the receipt only, and the partner nothing. If a PDF can't be made, the email still goes and the log says so.
+With a Brevo template on these events, send yourself a real one first to check the attachments arrive.
+
+`profile_updated` / `partner_profile_updated` go out when a customer's details, or an approved partner's public
+profile or bank details, change: at most one per 10 minutes.
+
 ## Who receives what
 
 | Audience | Address used |
 | --- | --- |
 | Customers | `profiles.email` (asked at sign-up / Edit profile) |
-| Partners | `partners.email`, else `profiles.email` |
+| Partners | `partners.email` (Public profile → How we reach you; centres also at sign-up), else `profiles.email` |
 | Admin team | `profiles.email` of admins / staff with the matching section (SOS → Live Ops, centre responses → Orders) |
 
 No address → no email (logged as "skipped" only when the trigger had already queued it).

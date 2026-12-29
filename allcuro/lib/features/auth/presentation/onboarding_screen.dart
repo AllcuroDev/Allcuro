@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../location/presentation/location_view_model.dart';
 import '../data/auth_service.dart';
+import '../../profile/presentation/whatsapp_updates.dart';
 import 'auth_view_model.dart';
 import 'onboarding_view_model.dart';
 
@@ -22,6 +23,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _emergencyController = TextEditingController();
+  bool _whatsapp = false;
   /// '' until detected from the phone's location or chosen.
   String _selectedCity = '';
   bool _detecting = false;
@@ -91,6 +93,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     _nameController.text = profile['name'] ?? '';
     _emailController.text = profile['email'] ?? '';
     _emergencyController.text = profile['emergencyContact'] ?? '';
+    _whatsapp = profile['whatsapp'] == 'on';
     final city = profile['city'] ?? '';
     if (city.isNotEmpty) {
       _selectedCity = city;
@@ -381,6 +384,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   ),
                 ),
 
+                const SizedBox(height: 12),
+                WhatsappConsent(
+                  value: _whatsapp,
+                  onChanged: (v) => setState(() => _whatsapp = v),
+                  color: AppColors.primaryForeground,
+                  checkColor: AppColors.primary,
+                ),
+
                 if (state.error != null) ...[
                   const SizedBox(height: 16),
                   Container(
@@ -423,6 +434,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               email: _emailController.text,
                               city: _selectedCity,
                               emergencyContact: _emergencyController.text,
+                              whatsappOptIn: _whatsapp,
                             );
                             if (ok && mounted) {
                               widget.onCompleted();

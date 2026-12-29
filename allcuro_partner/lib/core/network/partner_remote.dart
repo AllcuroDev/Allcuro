@@ -177,6 +177,33 @@ class PartnerRemote {
     return UploadedDoc(fileName: fileName, path: path, uploadedAt: now);
   }
 
+  /// Whether this account agreed to WhatsApp updates (`profiles.whatsapp_opt_in`,
+  /// one choice per login number); null when it can't be read.
+  static Future<bool?> whatsappOptIn() async {
+    final client = supabaseOrNull;
+    final uid = _userId;
+    if (client == null || uid == null) return null;
+    try {
+      final row = await client.from('profiles').select('whatsapp_opt_in').eq('id', uid).maybeSingle();
+      return row?['whatsapp_opt_in'] as bool?;
+    } catch (e) {
+      debugPrint('[partners] whatsapp choice not read: $e');
+      return null;
+    }
+  }
+
+  static Future<void> setWhatsappOptIn(bool on) async {
+    final client = supabaseOrNull;
+    final uid = _userId;
+    if (client == null || uid == null) throw const PartnerSaveException('Your session has expired. Please log in again.');
+    try {
+      await client.from('profiles').update({'whatsapp_opt_in': on}).eq('id', uid);
+    } catch (e) {
+      debugPrint('[partners] whatsapp choice not saved: $e');
+      throw const PartnerSaveException('Could not save. Check your connection and try again.');
+    }
+  }
+
   /// Updates columns of the partner row [partnerId] directly (no upsert, no
   /// `details` merge) — like the web public profile's `partners.update(patch)`.
   /// The `partners_guard` trigger still drops anything a partner may not set.

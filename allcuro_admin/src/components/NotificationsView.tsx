@@ -10,6 +10,7 @@ import {
   type Recipient,
 } from '../lib/broadcasts';
 import { EmailSettingsView } from './EmailSettingsView';
+import { WhatsAppSettingsView } from './WhatsAppSettingsView';
 
 // Send Notifications: announcements, offers and reminders to one person, every
 // customer or every partner. Each goes to the in-app inbox and as a push
@@ -36,7 +37,7 @@ const targetLabel = (b: Broadcast) =>
       : `One ${b.audience}`;
 
 export const NotificationsView: React.FC = () => {
-  const [tab, setTab] = useState<'send' | 'emails'>('send');
+  const [tab, setTab] = useState<'send' | 'emails' | 'whatsapp'>('send');
   const [target, setTarget] = useState<BroadcastTarget>('all_customers');
   const [partnerKind, setPartnerKind] = useState<PartnerKind | ''>('');
   const [query, setQuery] = useState('');
@@ -131,7 +132,7 @@ export const NotificationsView: React.FC = () => {
           <h1 className="view-title">Send Notifications</h1>
           <p className="view-subtitle">
             Announcements, offers and reminders. They appear in the app / website inbox and arrive as a push on phones and
-            browsers that allowed notifications. The Emails tab picks which events are also emailed.
+            browsers that allowed notifications. The Emails and WhatsApp tabs pick which events are also sent there.
           </p>
         </div>
         {tab === 'send' && (
@@ -148,6 +149,7 @@ export const NotificationsView: React.FC = () => {
           [
             ['send', 'Send'],
             ['emails', 'Emails'],
+            ['whatsapp', 'WhatsApp'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -164,6 +166,8 @@ export const NotificationsView: React.FC = () => {
 
       {tab === 'emails' ? (
         <EmailSettingsView />
+      ) : tab === 'whatsapp' ? (
+        <WhatsAppSettingsView />
       ) : (
         <>
 

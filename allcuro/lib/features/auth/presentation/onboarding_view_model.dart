@@ -36,6 +36,7 @@ class OnboardingViewModel extends StateNotifier<OnboardingState> {
     required String email,
     required String city,
     required String emergencyContact,
+    bool? whatsappOptIn,
   }) async {
     if (name.trim().isEmpty) {
       state = state.copyWith(error: () => 'Please enter your full name.');
@@ -53,6 +54,7 @@ class OnboardingViewModel extends StateNotifier<OnboardingState> {
         email: email.trim(),
         city: city.trim(),
         emergencyContact: emergencyContact.trim(),
+        whatsappOptIn: whatsappOptIn,
       );
       state = state.copyWith(isSubmitting: false);
       return true;

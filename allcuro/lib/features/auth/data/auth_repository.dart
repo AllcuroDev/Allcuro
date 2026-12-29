@@ -24,12 +24,15 @@ class AuthRepository {
     required String email,
     required String city,
     required String emergencyContact,
+    bool? whatsappOptIn,
   }) => _service.completeOnboarding(
     name: name,
     email: email,
     city: city,
     emergencyContact: emergencyContact,
+    whatsappOptIn: whatsappOptIn,
   );
+  Future<void> setWhatsappUpdates(bool on) => _service.setWhatsappUpdates(on);
   Future<void> setKycTier(String tier) => _service.setKycTier(tier);
   Future<void> logout() => _service.logout();
 }

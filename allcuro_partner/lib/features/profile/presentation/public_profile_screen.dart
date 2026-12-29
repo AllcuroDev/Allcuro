@@ -93,10 +93,12 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
   final _licence = TextEditingController();
   final _publicPhone = TextEditingController();
   final _foodMenu = TextEditingController();
+  final _email = TextEditingController();
 
   String? _photoUrl;
   String _employmentType = 'Full-time';
   bool _isAvailable = true;
+  bool? _whatsapp; // null = not known
   List<String> _languagesSel = [];
   List<String> _skills = [];
   List<String> _servicesIncluded = [];
@@ -115,7 +117,7 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
   @override
   void dispose() {
     for (final c in [
-      _name, _headline, _bio, _city, _locality, _experience, _highlights, _staffRatio, _licence, _publicPhone, _foodMenu, //
+      _name, _headline, _bio, _city, _locality, _experience, _highlights, _staffRatio, _licence, _publicPhone, _foodMenu, _email, //
     ]) {
       c.dispose();
     }
@@ -132,7 +134,9 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
       return;
     }
     final partnerId = '${row['id']}';
+    final whatsapp = PartnerRemote.whatsappOptIn();
     final results = await Future.wait([OfferingsRemote.catalog(), OfferingsRemote.offerings(partnerId)]);
+    final optedIn = await whatsapp;
     if (!mounted) return;
     final offerings = results[1] as List<PartnerOffering>;
     setState(() {
@@ -153,6 +157,8 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
       _licence.text = '${row['licence_no'] ?? ''}';
       _publicPhone.text = '${row['public_phone'] ?? ''}';
       _foodMenu.text = '${row['food_menu'] ?? ''}';
+      _email.text = '${row['email'] ?? ''}';
+      _whatsapp = optedIn;
       _photoUrl = row['photo_url'] as String?;
       _employmentType = '${row['employment_type'] ?? 'Full-time'}';
       _isAvailable = row['is_available'] != false;
@@ -202,6 +208,10 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
     if (_city.text.trim().isEmpty) {
       return setState(() => _error = 'Add your city — families in that city will see you.');
     }
+    final email = _email.text.trim().toLowerCase();
+    if (email.isNotEmpty && !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      return setState(() => _error = 'Enter a valid email address, or leave it empty.');
+    }
     final doctorCatalog = _isDoctor ? _doctorCatalog : const <CatalogService>[];
     if (doctorCatalog.isNotEmpty) {
       final problem = picksProblem(doctorCatalog, _picks);
@@ -235,6 +245,7 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
       'food_menu': _foodMenu.text.trim(),
       'licence_no': _licence.text.trim(),
       'public_phone': _publicPhone.text.trim(),
+      'email': email,
       // Doctors' tags for families = the areas they ticked.
       if (doctorCatalog.isNotEmpty) 'specialisations': picksToTags(doctorCatalog, _picks),
     };
@@ -334,6 +345,8 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                               const SizedBox(height: 16),
                             ],
                             ..._detailsSection(),
+                            const SizedBox(height: 16),
+                            _contactSection(),
                             const SizedBox(height: 16),
                             if (!_isCentre) ..._practitionerSection() else ..._centreSection(),
                             const SizedBox(height: 16),
@@ -501,6 +514,52 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
   void _toggle(List<String> list, String v, void Function(List<String>) set) {
     setState(() => set(list.contains(v) ? list.where((x) => x != v).toList() : [...list, v]));
   }
+
+  Future<void> _setWhatsapp(bool on) async {
+    final before = _whatsapp;
+    setState(() => _whatsapp = on);
+    try {
+      await PartnerRemote.setWhatsappOptIn(on);
+      if (mounted) _toast(on ? 'WhatsApp updates are on' : 'WhatsApp updates are off');
+    } on PartnerSaveException catch (e) {
+      if (!mounted) return;
+      setState(() => _whatsapp = before);
+      _toast(e.message, error: true);
+    }
+  }
+
+  /// How ALLCURO reaches the partner. Families never see this.
+  Widget _contactSection() => Surface(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _SectionTitle('How we reach you'),
+            _Field(
+              label: 'Email address',
+              hint: 'you@example.com',
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+            ),
+            const Text(
+              'For visit reports, payouts and account updates. Families don’t see it.',
+              style: TextStyle(fontSize: 12, color: AppColors.mutedForeground),
+            ),
+            if (_whatsapp case final on?)
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Get updates on WhatsApp',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
+                    ),
+                  ),
+                  Switch.adaptive(value: on, onChanged: _setWhatsapp, activeTrackColor: AppColors.success),
+                ],
+              ),
+          ],
+        ),
+      );
 
   List<Widget> _practitionerSection() => [
         Surface(

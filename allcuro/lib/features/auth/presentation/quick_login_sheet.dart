@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../data/auth_repository.dart';
 import '../data/auth_service.dart';
+import '../../profile/presentation/whatsapp_updates.dart';
 import 'auth_view_model.dart';
 
 const _resendCooldownSeconds = 30;
@@ -61,6 +62,7 @@ class _QuickLoginSheetState extends ConsumerState<QuickLoginSheet> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _emergencyController = TextEditingController();
   String _city = onboardingCities.first;
+  bool _whatsapp = false;
   String _phone = '';
   bool _isLoading = false;
   String? _errorMessage;
@@ -97,6 +99,7 @@ class _QuickLoginSheetState extends ConsumerState<QuickLoginSheet> {
     _emergencyController.text = profile['emergencyContact'] ?? '';
     final city = profile['city'] ?? '';
     if (city.isNotEmpty) _city = city;
+    _whatsapp = profile['whatsapp'] == 'on';
   }
 
   void _startResendCooldown() {
@@ -206,6 +209,7 @@ class _QuickLoginSheetState extends ConsumerState<QuickLoginSheet> {
             email: _emailController.text.trim(),
             city: _city,
             emergencyContact: _emergencyController.text.trim(),
+            whatsappOptIn: _whatsapp,
           );
       if (!mounted) return;
       _finish();
@@ -548,7 +552,9 @@ class _QuickLoginSheetState extends ConsumerState<QuickLoginSheet> {
         icon: Icons.emergency_outlined,
         keyboardType: TextInputType.text,
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 8),
+      WhatsappConsent(value: _whatsapp, onChanged: _isLoading ? null : (v) => setState(() => _whatsapp = v)),
+      const SizedBox(height: 12),
       _PrimaryButton(label: 'Save & Continue', loading: _isLoading, onPressed: _saveProfile),
     ];
   }

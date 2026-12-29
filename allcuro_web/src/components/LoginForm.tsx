@@ -224,6 +224,7 @@ function ProfileStep({ headingId, onDone }: { headingId: string; onDone: () => v
   const [email, setEmail] = useState(profile?.email ?? '')
   const [city, setCity] = useState(profile?.city ?? '')
   const [emergency, setEmergency] = useState(profile?.emergencyContact ?? '')
+  const [whatsapp, setWhatsapp] = useState(profile?.whatsapp ?? false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [locating, setLocating] = useState(false)
@@ -262,7 +263,7 @@ function ProfileStep({ headingId, onDone }: { headingId: string; onDone: () => v
     setBusy(true)
     setError('')
     try {
-      await completeOnboarding({ name, email, city: city.trim(), emergencyContact: emergency })
+      await completeOnboarding({ name, email, city: city.trim(), emergencyContact: emergency, whatsapp })
       // Point the care location at a saved address in the chosen area, if there is one.
       const match = saved.find((a) => a.locality === city)
       if (match) selectAddress(match.id)
@@ -315,6 +316,10 @@ function ProfileStep({ headingId, onDone }: { headingId: string; onDone: () => v
         onChange={(e) => setEmergency(e.target.value)}
         hint="Used for 24/7 SOS safety alerts during home visits."
       />
+      <label className="check-row">
+        <input type="checkbox" checked={whatsapp} onChange={(e) => setWhatsapp(e.target.checked)} />
+        <span>Send me ALLCURO updates on WhatsApp. I can stop them any time.</span>
+      </label>
       {error && <p className="form-error">{error}</p>}
 
       <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy}>

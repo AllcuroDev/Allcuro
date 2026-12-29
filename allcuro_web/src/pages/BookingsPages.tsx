@@ -15,6 +15,7 @@ import {
 } from '../components/Icons'
 import { Link } from '../components/Link'
 import { TrackingMap } from '../components/TrackingMap'
+import { WhatsappPrompt } from '../components/WhatsappUpdates'
 import { Bill, PageHead, PageLoading, PartnerPhoto, Rating, Screen, Spinner, StepList, TextArea, type Step } from '../components/ui'
 import { centreFormalities } from '../data/booking'
 import { site } from '../data/site'
@@ -125,6 +126,7 @@ export function BookingsPage() {
   return (
     <div className="container page page-narrow">
       <PageHead back="/" title="My Bookings" subtitle="Home visits, centres, equipment & medicines" />
+      <WhatsappPrompt />
       <div className="seg" role="tablist" aria-label="Booking status">
         {(['active', 'past'] as const).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>

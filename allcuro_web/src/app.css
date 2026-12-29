@@ -2062,6 +2062,30 @@ a.place-card:hover {
   text-align: right;
 }
 
+.whatsapp-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.whatsapp-prompt p {
+  margin: 4px 0 0;
+}
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 0;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.check-row input {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  flex: none;
+}
 .menu-list {
   display: grid;
   gap: 8px;

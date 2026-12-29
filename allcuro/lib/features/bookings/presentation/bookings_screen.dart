@@ -8,6 +8,7 @@ import '../../../core/ui/empty_state.dart';
 import '../../../core/ui/screen_header.dart';
 import '../../../core/ui/surface.dart';
 import '../../../core/utils/currency.dart';
+import '../../profile/presentation/whatsapp_updates.dart';
 import '../data/models/order.dart';
 import 'order_widgets.dart';
 import 'orders_providers.dart';
@@ -34,6 +35,7 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
         padding: EdgeInsets.zero,
         children: [
           const ScreenHeader(title: 'My Bookings', subtitle: 'Nurses, centres, equipment & medicines'),
+          const WhatsappPrompt(),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
             child: _TabSwitch(

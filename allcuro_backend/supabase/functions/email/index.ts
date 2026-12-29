@@ -15,6 +15,9 @@
 //   (or the default sender), with the event's Brevo template when one is set,
 //   else ALLCURO's built-in layout. Every outcome goes to public.email_log.
 //   A notification is emailed at most once.
+//   visit_completed          → the visit report + payment receipt attached as PDFs
+//   visit_completed_partner  → the visit report only (never the customer's bill)
+// POST /email { check: 'pdf' }           header x-email-secret: builds sample PDFs, returns their sizes
 // POST /email { test: true, to, sender_id?, template_id? }   header Authorization: Bearer <admin JWT>
 //   Sends a sample so the admin can check a sender / template.
 //   Caller must be the full admin or staff with the 'notifications' section.
@@ -23,6 +26,7 @@
 //   title, body, first_name, button_url, button_label, site_url, event
 
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
+import { buildReceiptPdf, buildReportPdf, toBase64, type PdfOrder } from '../_shared/pdf.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -51,6 +55,12 @@ interface Sender {
 interface Contact {
   phoneDisplay?: string;
   email?: string;
+  address?: string;
+}
+
+interface Attachment {
+  name: string;
+  content: string; // base64
 }
 
 interface Params {
@@ -141,7 +151,7 @@ function buttonFor(n: { audience: string; link: string; order_id: string | null 
   const link = (n.link ?? '').trim();
   if (link.startsWith('https://')) return { href: link, label: 'Open' };
   if (n.audience === 'customer') {
-    if (link.startsWith('/')) return { href: site + link, label: link.startsWith('/bookings') ? 'View booking' : 'Open ALLCURO' };
+    if (link.startsWith('/')) return { href: site + link, label: link.startsWith('/bookings') ? 'View booking' : link === '/profile' ? 'View profile' : 'Open ALLCURO' };
     if (n.order_id) return { href: `${site}/bookings/${n.order_id}`, label: 'View booking' };
     return { href: site, label: 'Open ALLCURO' };
   }
@@ -257,6 +267,7 @@ async function brevoSend(
   subject: string,
   content: { html: string; text: string } | { templateId: number; params: Params },
   tag: string,
+  attachments: Attachment[] = [],
 ): Promise<{ ok: true; messageId: string } | { ok: false; error: string }> {
   const payload: Record<string, unknown> = {
     sender: { name: sender.name, email: sender.email },
@@ -264,6 +275,7 @@ async function brevoSend(
     tags: [tag],
   };
   if (sender.reply_to) payload.replyTo = { email: sender.reply_to };
+  if (attachments.length) payload.attachment = attachments;
   if ('templateId' in content) {
     // The template's own subject is used (it may contain {{ params.title }}).
     payload.templateId = content.templateId;
@@ -289,6 +301,67 @@ async function log(row: Record<string, unknown>) {
 }
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? '';
+
+// --- PDFs for finished visits ---
+
+/** The report (and for the customer the bill) of a completed visit. `note` replaces the email's text. */
+async function visitAttachments(
+  orderId: string,
+  userId: string,
+  forCustomer: boolean,
+  contact: Contact,
+): Promise<{ files: Attachment[]; note: string }> {
+  const { data, error } = await db
+    .from('orders')
+    .select(
+      'code, type, visit_kind, title, item, slot, patient, contact_name, address, lines, discount, amount, status, payment_status, payment_method, cf_order_id, cf_payment_id, paid_at, started_at, completed_at, report, customer_id, partner_id',
+    )
+    .eq('id', orderId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data || data.status !== 'completed') throw new Error('order not found or not completed');
+  const { data: partner } = data.partner_id
+    ? await db.from('partners').select('display_name, user_id').eq('id', data.partner_id).maybeSingle()
+    : { data: null };
+  // Health data: only ever to the two people on this visit.
+  if (forCustomer ? data.customer_id !== userId : partner?.user_id !== userId) throw new Error('recipient is not on this visit');
+
+  const order = data as unknown as PdfOrder;
+  const provider = partner?.display_name ?? '';
+  const files: Attachment[] = [];
+  if (order.report) {
+    files.push({ name: `ALLCURO-Visit-Report-${order.code}.pdf`, content: toBase64(await buildReportPdf(order, provider, contact)) });
+  }
+  const hasBill = forCustomer && ['paid', 'refunded'].includes(order.payment_status);
+  if (hasBill) {
+    files.push({ name: `ALLCURO-Receipt-${order.code}.pdf`, content: toBase64(await buildReceiptPdf(order, provider, contact)) });
+  }
+  const note = !files.length
+    ? ''
+    : forCustomer
+      ? `Your home visit (${order.title}) is complete. ${
+          order.report && hasBill
+            ? 'Your visit report and payment receipt are attached as PDFs.'
+            : order.report
+              ? 'Your visit report is attached as a PDF.'
+              : 'Your payment receipt is attached as a PDF.'
+        }\nTell us how it went: open your booking to rate the visit.`
+      : `Thank you for completing this visit (${order.title}). The visit report is attached as a PDF. It contains the patient's health details, so please keep it private.`;
+  return { files, note };
+}
+
+/** Builds both PDFs from made-up details, so a deploy can be checked without emailing anyone. */
+async function checkPdfs(): Promise<Response> {
+  const now = new Date().toISOString();
+  const sample: PdfOrder = {
+    code: 'TEST', type: 'visit', visit_kind: 'nurse', title: 'Sample visit', item: {}, slot: 'Today', patient: { name: 'प्रिया Sample' },
+    contact_name: 'Sample', address: 'Sample', lines: [{ label: 'Visit', amount: 1 }], discount: 0, amount: 1, status: 'completed',
+    payment_status: 'paid', payment_method: 'upi', cf_order_id: null, cf_payment_id: null, paid_at: now, started_at: now, completed_at: now,
+    report: { vitals: { arrival: { bloodPressure: '120/80' } }, notes: 'Sample' },
+  };
+  const [report, receipt] = [await buildReportPdf(sample, 'Sample', {}), await buildReceiptPdf(sample, 'Sample', {})];
+  return json(200, { report_bytes: report.length, receipt_bytes: receipt.length });
+}
 
 // --- notification → email ---
 
@@ -328,9 +401,23 @@ async function sendForNotification(id: string): Promise<Response> {
 
   const [sender, contact] = await Promise.all([loadSender(ev.sender_id), loadContact()]);
   const button = buttonFor(n, settings.site_url);
+  // A PDF problem must not cost them the email: it goes without, and the log says so.
+  let files: Attachment[] = [];
+  let body = n.body ?? '';
+  let warning = '';
+  if (n.order_id && (n.event === 'visit_completed' || n.event === 'visit_completed_partner')) {
+    try {
+      const v = await visitAttachments(n.order_id, n.user_id, n.event === 'visit_completed', contact);
+      files = v.files;
+      body = v.note || body;
+    } catch (e) {
+      console.error(`PDFs for notification ${n.id} failed:`, e);
+      warning = `Sent without the PDFs: ${(e as Error).message}`.slice(0, 300);
+    }
+  }
   const params: Params = {
     title: n.title,
-    body: n.body ?? '',
+    body,
     first_name: firstName(to.name),
     button_url: button?.href ?? '',
     button_label: button?.label ?? '',
@@ -340,9 +427,9 @@ async function sendForNotification(id: string): Promise<Response> {
   const content = ev.brevo_template_id
     ? { templateId: Number(ev.brevo_template_id), params }
     : render(params, { settings, sender, contact, audience: n.audience });
-  const result = await brevoSend(sender, to, n.title, content, n.event || n.kind || 'general');
+  const result = await brevoSend(sender, to, n.title, content, n.event || n.kind || 'general', files);
   if (result.ok) {
-    await log({ ...base, to_email: to.email, status: 'sent', provider_message_id: result.messageId });
+    await log({ ...base, to_email: to.email, status: 'sent', provider_message_id: result.messageId, error: warning });
     return json(200, { sent: true });
   }
   console.error(`email for notification ${n.id} failed: ${result.error}`);
@@ -407,6 +494,7 @@ Deno.serve(async (req) => {
 
     if (!EMAIL_SECRET) return json(503, { error: 'EMAIL_SECRET is not set' });
     if (!sameSecret(req.headers.get('x-email-secret') ?? '', EMAIL_SECRET)) return json(401, { error: 'Unauthorized' });
+    if (payload.check === 'pdf') return await checkPdfs();
     const id = typeof payload.notification_id === 'string' ? payload.notification_id : '';
     if (!UUID_RE.test(id)) return json(400, { error: 'notification_id required' });
     return await sendForNotification(id);

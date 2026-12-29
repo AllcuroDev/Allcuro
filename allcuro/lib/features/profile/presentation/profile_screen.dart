@@ -14,6 +14,7 @@ import '../../location/presentation/location_view_model.dart';
 import '../data/models/profile.dart';
 import '../data/models/profile_menu_row.dart';
 import 'edit_profile_sheet.dart';
+import 'whatsapp_updates.dart';
 import 'profile_view_model.dart';
 
 const _iconsByKey = <String, IconData>{
@@ -304,6 +305,7 @@ class _ProfileBody extends ConsumerWidget {
               const SizedBox(height: 12),
               Column(
                 children: [
+                  const WhatsappTile(),
                   for (final r in profile.menuRows)
                     _MenuRowCard(row: r, hint: rowAction(r).$1, onTap: rowAction(r).$2),
                 ],

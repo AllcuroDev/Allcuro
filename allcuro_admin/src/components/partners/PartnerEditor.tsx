@@ -11,6 +11,7 @@ import { DELETE_PARTNER_CONFIRM, KIND_LABEL, STATUS_LABEL, canDeletePartner, del
 import { asBank, loadCommissionPercent } from '../../lib/features';
 import { setPartnerTester } from '../../lib/customers';
 import { CentreInventory } from './CentreInventory';
+import { WorkTypeTag } from './WorkTypeTag';
 import { ImageField } from '../catalog/ImageField';
 
 // One partner: review what they submitted, approve / request changes /
@@ -319,6 +320,7 @@ export const PartnerEditor: React.FC<Props> = ({ initial, onClose, onSaved, onDe
         <div className="catalog-modal-head">
           <div>
             <h2>{p.display_name || 'Unnamed partner'}</h2>
+            <WorkTypeTag partner={p} />
             <div className="date-sub">
               {KIND_LABEL[p.kind]} · {[p.locality, p.city].filter(Boolean).join(', ') || 'No city'} ·{' '}
               <span className={`catalog-status ${statusClass(p.status)}`}>{STATUS_LABEL[p.status]}</span>

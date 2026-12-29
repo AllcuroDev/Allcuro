@@ -101,6 +101,7 @@ export function Screen({
   onClose,
   closable = true,
   hidden = false,
+  plain = false,
   children,
 }: {
   title: ReactNode
@@ -110,6 +111,8 @@ export function Screen({
   closable?: boolean
   /** Kept mounted but out of sight (e.g. while Cashfree's own popup is open). */
   hidden?: boolean
+  /** Only a back button over the children, which bring their own heading. */
+  plain?: boolean
   children: ReactNode
 }) {
   const close = useRef(onClose)
@@ -154,24 +157,34 @@ export function Screen({
     }
   }, [])
 
+  const backButton = closable && (
+    <button
+      type="button"
+      className="icon-btn"
+      aria-label="Go back"
+      onClick={() => {
+        const fn = [...screenBack.values()].pop()
+        if (fn) fn()
+        else onClose()
+      }}
+    >
+      <BackIcon />
+    </button>
+  )
+
+  if (plain)
+    return (
+      <div className="screen screen-plain" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} hidden={hidden}>
+        {backButton}
+        {children}
+      </div>
+    )
+
   return (
     <div className="screen" role="dialog" aria-modal="true" hidden={hidden}>
       <div className="container page page-narrow">
         <div className="page-head">
-          {closable && (
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Go back"
-              onClick={() => {
-                const fn = [...screenBack.values()].pop()
-                if (fn) fn()
-                else onClose()
-              }}
-            >
-              <BackIcon />
-            </button>
-          )}
+          {backButton}
           <div className="page-head-text">
             <h1>{title}</h1>
             {subtitle && <p>{subtitle}</p>}

@@ -28,7 +28,9 @@ bool _signedIn(WidgetRef ref) {
   return s == AuthStatus.onboarded || s == AuthStatus.authenticated;
 }
 
-/// Quick Login when signed out, then [then]. Login comes at Continue.
+/// Continue on a slot sheet: [then] when signed in. A guest gets Quick Login
+/// over the sheet and stays on it with their choices kept; they tap Continue
+/// again when they are ready.
 Future<void> continueSignedIn(
   BuildContext context,
   WidgetRef ref, {
@@ -37,11 +39,10 @@ Future<void> continueSignedIn(
 }) async {
   if (_signedIn(ref)) return then();
   await QuickLoginSheet.show(context, title: 'Quick Login to Continue', subtitle: subtitle);
-  if (context.mounted && _signedIn(ref)) then();
 }
 
 /// Book a visit: pick the slot (and the service, when opened from a
-/// professional's profile), log in if needed, then the checkout.
+/// professional's profile) and log in if needed on the sheet, then the checkout.
 Future<void> startVisitBooking(
   BuildContext context,
   WidgetRef ref, {
@@ -66,26 +67,19 @@ Future<void> startVisitBooking(
     ),
   );
   if (picked == null || !context.mounted) return;
-  await continueSignedIn(
-    context,
-    ref,
-    subtitle: pro != null
-        ? 'Enter your phone number to book ${pro.name}'
-        : 'Enter your phone number to continue your booking',
-    then: () => context.push(
-      visitCheckoutPath(
-        option: picked.option.id,
-        service: picked.option.serviceId,
-        sub: subId,
-        pro: pro?.id ?? anyPro,
-        time: picked.time,
-      ),
+  context.push(
+    visitCheckoutPath(
+      option: picked.option.id,
+      service: picked.option.serviceId,
+      sub: subId,
+      pro: pro?.id ?? anyPro,
+      time: picked.time,
     ),
   );
 }
 
 /// Bottom sheet: who / what, then the date strip and time slots, then Continue.
-class VisitSlotSheet extends StatefulWidget {
+class VisitSlotSheet extends ConsumerStatefulWidget {
   final Nurse? pro;
   final List<BookOption> options;
   final BookOption? initial;
@@ -97,10 +91,10 @@ class VisitSlotSheet extends StatefulWidget {
   const VisitSlotSheet({super.key, this.pro, required this.options, this.initial, this.subName, this.proTitle});
 
   @override
-  State<VisitSlotSheet> createState() => _VisitSlotSheetState();
+  ConsumerState<VisitSlotSheet> createState() => _VisitSlotSheetState();
 }
 
-class _VisitSlotSheetState extends State<VisitSlotSheet> {
+class _VisitSlotSheetState extends ConsumerState<VisitSlotSheet> {
   late BookOption? _option = widget.initial;
   VisitTime? _time;
 
@@ -162,7 +156,14 @@ class _VisitSlotSheetState extends State<VisitSlotSheet> {
         key: const ValueKey('slot-continue'),
         onPressed: option == null || _time == null
             ? null
-            : () => Navigator.of(context).pop((option: option, time: _time!)),
+            : () => continueSignedIn(
+                context,
+                ref,
+                subtitle: pro != null
+                    ? 'Enter your phone number to book ${pro.name}'
+                    : 'Enter your phone number to continue your booking',
+                then: () => Navigator.of(context).pop((option: option, time: _time!)),
+              ),
         style: _buttonStyle,
         child: Text(
           option == null

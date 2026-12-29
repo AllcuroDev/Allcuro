@@ -92,7 +92,6 @@ enum _ReportStep {
   bool isDone(VisitReport r) => switch (this) {
     _ReportStep.vitals =>
       r.reading(VitalInterval.arrival).isCoreComplete &&
-          r.reading(VitalInterval.mid).isValid &&
           r.reading(VitalInterval.departure).isCoreComplete,
     _ReportStep.services => r.services.isNotEmpty,
     _ReportStep.condition => r.conditions.isNotEmpty,
@@ -445,7 +444,7 @@ class _VitalsLogCardState extends ConsumerState<_VitalsLogCard> {
             Icons.monitor_heart_outlined,
             'Vital Signs Monitoring Log',
             color: AppColors.coral,
-            trailing: const Text('3 intervals', style: TextStyle(fontSize: 11, color: AppColors.mutedForeground)),
+            trailing: const Text('Arrival & departure', style: TextStyle(fontSize: 11, color: AppColors.mutedForeground)),
           ),
           const SizedBox(height: 12),
           Container(
@@ -455,7 +454,7 @@ class _VitalsLogCardState extends ConsumerState<_VitalsLogCard> {
           ),
           const SizedBox(height: 6),
           Text(
-            _active.title + (_active.optional ? ' (optional)' : ''),
+            _active.title,
             style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.mutedForeground),
           ),
           const SizedBox(height: 8),
@@ -464,7 +463,7 @@ class _VitalsLogCardState extends ConsumerState<_VitalsLogCard> {
             const Padding(
               padding: EdgeInsets.only(top: 4),
               child: Text(
-                '* BP, pulse, SpO2 and temperature are required at arrival and departure. Mid-visit is optional.',
+                '* BP, pulse, SpO2 and temperature are required at arrival and departure.',
                 style: TextStyle(fontSize: 11, color: AppColors.mutedForeground, height: 1.3),
               ),
             ),

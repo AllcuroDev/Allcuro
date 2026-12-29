@@ -319,8 +319,10 @@ export async function buildReportPdf(o: PdfOrder, provider: string, contact: Pdf
     p.rule();
   };
   p.y -= 6;
-  tableRow(['Reading', ...INTERVALS.map(([, l]) => l)], true);
-  for (const [key, label] of PARAMS) tableRow([label, ...INTERVALS.map(([i]) => formatReading(key, r.vitals?.[i]))]);
+  // Mid-visit readings are no longer taken: shown only on older reports that have them.
+  const intervals = INTERVALS.filter(([i]) => i !== 'mid' || PARAMS.some(([key]) => s(r.vitals?.mid?.[key])));
+  tableRow(['Reading', ...intervals.map(([, l]) => l)], true);
+  for (const [key, label] of PARAMS) tableRow([label, ...intervals.map(([i]) => formatReading(key, r.vitals?.[i]))]);
 
   const bullets = (title: string, items: string[]) => {
     if (!items.length) return;

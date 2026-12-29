@@ -37,20 +37,15 @@ String equipmentCheckoutPath(Equipment e, int planIdx, VisitTime time) => Uri(
   queryParameters: {'equipment': e.id, 'plan': rentalPlans[planIdx].key, 'at': timeParam(time)},
 ).toString();
 
-/// Pick the plan and delivery slot, then login, then the checkout.
+/// Pick the plan and delivery slot (and log in if needed, on the sheet), then the checkout.
 Future<void> startEquipmentRental(BuildContext context, WidgetRef ref, Equipment e) async {
   final picked = await EquipmentRentSheet.show(context, e);
   if (picked == null || !context.mounted) return;
-  await continueSignedIn(
-    context,
-    ref,
-    subtitle: 'Verify your mobile number to rent ${e.name}',
-    then: () => context.push(equipmentCheckoutPath(e, picked.plan, picked.time)),
-  );
+  context.push(equipmentCheckoutPath(e, picked.plan, picked.time));
 }
 
 /// Bottom sheet: rental plan chips, then the delivery date and slot.
-class EquipmentRentSheet extends StatefulWidget {
+class EquipmentRentSheet extends ConsumerStatefulWidget {
   final Equipment equipment;
   final int? plan;
   final VisitTime? time;
@@ -67,10 +62,10 @@ class EquipmentRentSheet extends StatefulWidget {
   }
 
   @override
-  State<EquipmentRentSheet> createState() => _EquipmentRentSheetState();
+  ConsumerState<EquipmentRentSheet> createState() => _EquipmentRentSheetState();
 }
 
-class _EquipmentRentSheetState extends State<EquipmentRentSheet> {
+class _EquipmentRentSheetState extends ConsumerState<EquipmentRentSheet> {
   late int? _plan = widget.plan;
   late VisitTime? _time = widget.time;
 
@@ -152,7 +147,12 @@ class _EquipmentRentSheetState extends State<EquipmentRentSheet> {
                 key: const ValueKey('rent-continue'),
                 onPressed: plan == null || _time == null
                     ? null
-                    : () => Navigator.of(context).pop((plan: plan, time: _time!)),
+                    : () => continueSignedIn(
+                        context,
+                        ref,
+                        subtitle: 'Verify your mobile number to rent ${e.name}',
+                        then: () => Navigator.of(context).pop((plan: plan, time: _time!)),
+                      ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,

@@ -2802,6 +2802,7 @@
   font-weight: 800;
   white-space: nowrap;
 }
+.partner-work-type { margin: 3px 0; line-height: 1; }
 .order-badge.tone-grey { background-color: #F1F5F9; color: var(--ink-secondary); }
 .order-badge.tone-amber { background-color: var(--accent-amber-soft); color: #92400E; }
 .order-badge.tone-blue { background-color: var(--accent-blue-soft); color: #1D4ED8; }

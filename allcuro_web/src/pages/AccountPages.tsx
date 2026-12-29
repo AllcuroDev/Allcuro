@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { AddressPicker } from '../components/AddressPicker'
-import { ArrowIcon, LogoutIcon, PinIcon, ShieldIcon } from '../components/Icons'
+import { ArrowIcon, LogoutIcon, PinIcon } from '../components/Icons'
 import { Link } from '../components/Link'
+import { AuthShell } from '../components/AuthShell'
 import { LoginForm } from '../components/LoginForm'
 import { Avatar, Field, PageHead, Screen, Select } from '../components/ui'
 import { toast } from '../lib/toast'
@@ -27,27 +28,10 @@ export function LoginPage() {
   }, [status, next])
 
   return (
-    <div className="container page login-page">
-      <div className="login-card panel">
+    <div className="auth-page">
+      <AuthShell>
         <LoginForm headingId="login-title" onDone={() => navigate(next, { replace: true })} />
-      </div>
-      <aside className="login-aside">
-        <h2>Why families trust ALLCURO</h2>
-        <ul className="list-yes">
-          <li>
-            <ShieldIcon size={18} /> <span>Police-verified, HPR-registered nurses and caregivers</span>
-          </li>
-          <li>
-            <ShieldIcon size={18} /> <span>Live tracking and a visit OTP for every home visit</span>
-          </li>
-          <li>
-            <ShieldIcon size={18} /> <span>Clear prices before you pay — no surprise charges</span>
-          </li>
-          <li>
-            <ShieldIcon size={18} /> <span>24/7 care desk on {site.phoneDisplay}</span>
-          </li>
-        </ul>
-      </aside>
+      </AuthShell>
     </div>
   )
 }
@@ -83,10 +67,10 @@ export function ProfilePage() {
   }
   if (status === 'authenticated') {
     return (
-      <div className="container page page-narrow">
-        <div className="login-card panel">
+      <div className="auth-page">
+        <AuthShell>
           <LoginForm headingId="setup-title" onDone={() => toast('✓ Profile saved')} />
-        </div>
+        </AuthShell>
       </div>
     )
   }

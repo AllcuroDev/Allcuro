@@ -7,15 +7,13 @@ import 'package:flutter/foundation.dart';
 /// Readings are kept as the text the partner typed (never prefilled); the
 /// helpers below validate them for the completion check.
 enum VitalInterval {
-  arrival('1. Arrival baseline', 'Arrival', optional: false),
-  mid('2. Mid-visit check', 'Mid-visit', optional: true),
-  departure('3. Post-checkup / departure', 'Departure', optional: false);
+  arrival('1. Arrival baseline', 'Arrival'),
+  departure('2. Post-checkup / departure', 'Departure');
 
   final String title;
   final String short;
-  final bool optional;
 
-  const VitalInterval(this.title, this.short, {required this.optional});
+  const VitalInterval(this.title, this.short);
 }
 
 enum VitalField {
@@ -304,7 +302,6 @@ class VisitReport {
   /// What still blocks "Complete visit", in the order the form shows it. Empty = ready.
   List<String> get missing => [
     if (!reading(VitalInterval.arrival).isCoreComplete) 'Arrival vitals (BP, pulse, SpO2, temperature)',
-    if (!reading(VitalInterval.mid).isValid) 'Fix the mid-visit readings',
     if (!reading(VitalInterval.departure).isCoreComplete) 'Departure vitals (BP, pulse, SpO2, temperature)',
     if (services.isEmpty) 'At least one service rendered',
     if (conditions.isEmpty) 'Patient condition',

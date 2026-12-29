@@ -894,65 +894,6 @@ textarea.input {
   margin-bottom: 20px;
 }
 
-.login-fine {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  justify-content: center;
-  font-size: 0.82rem;
-  color: var(--muted-fg);
-  margin-top: 14px;
-  text-align: center;
-}
-
-.login-dlg-intro {
-  display: grid;
-  gap: 2px;
-  padding: 12px 14px;
-  margin: 0 48px 20px 0;
-  border-radius: var(--r-md);
-  background: var(--primary-soft);
-  color: var(--primary-deep);
-  font-size: 0.9rem;
-}
-
-.phone-input {
-  display: flex;
-  align-items: stretch;
-}
-
-.phone-prefix {
-  display: grid;
-  place-items: center;
-  padding: 0 12px;
-  border: 1.5px solid var(--border);
-  border-right: 0;
-  border-radius: var(--r-md) 0 0 var(--r-md);
-  background: var(--secondary);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.phone-input .input {
-  border-radius: 0 var(--r-md) var(--r-md) 0;
-  font-size: 1.15rem;
-  letter-spacing: 0.04em;
-}
-
-.otp-input {
-  font-size: 1.6rem;
-  letter-spacing: 0.5em;
-  text-align: center;
-  font-weight: 600;
-}
-
-.otp-row {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  margin: -6px 0 10px;
-}
-
 /* ---------- Payment ---------- */
 .pay-bill {
   margin-bottom: 18px;
@@ -1990,37 +1931,271 @@ a.place-card:hover {
 }
 
 /* ---------- Account ---------- */
-.login-page {
+/* Login, first-time setup and quick login (components/AuthShell.tsx). */
+.auth-page {
+  padding: 48px 24px 72px;
+}
+.screen-plain {
+  display: flex;
+  padding: 40px 24px;
+}
+.screen-plain > .icon-btn {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  z-index: 1;
+}
+.auth {
   display: grid;
-  grid-template-columns: minmax(0, 480px) minmax(0, 1fr);
-  gap: 48px;
-  align-items: start;
-  padding-top: 48px;
-  padding-bottom: 72px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  width: 100%;
+  max-width: 980px;
+  min-height: 560px;
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-3xl);
+  background: var(--card);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
 }
-
-.login-card {
-  padding: 32px;
-}
-
-.login-card .login-title {
-  padding-right: 0;
-}
-
-.login-aside {
-  padding: 32px;
-  border-radius: var(--r-2xl);
+.auth-art {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 36px;
+  overflow: hidden;
   background: var(--primary-soft);
+  color: var(--primary-deep);
 }
-
-.login-aside h2 {
-  font-size: 1.3rem;
+/* The line runs on past the drawing, to the panel's edges. */
+.auth-pulse {
+  overflow: visible;
+  align-self: center;
+  width: calc(100% + 72px);
+  margin: 0 -36px;
+  stroke: var(--primary);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.auth-pulse path:first-child {
+  stroke-dasharray: 1;
+}
+.auth-plus {
+  stroke: var(--accent);
+  stroke-width: 5;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auth-pulse path:first-child {
+    animation: auth-draw 1.4s ease-out both;
+  }
+  .auth-plus {
+    animation: auth-show 0.4s ease-out 1.1s both;
+  }
+}
+@keyframes auth-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes auth-show {
+  from {
+    opacity: 0;
+  }
+}
+.auth-headline {
+  max-width: 13ch;
+  font-size: 1.75rem;
   font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+.auth-pitch ul {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.88rem;
+}
+.auth-pitch li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.auth-pitch svg {
+  flex: none;
+  color: var(--accent);
+}
+.auth-main {
+  display: grid;
+  align-content: center;
+  padding: 48px;
+}
+.auth .login-title {
+  padding: 0;
+  font-size: 1.65rem;
+}
+.auth .login-sub {
+  margin-bottom: 26px;
+}
+.auth .btn-block {
+  margin-top: 6px;
+}
+.login-fine {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 0.82rem;
+  color: var(--muted-fg);
+  text-align: center;
+}
+.login-fine svg {
+  flex: none;
+}
+.auth-locate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -8px 0 8px;
+}
+.auth .check-row {
+  flex-wrap: nowrap;
   margin-bottom: 16px;
 }
+.auth .check-row input {
+  flex: none;
+}
+.auth-signout {
+  display: block;
+  margin: 6px auto 0;
+}
 
-.login-aside svg {
-  color: var(--primary);
+.phone-input {
+  display: flex;
+  align-items: center;
+  min-height: 58px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--card);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.phone-prefix {
+  padding: 0 14px 0 18px;
+  border-right: 1.5px solid var(--border);
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.phone-input .input {
+  border: 0;
+  background: none;
+  outline: 0;
+  box-shadow: none;
+  font-size: 1.15rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+.phone-input .input::placeholder {
+  font-weight: 400;
+}
+.phone-input:focus-within,
+.otp-boxes input:focus ~ .is-next {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px var(--primary-soft);
+}
+
+.otp-boxes {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.otp-boxes input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  opacity: 0;
+  font-size: 1rem; /* 16px+: iPhones zoom in on smaller ones */
+  cursor: text;
+}
+.otp-boxes span {
+  display: grid;
+  place-items: center;
+  height: 60px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--card);
+  font-size: 1.45rem;
+  font-weight: 600;
+  color: var(--ink);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.otp-boxes.has-error span {
+  border-color: #b42318;
+}
+
+/* Phones: a slim band, then the form, all above the keyboard. */
+@media (max-width: 760px) {
+  .auth-page,
+  .screen-plain {
+    padding: 0;
+  }
+  .screen-plain > .icon-btn {
+    top: 14px;
+    left: 16px;
+    width: 44px;
+    height: 44px;
+  }
+  .auth {
+    display: block;
+    min-height: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .auth-art {
+    position: relative;
+    height: 128px;
+    padding: 0;
+  }
+  .auth-art .brand-wordmark,
+  .auth-pitch {
+    display: none;
+  }
+  .auth-pulse {
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    width: max(100%, 380px);
+    height: 104px;
+    margin: 0;
+    transform: translateX(-50%);
+  }
+  .auth-main {
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 28px 20px 48px;
+  }
+  .auth .login-title {
+    font-size: 1.45rem;
+  }
+  .auth .login-sub {
+    margin-bottom: 20px;
+  }
+  .otp-boxes {
+    gap: 8px;
+  }
+  .otp-boxes span {
+    height: 54px;
+  }
 }
 
 .profile-card h2 {
@@ -2279,21 +2454,11 @@ a.place-card:hover {
   }
 }
 
-@media (max-width: 880px) {
-  .login-page {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
-    padding-top: 24px;
-  }
-}
-
 @media (max-width: 640px) {
   .page {
     padding-top: 16px;
   }
-  .panel,
-  .login-card,
-  .login-aside {
+  .panel {
     padding: 16px;
   }
   .dialog-sm .dialog-body {
@@ -3764,7 +3929,8 @@ a.place-card:hover {
 .sheet-overlay {
   position: fixed;
   inset: 0;
-  z-index: 300;
+  /* Above the header, below full screens (.screen, 150): login opens over a sheet. */
+  z-index: 140;
   display: flex;
   align-items: center;
   justify-content: center;

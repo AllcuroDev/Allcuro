@@ -147,11 +147,11 @@ export function reportFrom(raw: unknown): VisitReport {
   const base = emptyReport()
   if (!raw || typeof raw !== 'object') return base
   const r = raw as Partial<VisitReport> & { vitals?: Partial<Record<string, Partial<VitalReading>>> }
-  const reading = (k: 'arrival' | 'mid' | 'departure'): VitalReading => ({ ...EMPTY_READING, ...(r.vitals?.[k] ?? {}) })
+  const reading = (k: 'arrival' | 'departure'): VitalReading => ({ ...EMPTY_READING, ...(r.vitals?.[k] ?? {}) })
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
   const at = (v: unknown) => (typeof v === 'number' ? v : null)
   return {
-    vitals: { arrival: reading('arrival'), mid: reading('mid'), departure: reading('departure') },
+    vitals: { arrival: reading('arrival'), departure: reading('departure') },
     services: list(r.services),
     conditions: list(r.conditions),
     notes: str(r.notes),

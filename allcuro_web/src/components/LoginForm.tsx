@@ -13,7 +13,7 @@ import {
 import { detectCityArea, locationAllowed, selectAddress, useLocation } from '../state/location'
 import { navigate } from '../router'
 import { toast } from '../lib/toast'
-import { ArrowIcon, LogoutIcon, NavigateIcon, ShieldIcon } from './Icons'
+import { ArrowIcon, NavigateIcon, ShieldIcon } from './Icons'
 import { Field, Spinner } from './ui'
 
 // Phone → OTP → (first time only) profile setup. Mirrors PhoneAuthScreen +
@@ -24,7 +24,18 @@ type Step = 'phone' | 'otp' | 'profile'
 const RESEND_SECONDS = 30
 const errorText = (e: unknown, fallback: string) => (e instanceof AuthError ? e.message : fallback)
 
-export function LoginForm({ onDone, headingId }: { onDone: () => void; headingId: string }) {
+export function LoginForm({
+  onDone,
+  headingId,
+  title = 'Log in or sign up',
+  subtitle = 'Enter your mobile number and we’ll text you a code.',
+}: {
+  onDone: () => void
+  headingId: string
+  /** What the first step says, e.g. "Login to Rent". */
+  title?: string
+  subtitle?: string
+}) {
   const { status } = useAuth()
   // Signed in earlier but never finished setup: go straight to the profile step.
   const [step, setStep] = useState<Step>(status === 'authenticated' ? 'profile' : 'phone')
@@ -35,6 +46,8 @@ export function LoginForm({ onDone, headingId }: { onDone: () => void; headingId
       {step === 'phone' && (
         <PhoneStep
           headingId={headingId}
+          title={title}
+          subtitle={subtitle}
           initial={phone}
           onSent={(p) => {
             setPhone(p)
@@ -60,10 +73,14 @@ export function LoginForm({ onDone, headingId }: { onDone: () => void; headingId
 
 function PhoneStep({
   headingId,
+  title,
+  subtitle,
   initial,
   onSent,
 }: {
   headingId: string
+  title: string
+  subtitle: string
   initial: string
   onSent: (phone: string) => void
 }) {
@@ -89,21 +106,21 @@ function PhoneStep({
   return (
     <form onSubmit={submit} noValidate>
       <h2 id={headingId} className="login-title">
-        Healthcare at your doorstep
+        {title}
       </h2>
-      <p className="login-sub">Enter your phone number to access certified care.</p>
+      <p className="login-sub">{subtitle}</p>
 
       <label className="field">
         <span className="field-label">Mobile Number</span>
         <span className="phone-input">
-          <span className="phone-prefix">🇮🇳 +91</span>
+          <span className="phone-prefix">+91</span>
           <input
             className="input"
             type="tel"
             inputMode="numeric"
             autoComplete="tel-national"
             placeholder="98765 43210"
-            maxLength={11}
+            maxLength={14}
             value={phone}
             onChange={(e) => setPhone(digitsOnly(e.target.value).slice(0, 10))}
             autoFocus
@@ -117,7 +134,7 @@ function PhoneStep({
         {busy ? <Spinner /> : <>Continue <ArrowIcon /></>}
       </button>
       <p className="login-fine">
-        <ShieldIcon size={16} /> We only use your number for booking updates and OTPs.
+        <ShieldIcon size={16} /> Used only for booking updates and OTPs.
       </p>
     </form>
   )
@@ -175,19 +192,19 @@ function OtpStep({
       noValidate
     >
       <h2 id={headingId} className="login-title">
-        Verify OTP
+        Enter the code
       </h2>
       <p className="login-sub">
-        Code sent to <strong>{formatPhone(phone)}</strong>.{' '}
+        Sent to <strong>{formatPhone(phone)}</strong>{' '}
         <button type="button" className="link-btn" onClick={onEdit}>
-          Edit
+          Change
         </button>
       </p>
 
-      <label className="field">
-        <span className="field-label">Enter verification code</span>
+      {/* One real input (so SMS autofill and paste work) under six drawn boxes. */}
+      <div className={`otp-boxes ${error ? 'has-error' : ''}`}>
         <input
-          className="input otp-input"
+          aria-label="6-digit code"
           inputMode="numeric"
           autoComplete="one-time-code"
           maxLength={6}
@@ -200,19 +217,27 @@ function OtpStep({
           autoFocus
           aria-invalid={!!error}
         />
-      </label>
-      {error && <p className="form-error">{error}</p>}
-
-      <div className="otp-row">
-        <span className="muted small">Didn’t get it? Check the number above.</span>
-        <button type="button" className="link-btn" disabled={cooldown > 0} onClick={resend}>
-          {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
-        </button>
+        {Array.from({ length: 6 }, (_, i) => (
+          <span key={i} aria-hidden="true" className={i === Math.min(code.length, 5) ? 'is-next' : ''}>
+            {code[i]}
+          </span>
+        ))}
       </div>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
 
       <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={code.length !== 6 || busy}>
         {busy ? <Spinner /> : 'Verify & Continue'}
       </button>
+      <p className="login-fine">
+        Didn’t get it?
+        <button type="button" className="link-btn" disabled={cooldown > 0} onClick={resend}>
+          {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
+        </button>
+      </p>
     </form>
   )
 }
@@ -276,12 +301,11 @@ function ProfileStep({ headingId, onDone }: { headingId: string; onDone: () => v
 
   return (
     <form onSubmit={submit} noValidate>
-      <span className="eyebrow">ALLCURO PROFILE</span>
       <h2 id={headingId} className="login-title">
-        Complete Your Setup
+        Tell us about you
       </h2>
       <p className="login-sub">
-        One-time details to unlock verified home nursing visits, care centre stays and emergency dispatch.
+        Just once, so we can send the right care to the right place.
       </p>
 
       <Field label="Full Name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" autoFocus />
@@ -305,7 +329,7 @@ function ProfileStep({ headingId, onDone }: { headingId: string; onDone: () => v
           <option key={c} value={c} />
         ))}
       </datalist>
-      <button type="button" className="link-btn" onClick={() => void fromLocation()} disabled={locating}>
+      <button type="button" className="link-btn auth-locate" onClick={() => void fromLocation()} disabled={locating}>
         {locating ? <Spinner /> : <NavigateIcon size={16} />} Use my current location
       </button>
       {locNote && <small className="muted">{locNote}</small>}
@@ -323,11 +347,11 @@ function ProfileStep({ headingId, onDone }: { headingId: string; onDone: () => v
       {error && <p className="form-error">{error}</p>}
 
       <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy}>
-        {busy ? <Spinner /> : 'Start Exploring Care'}
+        {busy ? <Spinner /> : 'Save & Continue'}
       </button>
       <button
         type="button"
-        className="btn btn-outline btn-block"
+        className="link-btn auth-signout"
         onClick={() => {
           logout()
           loginPrompt.set(null)
@@ -335,7 +359,7 @@ function ProfileStep({ headingId, onDone }: { headingId: string; onDone: () => v
           navigate('/')
         }}
       >
-        <LogoutIcon /> Sign out
+        Sign out
       </button>
     </form>
   )

@@ -4,7 +4,7 @@
 
 import type { VisitKind } from '../data/booking'
 import { navigate } from '../router'
-import { requireLogin } from '../state/auth'
+import { isLoggedIn, requireLogin } from '../state/auth'
 import { scheduleDays, timeText } from '../state/visitTime'
 
 /** A picked time: `at` null = as soon as possible. */
@@ -83,14 +83,19 @@ let pending: CheckoutDraft | null = null
 /** The draft just handed to /checkout (also when sessionStorage isn't available). */
 export const currentDraft = () => pending ?? loadDraft()
 
-/** Continue: log in if needed (right here, after the professional and time), then checkout. */
+/**
+ * Continue → checkout. A guest logs in first and stays on this page with their
+ * choices kept; they press Continue again when they are ready.
+ */
 export function startCheckout(d: CheckoutDraft, who?: string) {
+  if (isLoggedIn()) {
+    pending = d
+    saveDraft(d)
+    navigate('/checkout')
+    return
+  }
   requireLogin(
-    () => {
-      pending = d
-      saveDraft(d)
-      navigate('/checkout')
-    },
+    () => {},
     d.type === 'equipment'
       ? { title: 'Login to Rent', subtitle: 'Verify your mobile number to continue your rental order' }
       : { title: 'Quick Login to Continue', subtitle: who ? `Enter your phone number to book ${who}` : 'Enter your phone number to continue your booking' },

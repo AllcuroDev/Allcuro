@@ -719,7 +719,7 @@ const REPORT_STEPS: { key: ReportStep; label: string }[] = [
 function stepDone(step: ReportStep, r: VisitReport): boolean {
   switch (step) {
     case 'vitals':
-      return readingCoreComplete(r.vitals.arrival) && readingValid(r.vitals.mid) && readingCoreComplete(r.vitals.departure)
+      return readingCoreComplete(r.vitals.arrival) && readingCoreComplete(r.vitals.departure)
     case 'services':
       return r.services.length > 0
     case 'condition':
@@ -867,7 +867,7 @@ function VitalsLogCard({ report, readOnly, edit }: { report: VisitReport; readOn
           <PIcon name="heart" size={18} />
         </span>
         <h2>Vital Signs Monitoring Log</h2>
-        <span className="p-muted pn-small">Recorded at 3 intervals</span>
+        <span className="p-muted pn-small">Recorded at arrival and departure</span>
       </div>
       <div className="pn-vt-tabs" role="tablist" aria-label="Interval">
         {VITAL_INTERVALS.map((iv) => (
@@ -880,7 +880,6 @@ function VitalsLogCard({ report, readOnly, edit }: { report: VisitReport; readOn
             onClick={() => setActive(iv.key)}
           >
             {iv.short}
-            {iv.optional && <small> (optional)</small>}
           </button>
         ))}
       </div>
@@ -892,7 +891,6 @@ function VitalsLogCard({ report, readOnly, edit }: { report: VisitReport; readOn
               {VITAL_INTERVALS.map((iv) => (
                 <th key={iv.key} scope="col" className={active === iv.key ? 'is-active' : ''}>
                   {iv.title}
-                  {iv.optional && <small> (optional)</small>}
                 </th>
               ))}
             </tr>
@@ -921,7 +919,7 @@ function VitalsLogCard({ report, readOnly, edit }: { report: VisitReport; readOn
           </tbody>
         </table>
       </div>
-      {!readOnly && <p className="p-muted pn-small">* BP, pulse, SpO2 and temperature are required at arrival and departure. Mid-visit is optional.</p>}
+      {!readOnly && <p className="p-muted pn-small">* BP, pulse, SpO2 and temperature are required at arrival and departure.</p>}
     </PCard>
   )
 }

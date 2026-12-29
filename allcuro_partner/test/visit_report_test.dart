@@ -30,7 +30,7 @@ void main() {
   test('a report needs arrival + departure vitals, a service, a condition and both names', () {
     var report = const VisitReport();
     expect(report.isComplete, isFalse);
-    expect(report.missing, hasLength(6)); // mid-visit is optional
+    expect(report.missing, hasLength(6));
 
     report = report
         .withReading(VitalInterval.arrival, _core())
@@ -41,9 +41,9 @@ void main() {
     expect(report.missing, isEmpty);
     expect(report.partnerSignedAt, isNotNull);
 
-    // An implausible optional mid-visit reading still blocks completion.
-    final badMid = report.withReading(VitalInterval.mid, const VitalReading().withValue(VitalField.pulse, '5'));
-    expect(badMid.missing, ['Fix the mid-visit readings']);
+    // An implausible optional reading still blocks completion.
+    final bad = report.withReading(VitalInterval.departure, _core().withValue(VitalField.pain, '11'));
+    expect(bad.missing, hasLength(1));
   });
 
   test('formats readings for the read-only report', () {
@@ -73,8 +73,8 @@ void main() {
         'updatedAt',
       });
       final vitals = json['vitals'] as Map<String, dynamic>;
-      expect(vitals.keys.toSet(), {'arrival', 'mid', 'departure'});
-      expect((vitals['mid'] as Map).keys.toSet(), {
+      expect(vitals.keys.toSet(), {'arrival', 'departure'});
+      expect((vitals['departure'] as Map).keys.toSet(), {
         'bloodPressure',
         'pulse',
         'pulseRhythm',
@@ -88,7 +88,7 @@ void main() {
       });
       expect(vitals['arrival']['bloodPressure'], '120/80');
       expect(vitals['arrival']['tempUnit'], 'C');
-      expect(vitals['mid']['pulse'], '');
+      expect(vitals['departure']['pulse'], '');
       expect(json['services'], [servicesRendered.first]);
       expect(json['partnerSignedAt'], isA<int>());
       expect(json['patientSignedAt'], isNull);

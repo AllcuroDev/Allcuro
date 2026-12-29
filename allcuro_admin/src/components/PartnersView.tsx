@@ -3,6 +3,7 @@ import { Ban, CheckCircle2, Download, RefreshCw, Search, ShieldCheck, Star, Tras
 import { supabase, type PartnerKind, type PartnerRecord, type PartnerStatus } from '../lib/supabase';
 import { DELETE_PARTNER_CONFIRM, KIND_LABEL, STATUS_LABEL, canDeletePartner, deletePartner, fmtDate, statusClass } from '../lib/partners';
 import { PartnerEditor } from './partners/PartnerEditor';
+import { WorkTypeTag } from './partners/WorkTypeTag';
 
 // Every nurse, doctor, physiotherapist, caregiver and care centre who signed
 // up from the partner portal or app (public.partners). Nothing reaches the
@@ -282,6 +283,7 @@ export const PartnersView: React.FC<{ onCountChange?: (n: number) => void }> = (
                       )}
                       <div>
                         <div className="partner-name-bold">{r.display_name || 'Unnamed'}</div>
+                        <WorkTypeTag partner={r} />
                         <div className="date-sub">
                           {r.headline || r.qualification || '—'}
                           {r.allcuro_code && (

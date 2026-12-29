@@ -1,4 +1,5 @@
 import { loginPrompt } from '../state/auth'
+import { AuthShell } from './AuthShell'
 import { LoginForm } from './LoginForm'
 import { Screen } from './ui'
 import { toast } from '../lib/toast'
@@ -14,10 +15,12 @@ export function LoginDialog() {
   const close = () => loginPrompt.set(null)
 
   return (
-    <Screen title={prompt.title} subtitle={prompt.subtitle} onClose={close}>
-      <div className="panel">
+    <Screen title={prompt.title} plain onClose={close}>
+      <AuthShell>
         <LoginForm
           headingId="login-dlg-title"
+          title={prompt.title}
+          subtitle={prompt.subtitle}
           onDone={() => {
             const action = prompt.onSuccess
             close()
@@ -34,7 +37,7 @@ export function LoginDialog() {
             setTimeout(run, 400)
           }}
         />
-      </div>
+      </AuthShell>
     </Screen>
   )
 }

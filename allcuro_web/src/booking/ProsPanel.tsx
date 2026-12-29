@@ -64,7 +64,7 @@ export function ProsPanel({
 
   const [sort, setSort] = useState<SortKey>('recommended')
   const [nowOnly, setNowOnly] = useState(false)
-  const [picked, setPicked] = useState<string | null>(null)
+  const [pickedId, setPicked] = useState<string | null>(null)
   const [time, setTime] = useState<SlotPick | null>(null)
 
   // Who is on another visit right now (for the "available now" badges).
@@ -93,11 +93,14 @@ export function ProsPanel({
       return Number(freeNow(b.nurse)) - Number(freeNow(a.nurse)) || rated(b.nurse) - rated(a.nurse) || b.nurse.reviews - a.nurse.reviews || b.nurse.experience - a.nurse.experience
     })
 
+  const pickedPro = pickedId && pickedId !== ANY ? candidates.find((c) => c.nurse.id === pickedId) : undefined
+  // Their pick can leave the list (e.g. logging in brings another city): nothing is picked then, never "Any available" instead.
+  const picked = pickedId === ANY || pickedPro ? pickedId : null
+
   const choose = (id: string) => {
-    if (id !== picked) setTime(null)
+    if (id !== pickedId) setTime(null)
     setPicked(id === picked && !mobile ? null : id)
   }
-  const pickedPro = picked && picked !== ANY ? candidates.find((c) => c.nurse.id === picked) : undefined
 
   const proceed = () => {
     if (!picked || !time) return

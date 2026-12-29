@@ -26,6 +26,8 @@ const Sheet: React.FC<{ order: OrderRecord; report: VisitReport }> = ({ order, r
   const extraConditions = report.conditions.filter((c) => !CONDITIONS.some((x) => x.label === c));
   const actual = minutesBetween(order.started_at, order.completed_at);
   const p = order.patient ?? {};
+  // Mid-visit readings are no longer taken: shown only on older reports that have them.
+  const intervals = VITAL_INTERVALS.filter((i) => i.key !== 'mid' || VITAL_PARAMS.some((v) => report.vitals.mid[v.key].trim()));
   return (
     <article className="vr-sheet">
       <header className="vr-head">
@@ -87,7 +89,7 @@ const Sheet: React.FC<{ order: OrderRecord; report: VisitReport }> = ({ order, r
           <tr>
             <th>Parameter</th>
             <th>Unit</th>
-            {VITAL_INTERVALS.map((i) => (
+            {intervals.map((i) => (
               <th key={i.key}>{i.title}</th>
             ))}
           </tr>
@@ -97,7 +99,7 @@ const Sheet: React.FC<{ order: OrderRecord; report: VisitReport }> = ({ order, r
             <tr key={param.key}>
               <td>{param.label}</td>
               <td className="vr-unit">{param.unit}</td>
-              {VITAL_INTERVALS.map((i) => (
+              {intervals.map((i) => (
                 <td key={i.key}>{formatReading(param.key, report.vitals[i.key])}</td>
               ))}
             </tr>

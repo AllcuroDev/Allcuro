@@ -33,8 +33,13 @@ export function Sheet({
   useEffect(() => {
     const token = ++seq
     window.history.pushState({ inApp: true, sheet: token }, '', window.location.href)
+    const path = window.location.pathname
+    let done = false
     const onPop = () => {
-      if (window.history.state?.sheet !== token) close.current()
+      if (done || window.history.state?.sheet === token) return
+      done = true // closing may itself navigate (a sheet kept in the URL), which lands here again
+      // Gone to another page (Continue → checkout): it takes the sheet with it; closing would navigate back.
+      if (window.location.pathname === path) close.current()
     }
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close.current()
     window.addEventListener('popstate', onPop)

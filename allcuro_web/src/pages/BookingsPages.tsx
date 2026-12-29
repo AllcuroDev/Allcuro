@@ -23,7 +23,7 @@ import { verifyCheckout } from '../lib/cashfree'
 import { inr, timeAgo, useNow } from '../lib/format'
 import { distanceMeters, geocode, mapsConfigured, type LatLng } from '../lib/googleMaps'
 import { toast } from '../lib/toast'
-import { CONDITIONS, formatReading, VITAL_INTERVALS, VITAL_PARAMS, type VisitReport } from '../partner/nurse/visitReport'
+import { CONDITIONS, formatReading, VITAL_INTERVALS, VITAL_PARAMS, type VisitReport, type VitalReading } from '../partner/nurse/visitReport'
 import { navigate, useQuery } from '../router'
 import { useAuth } from '../state/auth'
 import { raiseSos, sosAvailable, sosStatusText, useSosAlert, type SosAlert } from '../state/sos'
@@ -570,8 +570,10 @@ function PartnerCard({ order: o, partner }: { order: Order; partner: PartnerInfo
 
 /** The partner's vital signs & visit report, read-only. */
 function VisitReportView({ report }: { report: Partial<VisitReport> }) {
-  const vitals = report.vitals
-  const intervals = VITAL_INTERVALS.filter(
+  // Older visits may also have mid-visit readings; new ones are taken at arrival and departure only.
+  const vitals = report.vitals as Record<string, VitalReading> | undefined
+  const [arrival, departure] = VITAL_INTERVALS
+  const intervals = [arrival, { key: 'mid', short: 'Mid-visit' }, departure].filter(
     (i) => vitals?.[i.key] && VITAL_PARAMS.some((p) => (vitals[i.key][p.key] ?? '').trim() !== ''),
   )
   const services = report.services ?? []

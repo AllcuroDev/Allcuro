@@ -1,4 +1,4 @@
-import { supabase, type PartnerKind, type PartnerStatus } from './supabase';
+import { supabase, type PartnerKind, type PartnerRecord, type PartnerStatus } from './supabase';
 
 // Labels and helpers for public.partners (see supabase/marketplace.sql).
 
@@ -9,6 +9,19 @@ export const KIND_LABEL: Record<PartnerKind, string> = {
   caregiver: 'Caregiver',
   centre: 'Care centre',
 };
+
+/**
+ * How they work with ALLCURO, for the tag under their name: what they chose at
+ * sign-up (it also decides how they are booked), else the Employment field.
+ * null for care centres.
+ */
+export function workType(p: Pick<PartnerRecord, 'kind' | 'details' | 'employment_type'>): { label: string; tone: string } | null {
+  if (p.kind === 'centre') return null;
+  const chosen = p.details?.engagement;
+  const label = chosen === 'freelance' ? 'Freelance' : chosen === 'fullTime' ? 'Full-time' : p.employment_type?.trim();
+  if (!label) return null;
+  return { label, tone: label === 'Full-time' ? 'tone-green' : label === 'Freelance' ? 'tone-purple' : 'tone-grey' };
+}
 
 export const STATUS_LABEL: Record<PartnerStatus, string> = {
   incomplete: 'Signing up',

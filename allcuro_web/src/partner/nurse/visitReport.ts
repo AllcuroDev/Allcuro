@@ -5,12 +5,11 @@
 // Readings are kept as the text the partner typed (never prefilled); the
 // helpers below validate them for the completion check.
 
-export type VitalInterval = 'arrival' | 'mid' | 'departure'
+export type VitalInterval = 'arrival' | 'departure'
 
-export const VITAL_INTERVALS: { key: VitalInterval; title: string; short: string; optional: boolean }[] = [
-  { key: 'arrival', title: '1. Arrival baseline', short: 'Arrival', optional: false },
-  { key: 'mid', title: '2. Mid-visit check', short: 'Mid-visit', optional: true },
-  { key: 'departure', title: '3. Post-checkup / departure', short: 'Departure', optional: false },
+export const VITAL_INTERVALS: { key: VitalInterval; title: string; short: string }[] = [
+  { key: 'arrival', title: '1. Arrival baseline', short: 'Arrival' },
+  { key: 'departure', title: '2. Post-checkup / departure', short: 'Departure' },
 ]
 
 export type PulseRhythm = 'Regular' | 'Irregular'
@@ -100,7 +99,7 @@ export interface VisitReport {
 }
 
 export const emptyReport = (): VisitReport => ({
-  vitals: { arrival: { ...EMPTY_READING }, mid: { ...EMPTY_READING }, departure: { ...EMPTY_READING } },
+  vitals: { arrival: { ...EMPTY_READING }, departure: { ...EMPTY_READING } },
   services: [],
   conditions: [],
   notes: '',
@@ -154,7 +153,6 @@ export const readingCoreComplete = (r: VitalReading) =>
 export function reportMissing(r: VisitReport): string[] {
   const missing: string[] = []
   if (!readingCoreComplete(r.vitals.arrival)) missing.push('Arrival vitals (BP, pulse, SpO2, temperature)')
-  if (!readingValid(r.vitals.mid)) missing.push('Fix the mid-visit readings')
   if (!readingCoreComplete(r.vitals.departure)) missing.push('Departure vitals (BP, pulse, SpO2, temperature)')
   if (r.services.length === 0) missing.push('At least one service rendered')
   if (r.conditions.length === 0) missing.push('Patient condition')
